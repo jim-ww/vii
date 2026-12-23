@@ -269,6 +269,13 @@ var (
 			},
 		})
 	}}
+	// ActionToggleDiagnosticText shows or hides messages at line ends.
+	ActionToggleDiagnosticText = &Action{Name: "toggle-diagnostic-text", NoRepeat: true, Fn: func(c *Context, _ int) {
+		c.e.DiagnosticStyle.EOL = !c.e.DiagnosticStyle.EOL
+		for _, b := range c.e.buffers {
+			b.showDiagnostics()
+		}
+	}}
 )
 
 func installDiagnostics(e *Editor, must func(error)) {
@@ -276,4 +283,5 @@ func installDiagnostics(e *Editor, must func(error)) {
 	must(e.Normal.Keys.Bind("[d", ActionPrevDiagnostic))
 	must(e.Normal.Keys.Bind("<C-w>d", ActionLineDiagnostics))
 	must(e.Command(ActionDiagnostics, "diagnostics"))
+	must(e.Command(ActionToggleDiagnosticText, "diagnostic-text"))
 }
