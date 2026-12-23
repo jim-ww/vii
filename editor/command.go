@@ -260,33 +260,29 @@ var errUnsaved = errors.New("unsaved changes (add ! to override)")
 
 var (
 	CmdWrite = cmd("write", func(c *Context) error {
-		return c.writeTo(c.Args())
+		return c.writeTo(c.Args(), nil)
 	})
 	// CmdQuit closes the window; the last window quits the editor,
 	// unless a buffer has unsaved changes (override with !).
 	CmdQuit      = cmd("quit", func(c *Context) error { return c.e.quitWindow(c.Bang()) })
 	CmdQuitAll   = cmd("quit-all", func(c *Context) error { return c.e.quitAll(c.Bang()) })
-	CmdWriteAll  = cmd("write-all", func(c *Context) error { return c.e.saveAll() })
+	CmdWriteAll  = cmd("write-all", func(c *Context) error { c.e.saveAll(nil); return nil })
 	CmdWriteQuit = cmd("write-quit", func(c *Context) error {
-		if err := c.writeTo(c.Args()); err != nil {
-			return err
-		}
-		return c.e.quitWindow(c.Bang())
+		bang := c.Bang()
+		return c.writeTo(c.Args(), func(c *Context) error { return c.e.quitWindow(bang) })
 	})
 	// CmdExit writes the buffer if it changed, then closes the window.
 	CmdExit = cmd("exit", func(c *Context) error {
+		bang := c.Bang()
+		quit := func(c *Context) error { return c.e.quitWindow(bang) }
 		if b := c.Buffer(); b.Modified() || b.NewFile() {
-			if err := c.writeTo(c.Args()); err != nil {
-				return err
-			}
+			return c.writeTo(c.Args(), quit)
 		}
-		return c.e.quitWindow(c.Bang())
+		return quit(c)
 	})
 	CmdWriteQuitAll = cmd("write-quit-all", func(c *Context) error {
-		if err := c.e.saveAll(); err != nil {
-			return err
-		}
-		return c.e.quitAll(false)
+		c.e.saveAll(func(c *Context) error { return c.e.quitAll(false) })
+		return nil
 	})
 	// CmdEdit shows a file in the window, keeping the current buffer
 	// open. Without a file name it reloads the buffer from disk.
@@ -369,12 +365,23 @@ var (
 	CmdLater      = cmd("later", func(c *Context) error { return timeTravel(c, false) })
 )
 
-// writeTo saves the buffer, or writes it to path if given. A buffer
-// without a file name takes path as its name.
-func (c *Context) writeTo(path string) error {
+// writeTo saves the buffer, or writes it to path if given, then runs
+// after (if not nil) once the write succeeded. A buffer without a file
+// name takes path as its name.
+func (c *Context) writeTo(path string, after func(c *Context) error) error {
 	b := c.Buffer()
+	then := func(c *Context, err error) {
+		if err == nil && after != nil {
+			err = after(c)
+		}
+		if err != nil {
+			c.Message("%v", err)
+			c.e.failed = true
+		}
+	}
 	if path == "" || path == b.Path {
-		return c.Save()
+		c.Save(then)
+		return nil
 	}
 	if c.e.FS == nil {
 		return errors.New("no file access")
@@ -382,14 +389,21 @@ func (c *Context) writeTo(path string) error {
 	if b.Path == "" {
 		b.Path = path
 		c.e.detect(b)
-		return c.Save()
+		c.Save(then)
+		return nil
 	}
 	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
 		return fmt.Errorf("%s exists (add ! to override)", path)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return b.WriteTo(c.e.FS, path)
+	if err := b.WriteTo(c.e.FS, path); err != nil {
+		return err
+	}
+	if after != nil {
+		return after(c)
+	}
+	return nil
 }
 
 func lineOperator(c *Context, op *Operator) error {

@@ -47,7 +47,8 @@ type TaskOptions struct {
 	// running one (a newer completion request replaces the older).
 	Key    string
 	Policy Policy
-	// Timeout bounds the work; zero means Editor.TaskTimeout.
+	// Timeout bounds the work; zero means Editor.TaskTimeout, negative
+	// means none (a language server running for the whole session).
 	Timeout time.Duration
 }
 
@@ -197,6 +198,9 @@ func (e *Editor) Tasks() []TaskInfo {
 }
 
 func (e *Editor) blocked() bool {
+	if e.saving > 0 {
+		return true
+	}
 	for _, t := range e.loop.running {
 		if t.opts.Policy == BlockEdits {
 			return true
@@ -219,8 +223,11 @@ func (e *Editor) start(o TaskOptions) (*task, context.Context, text.Text, error)
 		}
 	}
 	timeout := o.Timeout
-	if timeout == 0 {
+	switch {
+	case timeout == 0:
 		timeout = e.TaskTimeout
+	case timeout < 0:
+		timeout = 0
 	}
 	ctx, cancel := context.Background(), context.CancelFunc(func() {})
 	if timeout > 0 {

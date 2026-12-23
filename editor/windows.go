@@ -314,11 +314,10 @@ func (e *Editor) quitAll(force bool) error {
 	return nil
 }
 
-// saveAll saves every modified buffer that has a file name.
-func (e *Editor) saveAll() error {
-	if e.FS == nil {
-		return errors.New("no file access")
-	}
+// saveAll saves every modified buffer that has a file name (running
+// save hooks), then runs after if all saves succeeded.
+func (e *Editor) saveAll(after func(c *Context) error) {
+	var todo []*Buffer
 	var errs []error
 	for _, b := range e.buffers {
 		if !b.Modified() && !b.NewFile() {
@@ -328,13 +327,32 @@ func (e *Editor) saveAll() error {
 			errs = append(errs, errors.New("[No Name]: no file name"))
 			continue
 		}
-		if err := b.Save(e.FS); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		e.emit(BufferSaved{b})
+		todo = append(todo, b)
 	}
-	return errors.Join(errs...)
+	finish := func(c *Context) {
+		err := errors.Join(errs...)
+		if err == nil && after != nil {
+			err = after(c)
+		}
+		if err != nil {
+			c.Message("%v", err)
+			e.failed = true
+		}
+	}
+	var next func(c *Context, i int)
+	next = func(c *Context, i int) {
+		if i == len(todo) {
+			finish(c)
+			return
+		}
+		e.saveBuffer(todo[i], func(c *Context, err error) {
+			if err != nil {
+				errs = append(errs, err)
+			}
+			next(c, i+1)
+		})
+	}
+	next(e.ctx(), 0)
 }
 
 // bufferArg finds a buffer by number, "#" (alternate), or a unique part
@@ -448,6 +466,44 @@ func (e *Editor) neighbor(dx, dy int) *Window {
 }
 
 func overlaps(a, al, b, bl int) bool { return a < b+bl && b < a+al }
+
+// Jump shows b in the current window with the cursor at off, recording
+// the position left in the jumplist (go to definition, picker results).
+func (c *Context) Jump(b *Buffer, off int64) {
+	e := c.e
+	w := e.win
+	w.pushJump(w.Selections()[w.primary].Head)
+	e.Show(w, b)
+	off = min(max(off, 0), b.Text().Size())
+	w.SetSelections([]Selection{Cursor(off)}, 0)
+	if e.mode != e.Insert {
+		e.clampCursors()
+	}
+}
+
+// WordAt returns the word at off (letters, digits, underscores), or an
+// empty range at off.
+func WordAt(t text.Text, off int64) Range {
+	r := wordObject(t, off, false)
+	if rr, _ := runeAt(t, r.Start); class(rr) != classWord {
+		return Range{off, off}
+	}
+	return r
+}
+
+// WordBefore returns the start of the word ending at off (for
+// completion: the part typed so far).
+func WordBefore(t text.Text, off int64) int64 {
+	start := off
+	for start > 0 {
+		r, sz := runeBefore(t, start)
+		if class(r) != classWord {
+			break
+		}
+		start -= int64(sz)
+	}
+	return start
+}
 
 // onlyWindow closes every window but the current one.
 func (e *Editor) onlyWindow() {

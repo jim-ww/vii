@@ -59,6 +59,8 @@ type Editor struct {
 	// CallbackBudget is how long a main-loop callback may take before
 	// the watchdog reports it.
 	CallbackBudget time.Duration
+	// SaveHookTimeout bounds how long a save waits for its hooks.
+	SaveHookTimeout time.Duration
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// StatusLine draws each window's status line; nil means
@@ -113,6 +115,8 @@ type Editor struct {
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
 	suspend       bool
+	saving        int // saves waiting for their hooks; input is held
+	saveHooks     []saveHook
 	installing    string            // source of registrations: "core", a package, or "" (main.go)
 	commandSrc    map[string]string // source of each command name
 
@@ -156,6 +160,7 @@ func New(b *Buffer) *Editor {
 	e.Wrap = true
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
+	e.SaveHookTimeout = 5 * time.Second
 	e.loop.init()
 	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {
 		m.Keys.owner = e
@@ -911,16 +916,98 @@ func (c *Context) Message(format string, args ...any) {
 	c.e.msg = fmt.Sprintf(format, args...)
 }
 
-// Save writes the current buffer to its file.
-func (c *Context) Save() error {
-	if c.e.FS == nil {
-		return errors.New("no file access")
+// Save runs the save hooks on the current buffer, writes it, and then
+// calls then (if not nil) with the result. Hooks may finish later, so
+// then may run after Save returns.
+func (c *Context) Save(then func(c *Context, err error)) {
+	c.e.saveBuffer(c.Buffer(), then)
+}
+
+// SaveHook runs before a buffer is written and may change it (format,
+// trim whitespace). It calls done on the main loop when finished,
+// possibly later from a task callback; the write waits for every hook,
+// holding input, up to Editor.SaveHookTimeout.
+type SaveHook func(c *Context, b *Buffer, done func())
+
+type saveHook struct {
+	name, source string
+	fn           SaveHook
+}
+
+// AddSaveHook registers a save hook. Hooks run in registration order.
+func (e *Editor) AddSaveHook(name string, h SaveHook) {
+	e.saveHooks = append(e.saveHooks, saveHook{name, sourceName(e.installing), h})
+}
+
+// saveBuffer runs the save hooks for b one after another, then writes it
+// and calls then with the result. Input is held meanwhile.
+func (e *Editor) saveBuffer(b *Buffer, then func(c *Context, err error)) {
+	report := func(err error) {
+		if then != nil {
+			then(e.ctx(), err)
+		} else if err != nil {
+			e.msg = err.Error()
+			e.failed = true
+		}
 	}
-	if err := c.Buffer().Save(c.e.FS); err != nil {
-		return err
+	if e.FS == nil {
+		report(errors.New("no file access"))
+		return
 	}
-	c.e.emit(BufferSaved{c.Buffer()})
-	return nil
+	finished := false
+	write := func() {
+		if finished {
+			return
+		}
+		finished = true
+		e.saving--
+		b.Commit()
+		err := b.Save(e.FS)
+		if err == nil {
+			e.emit(BufferSaved{b})
+		}
+		report(err)
+	}
+	e.saving++
+	hooks := slices.Clone(e.saveHooks)
+	var next func(i int)
+	next = func(i int) {
+		if finished {
+			return
+		}
+		if i == len(hooks) {
+			write()
+			return
+		}
+		h := hooks[i]
+		called := false
+		done := func() {
+			if !called {
+				called = true
+				next(i + 1)
+			}
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.msg = fmt.Sprintf("save hook %s (%s) panicked: %v", h.name, h.source, r)
+					done()
+				}
+			}()
+			h.fn(e.ctx(), b, done)
+		}()
+	}
+	if len(hooks) > 0 && e.SaveHookTimeout > 0 {
+		time.AfterFunc(e.SaveHookTimeout, func() {
+			e.post("save timeout", "", func(c *Context) {
+				if !finished {
+					e.msg = "save hooks timed out; wrote anyway"
+					write()
+				}
+			})
+		})
+	}
+	next(0)
 }
 
 // Execute runs a command line, as if typed after ":".
