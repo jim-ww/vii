@@ -187,3 +187,18 @@ func TestQuickfix(t *testing.T) {
 		t.Fatalf(":cnext: %s", e.Window().Buffer().Path)
 	}
 }
+
+func TestQuickfixDo(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("foo one\nfoo two\n"), "b.txt": []byte("x foo\n")}
+	e := openTest(t, fsys, "a.txt")
+	e.SetQuickfix([]ListItem{
+		{Loc: &Location{Path: "a.txt", Line: 1}}, {Loc: &Location{Path: "a.txt", Line: 2}}, {Loc: &Location{Path: "b.txt", Line: 1}},
+	})
+	typeKeys(t, e, ":cdo s/foo/bar/<CR>")
+	if got := e.FindBuffer("a.txt").Text().String(); got != "bar one\nbar two\n" {
+		t.Fatalf("a.txt: %q (%q)", got, e.Message())
+	}
+	if got := e.FindBuffer("b.txt").Text().String(); got != "x bar\n" {
+		t.Fatalf("b.txt: %q", got)
+	}
+}

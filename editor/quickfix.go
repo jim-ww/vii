@@ -100,7 +100,35 @@ var (
 	}}
 )
 
+// CmdQuickfixDo runs a command at every quickfix entry (:cdo s/a/b/g),
+// for changes across files; the buffers are left unsaved (:wa saves).
+var CmdQuickfixDo = cmd("quickfix-do", func(c *Context) error {
+	line := c.Args()
+	if line == "" {
+		return errorf("usage: cdo command")
+	}
+	e := c.e
+	if len(e.quickfix) == 0 {
+		return errorf("quickfix list is empty")
+	}
+	changed := map[*Buffer]bool{}
+	for i := range e.quickfix {
+		e.qfIndex = i
+		c.jumpLocation(*e.quickfix[i].Loc)
+		before := c.Buffer().Version()
+		e.Execute(line)
+		if c.Buffer().Version() != before {
+			changed[c.Buffer()] = true
+		}
+	}
+	c.Message("ran at %d places, changed %d files", len(e.quickfix), len(changed))
+	return nil
+})
+
+func errorf(format string, args ...any) error { return fmt.Errorf(format, args...) }
+
 func installQuickfix(e *Editor, must func(error)) {
+	must(e.Command(CmdQuickfixDo, "cdo"))
 	must(e.Normal.Keys.Bind("]q", ActionQuickfixNext))
 	must(e.Normal.Keys.Bind("[q", ActionQuickfixPrev))
 	must(e.Command(ActionQuickfixList, "copen", "cope", "clist", "cl"))
