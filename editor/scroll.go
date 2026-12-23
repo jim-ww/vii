@@ -19,9 +19,9 @@ func (w *Window) followCursor() {
 		return
 	}
 	if line < w.top {
-		w.top = line
+		w.top, w.topRow = line, 0
 	} else if line >= w.top+w.height() {
-		w.top = line - w.height() + 1
+		w.top, w.topRow = line-w.height()+1, 0
 	}
 }
 
@@ -54,7 +54,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 			sels[i] = Cursor(atColumn(t, start, cols[i]))
 		}
 	}
-	w.top = top
+	w.top, w.topRow = top, 0
 	w.SetSelections(sels, w.primary)
 	w.setCols(cols)
 }
@@ -76,7 +76,7 @@ func placeLine(name string, num, den int64) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
 		w := c.Window()
 		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
-		w.top = max(line-(w.height()-1)*num/den, 0)
+		w.top, w.topRow = max(line-(w.height()-1)*num/den, 0), 0
 	}}
 }
 

@@ -49,6 +49,7 @@ func TestRenderScrolls(t *testing.T) {
 
 func TestRenderHorizontalScroll(t *testing.T) {
 	e := newEditor(t, "|0123456789abcdef")
+	e.Wrap = false
 	typeKeys(t, e, "$")
 	g := render(e, 8, 4)
 	if got := strings.Split(g.String(), "\n")[0]; got != "89abcdef" {

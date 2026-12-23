@@ -32,9 +32,10 @@ type Window struct {
 	cols    []int // per selection: column kept by vertical motions, -1 if none
 	primary int
 
-	top  int64 // first visible line
-	left int   // first visible display column
-	rows int   // text height at the last render
+	top    int64 // first visible line
+	topRow int   // rows of the first line scrolled off (wrapped lines)
+	left   int   // first visible display column
+	rows   int   // text height at the last render
 
 	jumps   []jump
 	jumpIdx int // position in jumps; len(jumps) when not navigating

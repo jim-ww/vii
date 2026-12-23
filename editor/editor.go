@@ -44,6 +44,10 @@ type Editor struct {
 	Registers Registers
 	// Indent is one level of indentation for > and <.
 	Indent string
+	// Wrap wraps long lines; otherwise they scroll horizontally.
+	Wrap bool
+	// Gutter is the columns left of the text, in order.
+	Gutter []GutterColumn
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// StatusLine draws each window's status line; nil means
@@ -103,6 +107,7 @@ type Editor struct {
 	nextBufID   int
 	layout      Layout
 	subscribers []func(*Context, Event)
+	decorators  []namedDecorator
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -126,6 +131,7 @@ func New(b *Buffer) *Editor {
 	e.mode = e.Normal
 	e.Indent = "\t"
 	e.AutoIndent = CopyIndent
+	e.Wrap = true
 	e.win = NewWindow(b)
 	e.layout = Leaf(e.win)
 	e.AddBuffer(b)

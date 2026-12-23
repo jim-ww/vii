@@ -25,6 +25,7 @@ type Buffer struct {
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
 	saved   *view              // the last window's view, while hidden
+	decor   map[string][]storedDecoration
 	id      int
 	version uint64
 }
