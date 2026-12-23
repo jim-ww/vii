@@ -187,19 +187,23 @@ func BenchmarkLongLine(b *testing.B) {
 	}
 }
 
-// BenchmarkManyCursors measures typing with 1000 cursors plus a frame.
+// BenchmarkManyCursors measures typing with many cursors plus a frame.
 func BenchmarkManyCursors(b *testing.B) {
-	e := benchEditor(1 << 20)
-	var sels []Selection
-	for i := range 1000 {
-		sels = append(sels, Cursor(int64(i)*synthLineLen))
-	}
-	e.Window().SetSelections(sels, 0)
-	feed(e, "i")
-	g := NewGrid(200, 50)
-	for b.Loop() {
-		e.Handle(keyX)
-		e.Render(g)
+	for _, n := range []int{100, 1000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			e := benchEditor(1 << 20)
+			var sels []Selection
+			for i := range n {
+				sels = append(sels, Cursor(int64(i)*synthLineLen))
+			}
+			e.Window().SetSelections(sels, 0)
+			feed(e, "i")
+			g := NewGrid(200, 50)
+			for b.Loop() {
+				e.Handle(keyX)
+				e.Render(g)
+			}
+		})
 	}
 }
 

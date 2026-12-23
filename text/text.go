@@ -27,6 +27,10 @@ type Source interface {
 // piece refers to (for example, a file truncated by another program).
 var ErrSourceChanged = errors.New("text: source changed")
 
+// mergeLimit is the size up to which an insert next to added text copies
+// that text into one piece with it.
+const mergeLimit = 64
+
 // DefaultChunk is the size of the source pieces created by New.
 // Line counts are memoized per piece, so this is the granularity of
 // lazy line indexing.
@@ -78,6 +82,16 @@ func (t Text) Insert(off int64, p []byte) Text {
 	l, r := split(t.root, off)
 	if l2, ok := extendLast(l, t.add, p); ok {
 		t.root = merge(l2, r)
+		return t
+	}
+	// A small added piece before off is copied together with p, so
+	// typing at many places (several cursors) doesn't leave one piece
+	// per keystroke.
+	if l2, last, ok := takeLast(l); ok && last.data != nil && last.n+int64(len(p)) <= mergeLimit {
+		joined := make([]byte, 0, int(last.n)+len(p))
+		joined = append(append(joined, last.data...), p...)
+		data := t.add.append(joined)
+		t.root = merge(merge(l2, newNode(piece{data: data, n: int64(len(data))})), r)
 		return t
 	}
 	data := t.add.append(p)

@@ -145,8 +145,34 @@ func TestTypingCoalesces(t *testing.T) {
 	if got := tx.String(); got != "ahellob" {
 		t.Fatalf("got %q", got)
 	}
-	if n := count(tx.root); n != 3 {
-		t.Fatalf("pieces = %d, want 3 (a, hello, b)", n)
+	if n := count(tx.root); n > 3 {
+		t.Fatalf("pieces = %d, want at most 3 (a, hello, b)", n)
+	}
+}
+
+// TestTypingAtManyPlaces checks typing at several places at once (one
+// character per cursor, the last cursor first) keeps the piece count
+// bounded and the text right.
+func TestTypingAtManyPlaces(t *testing.T) {
+	model := bytes.Repeat([]byte("0123456789\n"), 100)
+	tx := FromBytes(model)
+	var cursors []int
+	for line := 0; line < 100; line += 10 {
+		cursors = append(cursors, line*11)
+	}
+	for range 200 {
+		for i := len(cursors) - 1; i >= 0; i-- {
+			off := cursors[i]
+			tx = tx.Insert(int64(off), []byte{'x'})
+			model = append(model[:off:off], append([]byte{'x'}, model[off:]...)...)
+		}
+		for i := range cursors {
+			cursors[i] += i + 1
+		}
+	}
+	checkModel(t, tx, model)
+	if n := count(tx.root); n > 200 {
+		t.Fatalf("%d pieces after 2000 one-byte inserts at 10 places", n)
 	}
 }
 

@@ -277,6 +277,21 @@ func split(t *node, off int64) (*node, *node) {
 	}
 }
 
+// takeLast returns t without its last piece, and that piece.
+func takeLast(t *node) (*node, piece, bool) {
+	if t == nil {
+		return nil, piece{}, false
+	}
+	if t.right != nil {
+		r, p, ok := takeLast(t.right)
+		if !ok {
+			return nil, piece{}, false
+		}
+		return t.with(t.left, r), p, true
+	}
+	return t.left, t.p, true
+}
+
 // extendLast appends p to the last piece of t in place, if that piece is
 // added text ending at the end of the add buffer.
 func extendLast(t *node, a *addBuf, p []byte) (*node, bool) {
