@@ -81,6 +81,7 @@ let
     comment = spec "comment" "comment" "comment.Defaults()" [ ] "gc comment operator";
     pairs = spec "pairs" "pairs" null [ ] "auto-closing brackets and quotes";
     surround = spec "surround" "surround" null [ ] "ds, cs and visual S surround";
+    autoreload = spec "autoreload" "autoreload" "autoreload.Defaults()" [ ] "reloading files changed by other programs";
   };
 
   extras = {
@@ -89,6 +90,9 @@ let
     trailing = spec "x/trailing" "trailing" "trailing.Defaults()" [ ] "mark trailing whitespace";
     ruler = spec "x/ruler" "ruler" "ruler.Defaults()" [ ] "highlight text past a column";
     lspstatus = spec "x/lspstatus" "lspstatus" null [ ] "language servers in the status line";
+    statusline = spec "x/statusline" "statusline" "statusline.Defaults()" [ ] "a status line with servers, diagnostic counts and position";
+    readline = spec "x/readline" "readline" null [ ] "readline word keys in insert mode";
+    run = spec "x/run" "run" "run.Defaults()" [ ] "keys running interactive programs (shell, file manager)";
   };
 
   settingsType = lib.types.attrsOf lib.types.anything;
@@ -241,7 +245,11 @@ let
     ++ lib.mapAttrsToList (n: s: {
       imports = [ s.path ];
       expr = bundleExpr s.base (cfg.extras.${n}.settings or { }) s.name;
-    }) enabledExtras;
+    }) enabledExtras
+    ++ lib.optional (cfg.keys != { }) {
+      imports = [ "keys" ];
+      expr = bundleExpr "keys.Config{}" cfg.keys "keys";
+    };
 
   imports = lib.unique (lib.concatMap (e: e.imports) entries);
 
@@ -265,7 +273,7 @@ let
   mainGo = pkgs.runCommand "main.go" { } "${pkgs.go}/bin/gofmt ${rawMain} > $out";
 
   tools =
-    lib.optional pkgs.stdenv.isLinux pkgs.wl-clipboard
+    lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.wl-clipboard
     ++ lib.concatMap (n: cfg.languages.${n}.tools) (builtins.attrNames enabledLanguages)
     ++ lib.concatMap (n: cfg.${n}.tools) (builtins.attrNames enabledFeatures)
     ++ cfg.extraPackages;
@@ -338,6 +346,31 @@ in
     format.settings = settingsOption "formatting (format.Config: on save, trimming)";
 
     languages = lib.mapAttrs languageOptions languages;
+
+    keys = lib.mkOption {
+      type = lib.types.submodule {
+        options = lib.genAttrs [ "normal" "visual" "insert" ] (
+          mode:
+          lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+            description = "Key bindings in ${mode} mode.";
+          }
+        );
+      };
+      default = { };
+      apply = k: lib.filterAttrs (_: v: v != { }) k;
+      example = {
+        normal."<Space>q" = "line-diagnostics";
+        normal."<Space>?" = ":keys";
+      };
+      description = ''
+        Keys (vim notation) bound to what is already there by name: an
+        action as `:keys` lists it, or a command line starting with ":".
+        An empty string unbinds. Installed last, so it overrides package
+        bindings.
+      '';
+    };
     extras = groupOptions false extras;
 
     extraGo = lib.mkOption {
