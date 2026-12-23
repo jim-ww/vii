@@ -494,7 +494,7 @@ func (e *Editor) operateLines() {
 	var ranges []Range
 	for _, s := range e.win.Selections() {
 		line, _ := t.LineOf(s.Head)
-		last := min(line+n-1, lastLine(t))
+		last := lastLineBefore(t, line+n-1)
 		end, err := t.LineStart(last)
 		if err != nil {
 			end = s.Head
@@ -732,9 +732,11 @@ func (e *Editor) paste(s string) {
 // offsets stay valid; cursors move past the inserted text.
 func (e *Editor) insertAtCursors(p []byte) {
 	sels := e.win.Selections()
-	for i := len(sels) - 1; i >= 0; i-- {
-		e.win.buf.Insert(sels[i].Head, p)
+	cs := make([]Change, len(sels))
+	for i, s := range sels {
+		cs[i] = Change{Off: s.Head, Ins: p}
 	}
+	e.win.buf.ReplaceMany(cs)
 }
 
 func insertKey(c *Context, k Key) {

@@ -26,6 +26,7 @@ type dline struct {
 	above, below [][]cell // virtual lines, one row each
 	rows         [][]cell // the text, wrapped
 	eol          []cell   // end-of-line text, after the last row
+	startCol     int      // column of the first cell (cells before skip were not stored)
 }
 
 func (d *dline) height() int { return len(d.above) + len(d.rows) + len(d.below) }
@@ -53,6 +54,37 @@ type layoutParams struct {
 	primary int64       // shown by the terminal cursor, not highlighted; -1 if none
 	width   int         // wrap width, 0 for no wrapping
 	conceal func(line int64) bool
+	// extra is how many columns past the primary cursor can be visible;
+	// layout of the cursor's segment stops there.
+	extra int
+	arena *cellArena
+}
+
+// cellArena reuses cell memory from frame to frame. Cells live only until
+// the frame is drawn.
+type cellArena struct {
+	buf  []cell
+	used int
+}
+
+func (a *cellArena) reset() {
+	if a.used > cap(a.buf) {
+		a.buf = make([]cell, 0, a.used+a.used/4)
+	}
+	a.buf, a.used = a.buf[:0], 0
+}
+
+// take returns an empty slice with spare capacity from the arena.
+func (a *cellArena) take() []cell { return a.buf[len(a.buf):len(a.buf)] }
+
+// give records cells taken from the arena: if they still use its memory
+// it moves past them; either way their size counts toward the next
+// frame's arena.
+func (a *cellArena) give(cells []cell) {
+	a.used += len(cells)
+	if n := len(cells); n > 0 && len(a.buf)+n <= cap(a.buf) && &a.buf[:len(a.buf)+n][len(a.buf)] == &cells[0] {
+		a.buf = a.buf[:len(a.buf)+n]
+	}
 }
 
 // decsIn returns the decorations touching [start, end].
@@ -69,15 +101,61 @@ func decsIn(decs []Decoration, start, end int64) []Decoration {
 	return out
 }
 
-// layoutLine lays out the line starting at start.
-func layoutLine(p layoutParams, line, start int64) dline {
+// unit is a display segment: a line, or a part of a line longer than
+// LongLine.
+type unit struct {
+	line, seg int64
+}
+
+// layoutLine lays out segment seg of the line [ls, le). Virtual lines
+// above belong to the first segment; the line break, end-of-line text
+// and virtual lines below to the last.
+//
+// With maxCol > 0, layout stops past that column (nothing beyond can be
+// visible); the segment holding the primary cursor stops p.extra columns
+// past the cursor.
+//
+// Without wrapping, cells ending before column skip are counted but not
+// stored (they are scrolled off to the left).
+func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline {
 	t := p.t
-	end := lineEnd(t, start)
+	start, end := segAt(t, ls, le, seg), segAt(t, ls, le, seg+1)
+	first, last := seg == 0, end >= le
 	decs := decsIn(p.decs, start, end)
 	conceal := p.conceal == nil || p.conceal(line)
 	var d dline
+	// Read only what layout can use: up to maxCol columns (at least one
+	// byte per column), or the whole segment.
+	readEnd := end
+	if maxCol > 0 && !(p.primary >= start && p.primary <= end) {
+		readEnd = min(end, start+int64(maxCol)*4+maxCluster)
+	}
+	b, _ := t.Bytes(start, readEnd-start)
 	var cells []cell
+	if p.arena != nil {
+		cells = p.arena.take()
+		defer func() { p.arena.give(cells) }()
+	} else {
+		cells = make([]cell, 0, min(len(b), 4096)+1)
+	}
 	col := 0
+	// Only the selections touching this segment are checked per cell.
+	var sels []Selection
+	for _, s := range p.sels {
+		if s.Start() <= end && s.End() >= start {
+			sels = append(sels, s)
+		}
+	}
+	stored := false
+	push := func(c cell) {
+		if col+c.w <= skip {
+			return
+		}
+		if !stored {
+			d.startCol, stored = col, true
+		}
+		cells = append(cells, c)
+	}
 	add := func(s string, st Style, off int64) {
 		state := -1
 		for len(s) > 0 {
@@ -85,7 +163,7 @@ func layoutLine(p layoutParams, line, start int64) dline {
 			var w int
 			c, s, w, state = uniseg.FirstGraphemeClusterInString(s, state)
 			w = max(w, 1)
-			cells = append(cells, cell{s: c, w: w, st: st, off: off})
+			push(cell{s: c, w: w, st: st, off: off})
 			col += w
 		}
 	}
@@ -96,60 +174,89 @@ func layoutLine(p layoutParams, line, start int64) dline {
 			}
 		}
 	}
+	var highlights []Decoration
+	for _, dc := range decs {
+		if dc.Kind == Highlight {
+			highlights = append(highlights, dc)
+		}
+	}
+	plain := len(highlights) == 0 && len(sels) == 0
 	styleAt := func(off int64) Style {
 		var st Style
-		for _, dc := range decs {
-			if dc.Kind == Highlight && dc.Range.Start <= off && off < dc.Range.End {
+		if plain {
+			return st
+		}
+		for _, dc := range highlights {
+			if dc.Range.Start <= off && off < dc.Range.End {
 				st = mergeStyle(st, dc.Style)
 			}
 		}
-		if off != p.primary && isSelected(p.sels, off) {
+		if off != p.primary && isSelected(sels, off) {
 			st = mergeStyle(st, styleSelection)
 		}
 		return st
 	}
 	off := start
-	b, _ := t.Bytes(start, end-start)
 	state := -1
+	hasCursor := p.primary >= start && p.primary <= end
+	truncated := false
 	for off < end {
+		if hasCursor && off > p.primary && maxCol == 0 {
+			maxCol = col + p.extra
+		}
+		if maxCol > 0 && col > maxCol && (!hasCursor || off > p.primary) {
+			truncated = true
+			break
+		}
 		inline(off)
 		if conceal {
 			if dc, ok := concealAt(decs, off); ok {
-				add(dc.Text, mergeStyle(dc.Style, selStyle(p.sels, off)), -1)
+				add(dc.Text, mergeStyle(dc.Style, selStyle(sels, off)), -1)
 				next := min(max(dc.Range.End, off+1), end)
+				if next-off > int64(len(b)) {
+					truncated = true
+					break
+				}
 				b = b[next-off:]
 				off, state = next, -1
 				continue
 			}
 		}
-		var c []byte
-		c, _, _, state = uniseg.FirstGraphemeCluster(b, state)
-		if len(c) == 0 {
-			c = b[:1]
+		if len(b) == 0 {
+			truncated = true
+			break
 		}
+		var c []byte
+		c, _, state = firstCluster(b, state)
 		w := clusterWidth(c, col)
-		cells = append(cells, cell{s: clusterText(c, w), w: w, st: clusterStyle(c, w, styleAt(off)), off: off})
+		if col+w > skip {
+			push(cell{s: clusterText(c, w), w: w, st: clusterStyle(c, w, styleAt(off)), off: off})
+		}
 		col += w
 		off += int64(len(c))
 		b = b[len(c):]
 	}
-	inline(end)
-	brkStyle := selStyle(p.sels, end)
-	if end == p.primary {
-		brkStyle = Style{}
+	if last && !truncated {
+		inline(end)
+		brkStyle := selStyle(sels, end)
+		if end == p.primary {
+			brkStyle = Style{}
+		}
+		push(cell{s: " ", w: 1, st: brkStyle, off: end, brk: true})
 	}
-	cells = append(cells, cell{s: " ", w: 1, st: brkStyle, off: end, brk: true})
 	d.rows = wrap(cells, p.width, p.primary)
 	for _, dc := range decs {
+		anchored := dc.Range.Start >= ls && dc.Range.Start <= le
 		switch {
-		case dc.Kind == EOL && dc.Range.Start >= start && dc.Range.Start <= end:
+		case !anchored:
+		case dc.Kind == EOL && last:
 			if len(d.eol) > 0 {
 				d.eol = append(d.eol, cell{s: " ", w: 1, off: -1})
 			}
 			d.eol = append(d.eol, textCells(dc.Text, dc.Style)...)
-		case dc.Kind == LineAbove && dc.Range.Start >= start && dc.Range.Start <= end:
+		case dc.Kind == LineAbove && first:
 			d.above = append(d.above, textCells(dc.Text, dc.Style))
-		case dc.Kind == LineBelow && dc.Range.Start >= start && dc.Range.Start <= end:
+		case dc.Kind == LineBelow && last:
 			d.below = append(d.below, textCells(dc.Text, dc.Style))
 		}
 	}
@@ -198,9 +305,19 @@ func clusterText(c []byte, w int) string {
 		return "^" + string(rune(c[0]+'@'))
 	case c[0] == 0x7f:
 		return "^?"
+	case len(c) == 1:
+		return asciiStrings[c[0]]
 	}
 	return string(c)
 }
+
+// asciiStrings avoids allocating a string per ASCII character.
+var asciiStrings = func() (s [128]string) {
+	for i := range s {
+		s[i] = string(rune(i))
+	}
+	return
+}()
 
 func clusterStyle(c []byte, w int, st Style) Style {
 	if c[0] != '\t' && (c[0] < 0x20 || c[0] == 0x7f || w == 4 && len(c) == 1 && c[0] >= 0x80) {
@@ -216,18 +333,16 @@ func wrap(cells []cell, width int, cursor int64) [][]cell {
 	if width <= 0 {
 		return [][]cell{cells}
 	}
-	var rows [][]cell
-	var row []cell
-	w := 0
-	for _, c := range cells {
-		if w+c.w > width && len(row) > 0 && (!c.brk || c.off == cursor) {
-			rows = append(rows, row)
-			row, w = nil, 0
+	rows := make([][]cell, 0, 1+len(cells)/width)
+	start, w := 0, 0
+	for i, c := range cells {
+		if w+c.w > width && i > start && (!c.brk || c.off == cursor) {
+			rows = append(rows, cells[start:i:i])
+			start, w = i, 0
 		}
-		row = append(row, c)
 		w += c.w
 	}
-	return append(rows, row)
+	return append(rows, cells[start:])
 }
 
 // GutterColumn is a column left of the text: line numbers, signs.
@@ -257,7 +372,9 @@ type LineNumbers struct {
 }
 
 func (n LineNumbers) Width(c *Context, w *Window) int {
-	lines := lastLine(w.Buffer().Text()) + 1
+	// The widest number visible; counting all lines of a huge file
+	// just for the width would read all of it.
+	lines := lastLineBefore(w.Buffer().Text(), w.top+w.height()) + 1
 	return max(len(fmt.Sprint(lines)), 3) + 1
 }
 
@@ -344,13 +461,19 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		}
 	}
 	head := sels[w.primary].Head
-	// Decorations for roughly the visible part; wrapped lines make it
-	// smaller, never larger, than height lines from the top.
 	w.followCursor()
-	visStart, _ := t.LineStart(w.top)
+	cur := unitOf(t, head)
+	// Decorations for at most the part that can be visible: height lines
+	// or height segments from the top, whichever is shorter.
+	topStart, _ := t.LineStart(w.top)
+	visStart := topStart + w.topSeg*LongLine
 	visEnd, err := t.LineStart(w.top + int64(r.H) + 1)
 	if err != nil {
 		visEnd = t.Size()
+	}
+	visEnd = min(visEnd, visStart+int64(r.H+1)*LongLine)
+	if cur.line >= w.top {
+		visEnd = max(visEnd, min(head+LongLine, t.Size()))
 	}
 	decs := e.visibleDecorations(w, Range{visStart, visEnd})
 	cursorLines := map[int64]bool{}
@@ -368,26 +491,90 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	if current {
 		primary = head
 	}
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }}
-	cache := map[int64]*dline{}
-	lay := func(line int64) *dline {
-		if d, ok := cache[line]; ok {
+	w.arena.reset()
+	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena}
+	type bounds struct{ ls, le int64 }
+	lines := make(map[int64]bounds, 2*r.H)
+	// Line bounds with one index lookup per line: a line starts where
+	// the previous one's break ends.
+	lineBounds := func(line int64) (int64, int64, bool) {
+		if b, ok := lines[line]; ok {
+			return b.ls, b.le, true
+		}
+		var ls int64
+		if pb, ok := lines[line-1]; ok && pb.le < t.Size() {
+			ls = nextCluster(t, pb.le)
+		} else {
+			var err error
+			if ls, err = t.LineStart(line); err != nil {
+				return 0, 0, false
+			}
+		}
+		if line > 0 && ls >= t.Size() && byteAt(t, t.Size()-1) == '\n' {
+			return 0, 0, false // no line after a final newline
+		}
+		le := t.Size()
+		if next, err := t.LineStart(line + 1); err == nil {
+			le = next - 1
+			if le > ls && byteAt(t, le-1) == '\r' {
+				le--
+			}
+		}
+		b := bounds{ls, le}
+		lines[line] = b
+		return b.ls, b.le, true
+	}
+	if e.Wrap {
+		p.extra = (r.H + 1) * textW
+	} else {
+		p.extra = textW
+	}
+	cache := make(map[unit]*dline, 2*r.H)
+	lay := func(u unit) *dline {
+		if d, ok := cache[u]; ok {
 			return d
 		}
-		start, err := t.LineStart(line)
-		var d dline
-		if err != nil {
-			d = dline{rows: [][]cell{textCells(fmt.Sprintf("<%v>", err), styleSpecial)}}
-		} else {
-			d = layoutLine(p, line, start)
+		// Segments after the cursor only need what fits on screen.
+		// With wrapping, those before it are measured in full for
+		// scrolling; without, every segment is one row.
+		maxCol, skip := 0, 0
+		switch {
+		case u == cur:
+		case !e.Wrap:
+			maxCol, skip = w.left+textW, w.left
+		case u.line > cur.line || u.line == cur.line && u.seg > cur.seg:
+			maxCol = p.extra
 		}
-		cache[line] = &d
+		var d dline
+		if ls, le, ok := lineBounds(u.line); ok {
+			d = layoutLine(p, u.line, ls, le, u.seg, maxCol, skip)
+		} else {
+			d = dline{rows: [][]cell{nil}}
+		}
+		cache[u] = &d
 		return &d
 	}
-	curLine, _ := t.LineOf(head)
-	w.ensureVisible(lay, curLine, head, r.H)
+	last := lastLineBefore(t, w.top+int64(r.H)+1)
+	next := func(u unit) (unit, bool) {
+		ls, le, _ := lineBounds(u.line)
+		if u.seg+1 < segments(ls, le) {
+			return unit{u.line, u.seg + 1}, true
+		}
+		return unit{u.line + 1, 0}, u.line+1 <= lastLineBefore(t, u.line+2)
+	}
+	prev := func(u unit) (unit, bool) {
+		if u.seg > 0 {
+			return unit{u.line, u.seg - 1}, true
+		}
+		if u.line == 0 {
+			return u, false
+		}
+		ls, le, _ := lineBounds(u.line - 1)
+		return unit{u.line - 1, segments(ls, le) - 1}, true
+	}
+	w.ensureVisible(lay, next, prev, cur, head, r.H)
 	if !e.Wrap {
-		if _, x, ok := lay(curLine).find(head); ok {
+		if _, x, ok := lay(cur).find(head); ok {
 			if x < w.left {
 				w.left = x
 			} else if x >= w.left+textW {
@@ -398,7 +585,6 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		w.left = 0
 	}
 
-	last := lastLine(t)
 	y := 0
 	drawGutter := func(row GutterRow) {
 		x := r.X
@@ -412,46 +598,85 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			x += cw
 		}
 	}
-	for line := w.top; y < r.H; line++ {
-		if line > last {
-			drawGutter(GutterRow{Line: -1})
-			g.put(r.X+gw, r.Y+y, r.X+r.W, "~", styleSpecial)
-			y++
-			continue
+	u, ok := unit{w.top, w.topSeg}, true
+	for ; y < r.H && ok && u.line <= last; u, ok = next(u) {
+		d := lay(u)
+		var lineDecs []Decoration
+		if len(e.Gutter) > 0 && len(decs) > 0 {
+			ls, le, _ := lineBounds(u.line)
+			lineDecs = decsIn(decs, ls, le)
 		}
-		d := lay(line)
-		ls, _ := t.LineStart(line)
-		le := lineEnd(t, ls)
-		lineDecs := decsIn(decs, ls, le)
-		rows := make([][]cell, 0, d.height())
-		rows = append(rows, d.above...)
-		rows = append(rows, d.rows...)
-		rows = append(rows, d.below...)
 		skip := 0
-		if line == w.top {
+		if u.line == w.top && u.seg == w.topSeg {
 			skip = w.topRow
 		}
-		for i := skip; i < len(rows) && y < r.H; i++ {
+		for i := skip; i < d.height() && y < r.H; i++ {
 			textRow := i - len(d.above)
-			gr := GutterRow{Line: line, Row: textRow, Decorations: lineDecs, Cursor: line == curLine}
-			if textRow < 0 || textRow >= len(d.rows) {
-				gr.Line = -1
+			gr := GutterRow{Line: u.line, Row: textRow, Decorations: lineDecs, Cursor: u.line == cur.line}
+			if u.seg > 0 {
+				gr.Row = textRow + 1 // a continuation, like a wrapped row
+			}
+			var cells []cell
+			switch {
+			case textRow < 0:
+				cells, gr.Line = d.above[i], -1
+			case textRow >= len(d.rows):
+				cells, gr.Line = d.below[textRow-len(d.rows)], -1
+			default:
+				cells = d.rows[textRow]
 			}
 			drawGutter(gr)
-			cells := rows[i]
-			if textRow == len(d.rows)-1 {
-				cells = append(append([]cell(nil), cells...), d.eol...)
+			col0 := 0
+			if textRow == 0 {
+				col0 = d.startCol
 			}
-			e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, cells, current, head)
+			x := e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, cells, col0, current, head)
+			if textRow == len(d.rows)-1 && len(d.eol) > 0 {
+				e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, d.eol, x, false, -1)
+			}
 			y++
 		}
 	}
+	for ; y < r.H; y++ {
+		drawGutter(GutterRow{Line: -1})
+		g.put(r.X+gw, r.Y+y, r.X+r.W, "~", styleSpecial)
+	}
 }
 
-// drawRow draws cells from display column left, and places the terminal
-// cursor on the cell showing head (current window only).
-func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, current bool, head int64) {
-	col := 0
+// unitOf returns the display segment containing off.
+func unitOf(t text.Text, off int64) unit {
+	line, _ := t.LineOf(off)
+	ls, _ := t.LineStart(line)
+	le := lineEnd(t, ls)
+	s, _ := segment(t, ls, le, off)
+	return unit{line, (s - ls) / LongLine}
+}
+
+// lastLineBefore returns limit if that line exists, else the last line.
+// Unlike lastLine it doesn't count the lines of the whole text when
+// limit exists.
+func lastLineBefore(t text.Text, limit int64) int64 {
+	if lineExists(t, limit) {
+		return limit
+	}
+	return lastLine(t)
+}
+
+// lineExists reports whether line l exists. A final newline ends the last
+// line rather than starting an empty one.
+func lineExists(t text.Text, l int64) bool {
+	if l < 0 {
+		return false
+	}
+	s, err := t.LineStart(l)
+	return err == nil && (s < t.Size() || l == 0 || byteAt(t, t.Size()-1) != '\n')
+}
+
+// drawRow draws cells from display column col0 of the row, scrolled by
+// left, and places the terminal cursor on the cell showing head (current
+// window only). It returns the column after the cells.
+func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int, current bool, head int64) int {
+	col := col0
 	limit := x0 + width
 	for _, c := range cells {
 		x := col - left
@@ -460,7 +685,7 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, current 
 			continue
 		}
 		if x >= width {
-			break
+			continue
 		}
 		if current && c.off == head && c.off >= 0 {
 			g.CursorX, g.CursorY = x0+max(x, 0), y
@@ -468,48 +693,56 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, current 
 		if c.brk && !c.st.Reverse {
 			continue
 		}
-		s := c.s
 		if x < 0 || x+c.w > width { // partly visible wide cell
-			s = strings.Repeat(" ", min(x+c.w, width)-max(x, 0))
+			g.put(x0+max(x, 0), y, limit, strings.Repeat(" ", min(x+c.w, width)-max(x, 0)), c.st)
+			continue
 		}
-		g.put(x0+max(x, 0), y, limit, s, c.st)
+		g.set(x0+x, y, c.s, c.w, c.st)
 	}
+	return col
 }
 
-// ensureVisible scrolls so the row with head (on line cur) is within the
-// window's height rows.
-func (w *Window) ensureVisible(lay func(int64) *dline, cur, head int64, height int) {
-	d := lay(cur)
-	hrow, _, _ := d.find(head)
-	if cur < w.top || cur == w.top && hrow < w.topRow {
-		w.top, w.topRow = cur, max(hrow-height+1, 0)
+// ensureVisible scrolls so the row with head (in display segment cur)
+// is within the window's height rows.
+func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (unit, bool), cur unit, head int64, height int) {
+	top := unit{w.top, w.topSeg}
+	hrow, _, _ := lay(cur).find(head)
+	before := cur.line < top.line || cur.line == top.line && cur.seg < top.seg
+	if before || cur == top && hrow < w.topRow {
+		w.top, w.topSeg, w.topRow = cur.line, cur.seg, max(hrow-height+1, 0)
 		return
 	}
-	if cur-w.top < int64(height) {
-		// Rows from the scroll position to the cursor row.
-		n := hrow + 1 - w.topRow
-		for l := w.top; l < cur; l++ {
-			n += lay(l).height()
+	// Rows from the scroll position to the cursor row, giving up once
+	// they exceed the height.
+	n := hrow + 1 - w.topRow
+	if cur != top {
+		n = lay(top).height() - w.topRow + hrow + 1
+		for u, ok := next(top); ok && u != cur && n <= height; u, ok = next(u) {
+			n += lay(u).height()
 		}
-		if n <= height {
-			return
-		}
+	}
+	if n <= height {
+		return
 	}
 	// Put the cursor row at the bottom.
 	remaining := height - (hrow + 1)
 	if remaining < 0 {
-		w.top, w.topRow = cur, hrow-height+1
+		w.top, w.topSeg, w.topRow = cur.line, cur.seg, hrow-height+1
 		return
 	}
-	line, topRow := cur, 0
-	for line > 0 && remaining > 0 {
-		h := lay(line - 1).height()
-		line--
+	u, topRow := cur, 0
+	for remaining > 0 {
+		pu, ok := prev(u)
+		if !ok {
+			break
+		}
+		h := lay(pu).height()
+		u = pu
 		if h > remaining {
 			topRow = h - remaining
 			break
 		}
 		remaining -= h
 	}
-	w.top, w.topRow = line, topRow
+	w.top, w.topSeg, w.topRow = u.line, u.seg, topRow
 }

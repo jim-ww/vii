@@ -79,6 +79,47 @@ func (b *Buffer) Replace(off, n int64, p []byte) {
 	b.setMark('.', off)
 }
 
+// Change is one replacement for ReplaceMany.
+type Change struct {
+	Off, Del int64
+	Ins      []byte
+}
+
+// ReplaceMany applies non-overlapping changes given in ascending order
+// with offsets in the current text, as one batch: marks are moved once
+// for all of them, so editing at many cursors costs little more than at
+// one.
+func (b *Buffer) ReplaceMany(cs []Change) {
+	edits := make([]text.Edit, 0, len(cs))
+	for _, c := range cs {
+		if c.Del > 0 || len(c.Ins) > 0 {
+			edits = append(edits, text.Edit{Off: c.Off, Del: c.Del, Ins: int64(len(c.Ins))})
+		}
+	}
+	if len(edits) == 0 {
+		return
+	}
+	t := b.text
+	// Last first, so earlier offsets stay valid; in that order the
+	// edits also form a valid sequence for the history.
+	for i := len(cs) - 1; i >= 0; i-- {
+		c := cs[i]
+		if c.Del > 0 {
+			t = t.Delete(c.Off, c.Del)
+		}
+		if len(c.Ins) > 0 {
+			t = t.Insert(c.Off, c.Ins)
+		}
+	}
+	b.text = t
+	b.marks.ApplyBatch(edits)
+	b.version++
+	for i := len(edits) - 1; i >= 0; i-- {
+		b.pending = append(b.pending, edits[i])
+	}
+	b.setMark('.', edits[0].Off)
+}
+
 // Insert inserts p at off.
 func (b *Buffer) Insert(off int64, p []byte) { b.Replace(off, 0, p) }
 

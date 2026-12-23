@@ -33,12 +33,15 @@ type Window struct {
 	primary int
 
 	top    int64 // first visible line
-	topRow int   // rows of the first line scrolled off (wrapped lines)
+	topSeg int64 // first visible segment of the first line (long lines)
+	topRow int   // rows of the first segment scrolled off (wrapped lines)
 	left   int   // first visible display column
 	rows   int   // text height at the last render
 
 	jumps   []jump
 	jumpIdx int // position in jumps; len(jumps) when not navigating
+
+	arena cellArena
 
 	alt  *Buffer // alternate buffer (<C-^>)
 	rect Rect    // screen area at the last render, including the status line

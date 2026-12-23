@@ -44,7 +44,10 @@ func (e *Editor) nextMatch() (Range, bool) {
 	if err != nil || len(b) == 0 {
 		return Range{}, false
 	}
-	re := regexp.MustCompile(regexp.QuoteMeta(string(b)))
+	re, err := compilePattern(regexp.QuoteMeta(string(b)))
+	if err != nil {
+		return Range{}, false
+	}
 	from := p.End()
 	for range len(sels) + 1 {
 		r, ok, _, err := searchForward(t, re, from)
@@ -177,7 +180,7 @@ func (e *Editor) addCursorVertical(n int) {
 type structural struct {
 	op   byte
 	arg  string
-	re   *regexp.Regexp
+	re   *pattern
 	next *structural
 }
 

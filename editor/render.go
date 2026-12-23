@@ -67,6 +67,15 @@ func (g *Grid) Clear() {
 // Cell returns the cell at x, y.
 func (g *Grid) Cell(x, y int) *Cell { return &g.Cells[y*g.W+x] }
 
+// set writes one already segmented cell of width w at x, y.
+func (g *Grid) set(x, y int, s string, w int, st Style) {
+	i := y*g.W + x
+	g.Cells[i] = Cell{s, w, st}
+	for j := 1; j < w; j++ {
+		g.Cells[i+j] = Cell{Width: 0, Style: st}
+	}
+}
+
 // put writes s at x, y and returns the column after it; output is
 // clipped at limit.
 func (g *Grid) put(x, y, limit int, s string, st Style) int {

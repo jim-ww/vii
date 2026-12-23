@@ -415,7 +415,7 @@ func substitute(c *Context) error {
 			if err != nil {
 				return false
 			}
-			m := re.FindSubmatchIndex(src[r.Start-ls:])
+			m := re.re.FindSubmatchIndex(src[r.Start-ls:])
 			if m == nil {
 				return true
 			}

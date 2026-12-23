@@ -81,7 +81,8 @@ func vertical(t text.Text, p Pos, n int) (Pos, bool) {
 	if err != nil {
 		return p, false
 	}
-	target := min(max(line+int64(n), 0), lastLine(t))
+	target := max(line+int64(n), 0)
+	target = min(target, lastLineBefore(t, target))
 	if target == line {
 		return p, false
 	}
@@ -97,7 +98,7 @@ func gotoLine(name string, def func(text.Text) int64) *Motion {
 		t := c.Text()
 		line := def(t)
 		if c.Count > 0 {
-			line = min(int64(c.Count-1), lastLine(t))
+			line = lastLineBefore(t, int64(c.Count-1))
 		}
 		start, err := t.LineStart(line)
 		if err != nil {
@@ -325,16 +326,17 @@ func eachSelection(c *Context, f func(t text.Text, i int, s Selection) edit) {
 // applyEdits applies non-overlapping edits in buffer order, puts a cursor
 // at each edit's cursor position and returns those positions.
 func applyEdits(c *Context, edits []edit) []int64 {
-	b := c.Buffer()
 	out := make([]Selection, len(edits))
 	pos := make([]int64, len(edits))
+	cs := make([]Change, len(edits))
 	var shift int64
 	for i, e := range edits {
-		b.Replace(e.R.Start+shift, e.R.End-e.R.Start, e.Ins)
+		cs[i] = Change{Off: e.R.Start, Del: e.R.End - e.R.Start, Ins: e.Ins}
 		pos[i] = e.Cursor + shift
 		out[i] = Cursor(pos[i])
 		shift += int64(len(e.Ins)) - (e.R.End - e.R.Start)
 	}
+	c.Buffer().ReplaceMany(cs)
 	c.Window().SetSelections(out, c.Window().Primary())
 	return pos
 }

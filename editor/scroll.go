@@ -19,9 +19,9 @@ func (w *Window) followCursor() {
 		return
 	}
 	if line < w.top {
-		w.top, w.topRow = line, 0
+		w.top, w.topSeg, w.topRow = line, 0, 0
 	} else if line >= w.top+w.height() {
-		w.top, w.topRow = line-w.height()+1, 0
+		w.top, w.topSeg, w.topRow = line-w.height()+1, 0, 0
 	}
 }
 
@@ -31,7 +31,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 	w := e.win
 	w.followCursor()
 	t := c.Text()
-	last := lastLine(t)
+	last := lastLineBefore(t, w.top+n+w.height())
 	top := min(max(w.top+n, 0), max(last-w.height()+1, 0))
 	bottom := min(top+w.height()-1, last)
 	sels := w.Selections()
@@ -54,7 +54,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 			sels[i] = Cursor(atColumn(t, start, cols[i]))
 		}
 	}
-	w.top, w.topRow = top, 0
+	w.top, w.topSeg, w.topRow = top, 0, 0
 	w.SetSelections(sels, w.primary)
 	w.setCols(cols)
 }
@@ -76,7 +76,7 @@ func placeLine(name string, num, den int64) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
 		w := c.Window()
 		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
-		w.top, w.topRow = max(line-(w.height()-1)*num/den, 0), 0
+		w.top, w.topSeg, w.topRow = max(line-(w.height()-1)*num/den, 0), 0, 0
 	}}
 }
 
@@ -86,7 +86,7 @@ func screenLine(name string, which int) *Motion {
 		w := c.Window()
 		w.followCursor()
 		t := c.Text()
-		last := min(w.top+w.height()-1, lastLine(t))
+		last := lastLineBefore(t, w.top+w.height()-1)
 		var line int64
 		switch which {
 		case 0:

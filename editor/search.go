@@ -2,7 +2,9 @@ package editor
 
 import (
 	"bytes"
+	"io"
 	"regexp"
+	"regexp/syntax"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -17,14 +19,79 @@ const (
 	searchOverlap = 4 << 10
 )
 
+// pattern is a compiled search pattern. When every match starts with a
+// literal (optionally right after a line start) and no match can span
+// lines, candidates are found with bytes.Index at memory speed and the
+// regex only checks their lines.
+type pattern struct {
+	re  *regexp.Regexp
+	lit []byte // every match starts with lit; nil if unknown
+	bol bool   // every match starts at a line start
+}
+
 // compilePattern compiles a search pattern in multi-line mode.
-func compilePattern(p string) (*regexp.Regexp, error) {
-	return regexp.Compile("(?m)" + p)
+func compilePattern(p string) (*pattern, error) {
+	re, err := regexp.Compile("(?m)" + p)
+	if err != nil {
+		return nil, err
+	}
+	pt := &pattern{re: re}
+	if ast, err := syntax.Parse(p, syntax.Perl&^syntax.OneLine); err == nil {
+		ast = ast.Simplify()
+		if !matchesNewline(ast) {
+			pt.lit, pt.bol = literalStart(ast)
+		}
+	}
+	return pt, nil
+}
+
+// literalStart returns the literal every match of re starts with, and
+// whether matches start at line starts.
+func literalStart(re *syntax.Regexp) ([]byte, bool) {
+	subs := []*syntax.Regexp{re}
+	if re.Op == syntax.OpConcat {
+		subs = re.Sub
+	}
+	bol := false
+	if len(subs) > 0 && subs[0].Op == syntax.OpBeginLine {
+		bol, subs = true, subs[1:]
+	}
+	if len(subs) == 0 || subs[0].Op != syntax.OpLiteral || subs[0].Flags&syntax.FoldCase != 0 {
+		return nil, bol
+	}
+	return []byte(string(subs[0].Rune)), bol
+}
+
+// matchesNewline reports whether re can match text containing a newline.
+func matchesNewline(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpLiteral:
+		for _, r := range re.Rune {
+			if r == '\n' {
+				return true
+			}
+		}
+	case syntax.OpCharClass:
+		for i := 0; i+1 < len(re.Rune); i += 2 {
+			if re.Rune[i] <= '\n' && '\n' <= re.Rune[i+1] {
+				return true
+			}
+		}
+	case syntax.OpAnyChar:
+		return true
+	}
+	for _, s := range re.Sub {
+		if matchesNewline(s) {
+			return true
+		}
+	}
+	return false
 }
 
 // window reads the whole lines starting at the line containing from, up
-// to about searchWindow bytes, and returns them with their start offset.
-func window(t text.Text, from int64) ([]byte, int64, error) {
+// to about searchWindow bytes, into buf, and returns them with their
+// start offset.
+func window(t text.Text, from int64, buf []byte) ([]byte, int64, error) {
 	start := lineStart(t, from)
 	end := min(start+searchWindow, t.Size())
 	if end < t.Size() {
@@ -33,16 +100,58 @@ func window(t text.Text, from int64) ([]byte, int64, error) {
 			end = nextCluster(t, end)
 		}
 	}
-	b, err := t.Bytes(start, end-start)
+	if n := int(end - start); cap(buf) < n {
+		buf = make([]byte, n)
+	}
+	b := buf[:end-start]
+	_, err := t.ReadAt(b, start)
+	if err == io.EOF {
+		err = nil
+	}
 	return b, start, err
+}
+
+// matches returns the matches in b (whole lines), in order.
+func (p *pattern) matches(b []byte) [][]int {
+	if p.lit == nil {
+		return p.re.FindAllIndex(b, -1)
+	}
+	var out [][]int
+	for i := 0; i < len(b); {
+		j := bytes.Index(b[i:], p.lit)
+		if j < 0 {
+			break
+		}
+		c := i + j
+		ls := bytes.LastIndexByte(b[:c], '\n') + 1
+		if p.bol && ls != c {
+			i = c + 1
+			continue
+		}
+		le := len(b)
+		if k := bytes.IndexByte(b[c:], '\n'); k >= 0 {
+			le = c + k
+		}
+		// Check the candidate's line; matches can't span lines.
+		next := le + 1
+		for _, m := range p.re.FindAllIndex(b[ls:le], -1) {
+			if ls+m[0] >= c {
+				out = append(out, []int{ls + m[0], ls + m[1]})
+			}
+		}
+		i = next
+	}
+	return out
 }
 
 // eachMatch calls fn with every match starting in [from, to), in order,
 // until fn returns false.
-func eachMatch(t text.Text, re *regexp.Regexp, from, to int64, fn func(Range) bool) error {
+func eachMatch(t text.Text, re *pattern, from, to int64, fn func(Range) bool) error {
 	last := int64(-1) // end of the last reported match; matches don't overlap
+	var buf []byte
 	for pos := from; pos < to; {
-		b, start, err := window(t, pos)
+		b, start, err := window(t, pos, buf)
+		buf = b
 		if err != nil {
 			return err
 		}
@@ -53,7 +162,7 @@ func eachMatch(t text.Text, re *regexp.Regexp, from, to int64, fn func(Range) bo
 		if end < t.Size() {
 			limit = max(end-searchOverlap, pos+1)
 		}
-		for _, m := range re.FindAllIndex(b, -1) {
+		for _, m := range re.matches(b) {
 			r := Range{start + int64(m[0]), start + int64(m[1])}
 			if r.Start < pos || r.Start < last {
 				continue
@@ -73,7 +182,7 @@ func eachMatch(t text.Text, re *regexp.Regexp, from, to int64, fn func(Range) bo
 
 // searchForward returns the first match starting after from, wrapping
 // around to the start of the text.
-func searchForward(t text.Text, re *regexp.Regexp, from int64) (Range, bool, bool, error) {
+func searchForward(t text.Text, re *pattern, from int64) (Range, bool, bool, error) {
 	var found Range
 	ok := false
 	first := func(r Range) bool { found, ok = r, true; return false }
@@ -86,7 +195,7 @@ func searchForward(t text.Text, re *regexp.Regexp, from int64) (Range, bool, boo
 
 // searchBackward returns the last match starting before from, wrapping
 // around to the end of the text.
-func searchBackward(t text.Text, re *regexp.Regexp, from int64) (Range, bool, bool, error) {
+func searchBackward(t text.Text, re *pattern, from int64) (Range, bool, bool, error) {
 	var found Range
 	ok := false
 	last := func(r Range) bool { found, ok = r, true; return true }

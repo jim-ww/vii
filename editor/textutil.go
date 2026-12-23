@@ -132,6 +132,20 @@ func prevCluster(t text.Text, off int64) int64 {
 	return start + int64(last)
 }
 
+// firstCluster splits the first grapheme cluster off b, like
+// uniseg.FirstGraphemeCluster, with a fast path: ASCII followed by ASCII
+// is always a one-byte cluster (except \r\n).
+func firstCluster(b []byte, state int) (cluster, rest []byte, newState int) {
+	if b[0] < 0x80 && (len(b) == 1 || b[1] < 0x80) && !(b[0] == '\r' && len(b) > 1 && b[1] == '\n') {
+		return b[:1], b[1:], -1
+	}
+	c, rest, _, st := uniseg.FirstGraphemeCluster(b, state)
+	if len(c) == 0 {
+		return b[:1], b[1:], -1
+	}
+	return c, rest, st
+}
+
 // TabWidth is the display width of a tab stop.
 const TabWidth = 8
 
@@ -141,6 +155,9 @@ const TabWidth = 8
 func clusterWidth(c []byte, col int) int {
 	if len(c) == 0 {
 		return 0
+	}
+	if len(c) == 1 && c[0] >= 0x20 && c[0] < 0x7f {
+		return 1
 	}
 	switch r, size := utf8.DecodeRune(c); {
 	case r == '\t':
@@ -153,9 +170,52 @@ func clusterWidth(c []byte, col int) int {
 	return max(uniseg.StringWidth(string(c)), 1)
 }
 
-// column returns the display column of off within its line.
+// LongLine is the length in bytes beyond which a line is shown as
+// segments of this size, each starting a new row. Only visible segments
+// are laid out, and columns count from the segment start, so the cost of
+// drawing and moving never depends on how long a line is.
+var LongLine int64 = 16 << 10
+
+// segment returns the bounds of the display segment containing off in
+// the line [ls, le). Segment boundaries are rune starts.
+func segment(t text.Text, ls, le, off int64) (int64, int64) {
+	if le-ls <= LongLine {
+		return ls, le
+	}
+	k := (off - ls) / LongLine
+	start := segAt(t, ls, le, k)
+	if off < start && k > 0 {
+		k--
+		start = segAt(t, ls, le, k)
+	}
+	return start, segAt(t, ls, le, k+1)
+}
+
+// segAt returns the start of segment k of the line [ls, le).
+func segAt(t text.Text, ls, le int64, k int64) int64 {
+	s := ls + k*LongLine
+	if s >= le {
+		return le
+	}
+	for s > ls && s < le && !utf8.RuneStart(byte(byteAt(t, s))) {
+		s++
+	}
+	return s
+}
+
+// segments returns the number of display segments of the line [ls, le).
+func segments(ls, le int64) int64 {
+	if le-ls <= LongLine {
+		return 1
+	}
+	return (le - ls + LongLine - 1) / LongLine
+}
+
+// column returns the display column of off within its row segment (its
+// line, for lines up to LongLine).
 func column(t text.Text, off int64) int {
-	start := lineStart(t, off)
+	ls := lineStart(t, off)
+	start, _ := segment(t, ls, lineEnd(t, ls), off)
 	b, err := t.Bytes(start, off-start)
 	if err != nil {
 		return 0
@@ -163,30 +223,39 @@ func column(t text.Text, off int64) int {
 	col, state := 0, -1
 	for len(b) > 0 {
 		var c []byte
-		c, b, _, state = uniseg.FirstGraphemeCluster(b, state)
+		c, b, state = firstCluster(b, state)
 		col += clusterWidth(c, col)
 	}
 	return col
 }
 
 // atColumn returns the offset in the line starting at start whose cluster
-// covers display column col, or the line end.
+// covers display column col, or the line end. It reads only as far as
+// needed.
 func atColumn(t text.Text, start int64, col int) int64 {
 	end := lineEnd(t, start)
-	b, err := t.Bytes(start, end-start)
-	if err != nil {
-		return start
-	}
 	off, c, state := start, 0, -1
-	for len(b) > 0 {
-		var cl []byte
-		cl, b, _, state = uniseg.FirstGraphemeCluster(b, state)
-		w := clusterWidth(cl, c)
-		if c+w > col {
+	var buf [4096]byte
+	for off < end {
+		n, _ := t.ReadAt(buf[:min(int64(len(buf)), end-off)], off)
+		if n == 0 {
 			return off
 		}
-		c += w
-		off += int64(len(cl))
+		b := buf[:n]
+		for len(b) > 0 {
+			var cl []byte
+			cl, b, state = firstCluster(b, state)
+			if len(b) == 0 && off+int64(len(cl)) < end && n == len(buf) {
+				break // cluster may continue in the next block
+			}
+			w := clusterWidth(cl, c)
+			if c+w > col {
+				return off
+			}
+			c += w
+			off += int64(len(cl))
+		}
+		state = -1
 	}
 	return end
 }

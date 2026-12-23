@@ -183,21 +183,20 @@ func paragraphMotion(name string, forward bool) *Motion {
 		if err != nil {
 			return p, false
 		}
-		last := lastLine(t)
 		step := int64(1)
 		if !forward {
 			step = -1
 		}
 		for range n {
 			// Skip empty lines, then non-empty ones.
-			for line+step >= 0 && line+step <= last && blankLine(t, line) {
+			for lineExists(t, line+step) && blankLine(t, line) {
 				line += step
 			}
-			for line+step >= 0 && line+step <= last && !blankLine(t, line+step) {
+			for lineExists(t, line+step) && !blankLine(t, line+step) {
 				line += step
 			}
 			line += step
-			if line < 0 || line > last {
+			if !lineExists(t, line) {
 				off := int64(0)
 				if forward {
 					off = max(t.Size()-1, 0)
@@ -351,18 +350,17 @@ func paragraphObject(around bool) *TextObject {
 		if err != nil {
 			return Range{}, false
 		}
-		last := lastLine(t)
 		blank := blankLine(t, line)
 		first, end := line, line
 		for first > 0 && blankLine(t, first-1) == blank {
 			first--
 		}
-		for end < last && blankLine(t, end+1) == blank {
+		for lineExists(t, end+1) && blankLine(t, end+1) == blank {
 			end++
 		}
 		if around {
-			if end < last {
-				for end < last && blankLine(t, end+1) != blank {
+			if lineExists(t, end+1) {
+				for lineExists(t, end+1) && blankLine(t, end+1) != blank {
 					end++
 				}
 			} else {
