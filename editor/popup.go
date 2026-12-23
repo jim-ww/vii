@@ -449,18 +449,19 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		return
 	}
 	bw := min(area.X+area.W-dx, 82)
-	doc = WrapLines(doc, bw-2)
+	doc = WrapLines(expandTabs(doc), bw-2)
 	e.drawInfoBox(g, Rect{dx, y, bw, min(len(doc)+2, area.Y+area.H-y)}, doc, "")
 }
 
 func (e *Editor) renderInfo(g *Grid, area Rect) {
 	in := e.info
-	w := 0
-	for _, l := range in.Lines {
-		w = max(w, uniseg.StringWidth(l))
+	lines := expandTabs(in.Lines)
+	w := uniseg.StringWidth(in.Title) + 4
+	for _, l := range lines {
+		w = max(w, uniseg.StringWidth(l)+2)
 	}
-	w = min(w+2, area.W, 100)
-	lines := WrapLines(in.Lines, w-2)
+	w = min(w, area.W, 100)
+	lines = WrapLines(lines, w-2)
 	h := min(len(lines)+2, area.H)
 	var r Rect
 	if in.Center {
@@ -475,6 +476,32 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 		r = Rect{min(cx, area.X+area.W-w), y, w, h}
 	}
 	e.drawInfoBox(g, r, lines, in.Title)
+}
+
+// expandTabs replaces tabs with spaces to 4-column stops, so widths can
+// be measured.
+func expandTabs(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if !strings.Contains(l, "\t") {
+			out[i] = l
+			continue
+		}
+		var b strings.Builder
+		col := 0
+		for _, r := range l {
+			if r == '\t' {
+				n := 4 - col%4
+				b.WriteString(strings.Repeat(" ", n))
+				col += n
+				continue
+			}
+			b.WriteRune(r)
+			col += uniseg.StringWidth(string(r))
+		}
+		out[i] = b.String()
+	}
+	return out
 }
 
 // WrapLines word-wraps lines to width display columns; words longer than
