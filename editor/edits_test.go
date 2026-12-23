@@ -239,3 +239,18 @@ func TestReplaceOnType(t *testing.T) {
 		t.Fatalf("moving cancels: %q", got)
 	}
 }
+
+func TestJoinOverEmptyLines(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|a\n\nb\n", "3J", "a b\n"},
+		{"|a\n\nb\n", "J", "a\nb\n"},
+		{"|\n\nb\n", "3J", "b\n"},
+		{"|a \n\n  b\n", "3J", "a  b\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+}

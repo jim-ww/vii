@@ -185,6 +185,12 @@ func join(c *Context, n int, spaces bool) {
 		if len(edits) > 0 {
 			last = append(last, len(edits)-1)
 		}
+		// As vim: a space goes in unless the joined text is still empty,
+		// the line before ends in a blank, or the next starts with ")".
+		// An empty line before counts as not ending in a blank (3J on
+		// "a", "", "b" gives "a b").
+		segStart := lineStart(t, pos)
+		joined := false // the joined text isn't empty
 		for range joins {
 			end := lineEnd(t, pos)
 			if end >= t.Size() {
@@ -203,14 +209,16 @@ func join(c *Context, n int, spaces bool) {
 				for isBlank(byteAt(t, stop)) {
 					stop++
 				}
-				ls := lineStart(t, end)
-				prev := byteAt(t, end-1)
-				if b := byteAt(t, stop); end > ls && !isBlank(prev) && b != ')' && b != '\n' && b != '\r' && b != -1 {
+				lastByte := 0
+				if end > segStart {
+					lastByte, joined = byteAt(t, end-1), true
+				}
+				if b := byteAt(t, stop); joined && !isBlank(lastByte) && b != ')' && b != '\n' && b != '\r' && b != -1 {
 					ins = []byte(" ")
 				}
 			}
 			edits = append(edits, edit{R: Range{end, stop}, Ins: ins, Cursor: end})
-			pos = next
+			pos, segStart = next, stop
 		}
 	}
 	if len(edits) == 0 {
