@@ -39,6 +39,9 @@ type (
 	LayoutChanged struct{}
 	// Closing: the editor is shutting down (Editor.Close).
 	Closing struct{}
+	// FocusGained: the terminal got focus back, or an interactive
+	// program (Context.RunInteractive) returned; files may have changed.
+	FocusGained struct{}
 	// Yanked: text was yanked from Ranges of Buffer.
 	Yanked struct {
 		Buffer   *Buffer
@@ -56,6 +59,7 @@ func (WindowClosed) editorEvent()  {}
 func (FocusChanged) editorEvent()  {}
 func (LayoutChanged) editorEvent() {}
 func (Closing) editorEvent()       {}
+func (FocusGained) editorEvent()   {}
 func (Yanked) editorEvent()        {}
 
 // Close tells packages the editor is shutting down (they save state and

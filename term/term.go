@@ -36,6 +36,16 @@ func Run(e *editor.Editor) error {
 		if e.TakeSuspend() {
 			suspend(s)
 		}
+		if in := e.TakeInteractive(); in != nil {
+			var err error
+			if err = s.Suspend(); err == nil {
+				err = in.Run()
+				s.Resume()
+				s.Sync()
+			}
+			e.InteractiveDone(in, err)
+			continue
+		}
 		r.draw()
 		select {
 		case ev, ok := <-q:

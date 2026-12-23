@@ -144,6 +144,7 @@ type Editor struct {
 	languages     []*Language
 	contributions []*contribution
 	shared        map[any]any
+	interactive   *Interactive
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -335,6 +336,10 @@ func (e *Editor) handleInput(ev Input) {
 	case Paste:
 		e.record(ev)
 		e.paste(ev.Text)
+	case Focus:
+		if ev.In {
+			e.emit(FocusGained{})
+		}
 	}
 }
 

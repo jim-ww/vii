@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -236,5 +237,25 @@ func TestPackageTextObject(t *testing.T) {
 	typeKeys(t, e, "ci(x<Esc>")
 	if got := formatState(e); got != "(|x)" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestRunInteractive(t *testing.T) {
+	e := newEditor(t, "|x")
+	var got error = errors.New("not run")
+	focused := false
+	e.Subscribe(func(c *Context, ev Event) {
+		if _, ok := ev.(FocusGained); ok {
+			focused = true
+		}
+	})
+	e.Context().RunInteractive(func() error { return nil }, func(c *Context, err error) { got = err })
+	in := e.TakeInteractive()
+	if in == nil || e.TakeInteractive() != nil {
+		t.Fatal("interactive request not taken once")
+	}
+	e.InteractiveDone(in, in.Run())
+	if got != nil || !focused {
+		t.Fatalf("done %v, focus event %v", got, focused)
 	}
 }
