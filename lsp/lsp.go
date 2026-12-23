@@ -126,6 +126,14 @@ func Of(e *editor.Editor) *LSP {
 	return e.Shared(sharedKey{}, nil).(*LSP)
 }
 
+// Get returns the editor's client, or nil if no package set one up.
+func Get(e *editor.Editor) *LSP {
+	if !e.HasShared(sharedKey{}) {
+		return nil
+	}
+	return e.Shared(sharedKey{}, nil).(*LSP)
+}
+
 func install(e *editor.Editor, cfg Config) error {
 	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints}
 	e.Shared(sharedKey{}, func() any { return l })

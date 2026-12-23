@@ -219,6 +219,10 @@ func segments(ls, le int64) int64 {
 	return (le - ls + LongLine - 1) / LongLine
 }
 
+// Column returns the display column of off within its line (its row
+// segment, for lines longer than LongLine), with tabs tabWidth wide.
+func Column(t text.Text, off int64, tabWidth int) int { return column(t, off, tabWidth) }
+
 // column returns the display column of off within its row segment (its
 // line, for lines up to LongLine).
 func column(t text.Text, off int64, tw int) int {
