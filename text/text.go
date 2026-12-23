@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 )
 
 // Source is read-only original content, such as an open file.
@@ -194,7 +195,7 @@ func (t Text) LineOf(off int64) (int64, error) {
 		line += lnl
 		off -= ls
 		if off <= n.p.n {
-			c, err := n.p.countNewlines(t.src, 0, off)
+			c, err := n.countBefore(t.src, off)
 			return line + c, err
 		}
 		pnl, err := n.pieceNewlines(t.src)
@@ -238,7 +239,7 @@ func (p piece) read(src Source, dst []byte, skip int64) (int, error) {
 	return m, nil
 }
 
-const scanBuf = 32 << 10
+const scanBuf = 256 << 10
 
 // scan calls fn with consecutive blocks of the piece's bytes in [from, to).
 func (p piece) scan(src Source, from, to int64, fn func(b []byte, at int64) bool) error {
@@ -246,9 +247,12 @@ func (p piece) scan(src Source, from, to int64, fn func(b []byte, at int64) bool
 		fn(p.data[from:to], from)
 		return nil
 	}
-	buf := make([]byte, min(scanBuf, to-from))
+	bp := scanPool.Get().(*[scanBuf]byte)
+	defer scanPool.Put(bp)
+	// The first read is small: most scans stop within a few lines.
+	n := int64(firstScan)
 	for at := from; at < to; {
-		b := buf[:min(int64(len(buf)), to-at)]
+		b := bp[:min(n, to-at)]
 		m, err := p.read(src, b, at)
 		if err != nil {
 			return err
@@ -257,9 +261,14 @@ func (p piece) scan(src Source, from, to int64, fn func(b []byte, at int64) bool
 			return nil
 		}
 		at += int64(m)
+		n = scanBuf
 	}
 	return nil
 }
+
+const firstScan = 4 << 10
+
+var scanPool = sync.Pool{New: func() any { return new([scanBuf]byte) }}
 
 func (p piece) countNewlines(src Source, from, to int64) (int64, error) {
 	var c int64
@@ -268,26 +277,6 @@ func (p piece) countNewlines(src Source, from, to int64) (int64, error) {
 		return true
 	})
 	return c, err
-}
-
-// nth looks for the piece's k-th newline (k >= 1). If found, it returns
-// its offset within the piece; otherwise the piece's newline count.
-func (p piece) nth(src Source, k int64) (pos, count int64, found bool, err error) {
-	err = p.scan(src, 0, p.n, func(b []byte, at int64) bool {
-		for i := 0; ; {
-			j := bytes.IndexByte(b[i:], '\n')
-			if j < 0 {
-				return true
-			}
-			i += j
-			if count++; count == k {
-				pos, found = at+int64(i), true
-				return false
-			}
-			i++
-		}
-	})
-	return pos, count, found, err
 }
 
 var nl = []byte{'\n'}

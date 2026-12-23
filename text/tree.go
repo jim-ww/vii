@@ -15,6 +15,101 @@ type node struct {
 	size        int64        // bytes in subtree
 	nl          atomic.Int64 // newlines in subtree, -1 if not yet known
 	pnl         atomic.Int64 // newlines in p, -1 if not yet known
+	idx         atomic.Pointer[lineIndex]
+}
+
+// indexBlock is the granularity of a piece's newline index: finding a
+// line or counting newlines within a piece scans at most this many bytes.
+const indexBlock = 4 << 10
+
+// lineIndex holds, for each indexBlock-sized block of a piece, the number
+// of newlines before it, and the piece's total. Built with bytes.Count,
+// it costs 4 bytes per block (1MB per GB).
+type lineIndex struct {
+	before []uint32
+	count  int64
+}
+
+// index returns the piece's newline index, building it on first use by
+// scanning the piece once.
+func (n *node) index(src Source) (*lineIndex, error) {
+	if ix := n.idx.Load(); ix != nil {
+		return ix, nil
+	}
+	ix := &lineIndex{before: make([]uint32, 0, n.p.n/indexBlock+1)}
+	var count int64
+	err := n.p.scan(src, 0, n.p.n, func(b []byte, at int64) bool {
+		// Scans start block-aligned and read multiples of the block size.
+		for i := 0; i < len(b); i += indexBlock {
+			ix.before = append(ix.before, uint32(count))
+			count += int64(bytes.Count(b[i:min(i+indexBlock, len(b))], nl))
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	ix.count = count
+	n.idx.Store(ix)
+	n.pnl.Store(count)
+	return ix, nil
+}
+
+// pieceNth returns the offset within the piece of its k-th newline
+// (k >= 1), or false and the piece's newline count.
+func (n *node) pieceNth(src Source, k int64) (pos, count int64, found bool, err error) {
+	ix, err := n.index(src)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	if k > ix.count {
+		return 0, ix.count, false, nil
+	}
+	// The last block with fewer than k newlines before it.
+	lo, hi := 0, len(ix.before)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if int64(ix.before[m]) < k {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	blk := lo - 1
+	rem := k - int64(ix.before[blk])
+	pos = -1
+	err = n.p.scan(src, int64(blk)*indexBlock, n.p.n, func(b []byte, at int64) bool {
+		for i := 0; ; {
+			x := bytes.IndexByte(b[i:], '\n')
+			if x < 0 {
+				return true
+			}
+			i += x
+			if rem--; rem == 0 {
+				pos = at + int64(i)
+				return false
+			}
+			i++
+		}
+	})
+	if err == nil && pos < 0 {
+		err = ErrSourceChanged
+	}
+	return pos, 0, pos >= 0, err
+}
+
+// countBefore returns the number of newlines in the piece before off.
+func (n *node) countBefore(src Source, off int64) (int64, error) {
+	ix, err := n.index(src)
+	if err != nil {
+		return 0, err
+	}
+	blk := off / indexBlock
+	if blk >= int64(len(ix.before)) {
+		return ix.count, nil
+	}
+	c, err := n.p.countNewlines(src, blk*indexBlock, off)
+	return int64(ix.before[blk]) + c, err
 }
 
 var prioSeq atomic.Uint64
@@ -51,8 +146,12 @@ func build(l *node, p piece, r *node, prio uint64, pnl int64) *node {
 	return n
 }
 
+// with returns a copy of n with new children; the piece and its memoized
+// line data carry over.
 func (n *node) with(l, r *node) *node {
-	return build(l, n.p, r, n.prio, n.pnl.Load())
+	c := build(l, n.p, r, n.prio, n.pnl.Load())
+	c.idx.Store(n.idx.Load())
+	return c
 }
 
 func (n *node) sz() int64 {
@@ -73,12 +172,11 @@ func (n *node) pieceNewlines(src Source) (int64, error) {
 	if c := n.pnl.Load(); c >= 0 {
 		return c, nil
 	}
-	c, err := n.p.countNewlines(src, 0, n.p.n)
+	ix, err := n.index(src)
 	if err != nil {
 		return 0, err
 	}
-	n.pnl.Store(c)
-	return c, nil
+	return ix.count, nil
 }
 
 func (n *node) newlines(src Source) (int64, error) {
@@ -124,11 +222,10 @@ func (n *node) nth(src Source, k int64) (pos, count int64, found bool, err error
 	if c := n.pnl.Load(); c >= 0 && c < k-lc {
 		pc = c
 	} else {
-		pos, pc, found, err = n.p.nth(src, k-lc)
+		pos, pc, found, err = n.pieceNth(src, k-lc)
 		if found || err != nil {
 			return base + pos, 0, found, err
 		}
-		n.pnl.Store(pc)
 	}
 	base += n.p.n
 	pos, rc, found, err := n.right.nth(src, k-lc-pc)

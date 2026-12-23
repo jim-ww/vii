@@ -253,3 +253,36 @@ func BenchmarkScatteredEdits(b *testing.B) {
 		tx = tx.Insert(r.Int64N(tx.Size()), []byte("x"))
 	}
 }
+
+// TestLineIndex checks line lookups inside pieces holding thousands of
+// lines, where the sparse newline index is used.
+func TestLineIndex(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 5))
+	var model []byte
+	for i := range 20000 {
+		model = append(model, bytes.Repeat([]byte("x"), r.IntN(10))...)
+		if i%7 != 0 {
+			model = append(model, '\n')
+		}
+	}
+	tx := New(&memSource{b: bytes.Clone(model)}, 1<<15)
+	tx = tx.Insert(int64(len(model)/2), []byte("a\nb\n"))
+	model = append(model[:len(model)/2:len(model)/2], append([]byte("a\nb\n"), model[len(model)/2:]...)...)
+	starts := []int64{0}
+	for i, c := range model {
+		if c == '\n' {
+			starts = append(starts, int64(i+1))
+		}
+	}
+	for range 2000 {
+		line := r.Int64N(int64(len(starts)))
+		if got, err := tx.LineStart(line); err != nil || got != starts[line] {
+			t.Fatalf("LineStart(%d) = %d, %v; want %d", line, got, err, starts[line])
+		}
+		off := r.Int64N(int64(len(model)) + 1)
+		want := int64(bytes.Count(model[:off], nl))
+		if got, err := tx.LineOf(off); err != nil || got != want {
+			t.Fatalf("LineOf(%d) = %d, %v; want %d", off, got, err, want)
+		}
+	}
+}
