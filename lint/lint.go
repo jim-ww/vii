@@ -49,18 +49,41 @@ type Linter struct {
 	Env   []string
 }
 
-// Bundle installs the linters.
+type sharedKey struct{}
+
+// Add registers a linter.
+func Add(e *editor.Editor, li Linter) {
+	l := of(e)
+	l.linters = append(l.linters, li)
+	for _, b := range e.Buffers() {
+		if li.OnOpen && l.applies(li, b) {
+			l.runOne(e.Context(), b, li)
+		}
+	}
+}
+
+// Bundle adds linters (a shorthand for Add from a package).
 func Bundle(linters ...Linter) editor.Package {
 	return editor.PackageFunc("lint", func(e *editor.Editor) error {
-		l := &linting{linters: linters}
-		e.Subscribe(l.event)
-		for _, b := range e.Buffers() {
-			l.run(e.Context(), b, func(li Linter) bool { return li.OnOpen })
+		for _, li := range linters {
+			Add(e, li)
 		}
-		return e.Command(&editor.Action{Name: "lint", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
-			l.run(c, c.Buffer(), func(Linter) bool { return true })
-		}}, "lint")
+		return nil
 	})
+}
+
+func of(e *editor.Editor) *linting {
+	if !e.HasShared(sharedKey{}) {
+		e.Use(editor.PackageFunc("lint", func(e *editor.Editor) error {
+			l := &linting{}
+			e.Shared(sharedKey{}, func() any { return l })
+			e.Subscribe(l.event)
+			return e.Command(&editor.Action{Name: "lint", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
+				l.run(c, c.Buffer(), func(Linter) bool { return true })
+			}}, "lint")
+		}))
+	}
+	return e.Shared(sharedKey{}, nil).(*linting)
 }
 
 type linting struct{ linters []Linter }

@@ -49,7 +49,10 @@ func Defaults() Config {
 type picker struct{ cfg Config }
 
 // Bundle installs the pickers.
-func Bundle(cfg Config) editor.Package {
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the package with this configuration.
+func (cfg Config) Bundle() editor.Package {
 	p := &picker{cfg}
 	return editor.PackageFunc("pick", func(e *editor.Editor) error {
 		for keys, fn := range map[string]func(*editor.Context){

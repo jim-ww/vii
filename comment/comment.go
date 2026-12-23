@@ -12,10 +12,22 @@ import (
 	"github.com/jim-ww/vii/text"
 )
 
-// Bundle installs the operator under keys (usually "gc").
-func Bundle(keys string) editor.Package {
+// Config configures the package.
+type Config struct {
+	// Key is the operator's key.
+	Key string
+}
+
+// Defaults binds gc.
+func Defaults() Config { return Config{Key: "gc"} }
+
+// Bundle installs the operator under gc.
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the operator under cfg.Key.
+func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("comment", func(e *editor.Editor) error {
-		return e.Operator(keys, Operator)
+		return e.Operator(cfg.Key, Operator)
 	})
 }
 

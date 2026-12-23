@@ -52,7 +52,10 @@ func stateDir(cfg Config) string {
 }
 
 // Bundle installs the session.
-func Bundle(cfg Config) editor.Package {
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the package with this configuration.
+func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("session", func(e *editor.Editor) error {
 		s := &session{cfg: cfg, path: filepath.Join(stateDir(cfg), "session.json"), shown: map[*editor.Buffer]bool{}}
 		if data, err := os.ReadFile(s.path); err == nil {

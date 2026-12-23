@@ -11,7 +11,7 @@ import (
 func run(t *testing.T, path, in, keys string) string {
 	t.Helper()
 	e := editor.New(editor.NewBuffer(path, text.FromBytes([]byte(in))))
-	if err := e.Use(lang.Bundle(), Bundle("gc")); err != nil {
+	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
 		t.Fatal(err)
 	}
 	ks, _ := editor.ParseKeys(keys)

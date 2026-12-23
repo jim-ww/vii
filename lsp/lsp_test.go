@@ -198,7 +198,7 @@ func harness(t *testing.T, content string, cfg func(*Config)) (*editor.Editor, *
 	exe, _ := os.Executable()
 	c := Defaults()
 	c.CompleteDelay = time.Millisecond
-	c.Servers = []Server{{Name: "fake", Command: []string{exe}, Languages: []string{"go"}, Roots: []string{"go.mod"}, Env: []string{"VII_FAKE_LSP=1"}, FormatOnSave: true}}
+	srv := Server{Name: "fake", Command: []string{exe}, Languages: []string{"go"}, Roots: []string{"go.mod"}, Env: []string{"VII_FAKE_LSP=1"}, FormatOnSave: true}
 	if cfg != nil {
 		cfg(&c)
 	}
@@ -208,10 +208,11 @@ func harness(t *testing.T, content string, cfg func(*Config)) (*editor.Editor, *
 	}
 	e := editor.New(b)
 	e.FS = osfs.FS{}
-	l := New(c)
-	if err := e.Use(lang.Bundle(), l); err != nil {
+	fake := editor.PackageFunc("fake", func(e *editor.Editor) error { Add(e, srv); return nil })
+	if err := e.Use(lang.Bundle(), c.Bundle(), fake); err != nil {
 		t.Fatal(err)
 	}
+	l := Of(e)
 	t.Cleanup(func() { l.Shutdown() })
 	return e, l
 }
@@ -303,4 +304,22 @@ func TestFakeServer(t *testing.T) {
 		data, _ := os.ReadFile(b.Path)
 		return strings.HasPrefix(string(data), "// formatted\n")
 	})
+}
+
+func TestBundleOrder(t *testing.T) {
+	e := editor.New(editor.NewBuffer("", text.FromBytes(nil)))
+	early := editor.PackageFunc("early", func(e *editor.Editor) error { Add(e, Server{Name: "x", Command: []string{"x"}}); return nil })
+	if err := e.Use(early); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Use(Defaults().Bundle()); err == nil {
+		t.Fatal("Bundle after a package adding servers: no error")
+	}
+	// The default keys are tagged lsp, not with the package that
+	// triggered the setup.
+	for _, b := range e.Normal.Keys.Bindings() {
+		if b.Keys == "K" && b.Source != "lsp" {
+			t.Fatalf("K source %q", b.Source)
+		}
+	}
 }

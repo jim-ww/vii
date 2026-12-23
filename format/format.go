@@ -7,6 +7,7 @@ package format
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,10 +33,9 @@ type Formatter struct {
 	When func(path string) bool
 }
 
-// Config configures formatting.
+// Config configures formatting. Formatters are added with Add, usually
+// by language packages.
 type Config struct {
-	// Formatters run in order; every one matching the language applies.
-	Formatters []Formatter
 	// OnSave formats before writing.
 	OnSave bool
 	// TrimTrailingSpace removes blanks at line ends on save;
@@ -51,33 +51,63 @@ func Defaults() Config {
 	return Config{OnSave: true, TrimTrailingSpace: true, TrimFinalNewlines: true, Key: ""}
 }
 
-// Bundle installs formatting.
-func Bundle(cfg Config) editor.Package {
+type sharedKey struct{}
+
+// Bundle sets up formatting with cfg. It is only needed to change the
+// defaults, and must come before packages that add formatters.
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the package with this configuration.
+func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("format", func(e *editor.Editor) error {
-		f := &formatter{cfg}
-		if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines {
-			e.AddSaveHook("format", f.saveHook)
+		if e.HasShared(sharedKey{}) {
+			return errors.New("already set up with defaults: put format.Bundle before packages adding formatters")
 		}
-		run := func(c *editor.Context, _ int) { f.format(c, c.Buffer(), func() {}) }
-		if err := e.Command(&editor.Action{Name: "fmt", Fn: run}, "fmt"); err != nil {
-			return err
-		}
-		if cfg.Key != "" {
-			return e.Normal.Keys.Bind(cfg.Key, &editor.Action{Name: "fmt", Fn: run})
-		}
-		return nil
+		return install(e, cfg)
 	})
 }
 
-type formatter struct{ cfg Config }
+// Add registers a formatter. Formatters run in the order added; every one
+// matching a buffer's language applies.
+func Add(e *editor.Editor, f Formatter) {
+	of(e).formatters = append(of(e).formatters, f)
+}
 
-func (f *formatter) formatters(b *editor.Buffer) []Formatter {
+func of(e *editor.Editor) *formatter {
+	if !e.HasShared(sharedKey{}) {
+		e.Use(editor.PackageFunc("format", func(e *editor.Editor) error { return install(e, Defaults()) }))
+	}
+	return e.Shared(sharedKey{}, nil).(*formatter)
+}
+
+func install(e *editor.Editor, cfg Config) error {
+	f := &formatter{cfg: cfg}
+	e.Shared(sharedKey{}, func() any { return f })
+	if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines {
+		e.AddSaveHook("format", f.saveHook)
+	}
+	run := func(c *editor.Context, _ int) { f.format(c, c.Buffer(), func() {}) }
+	if err := e.Command(&editor.Action{Name: "fmt", Fn: run}, "fmt"); err != nil {
+		return err
+	}
+	if cfg.Key != "" {
+		return e.Normal.Keys.Bind(cfg.Key, &editor.Action{Name: "fmt", Fn: run})
+	}
+	return nil
+}
+
+type formatter struct {
+	cfg        Config
+	formatters []Formatter
+}
+
+func (f *formatter) matching(b *editor.Buffer) []Formatter {
 	if b.Language() == nil || b.Path == "" {
 		return nil
 	}
 	abs, _ := filepath.Abs(b.Path)
 	var out []Formatter
-	for _, fm := range f.cfg.Formatters {
+	for _, fm := range f.formatters {
 		if slices.Contains(fm.Languages, b.Language().Name) && (fm.When == nil || fm.When(abs)) {
 			out = append(out, fm)
 		}
@@ -98,7 +128,7 @@ func (f *formatter) saveHook(c *editor.Context, b *editor.Buffer, done func()) {
 // background and applies each result if the buffer did not change
 // meanwhile.
 func (f *formatter) format(c *editor.Context, b *editor.Buffer, done func()) {
-	fms := f.formatters(b)
+	fms := f.matching(b)
 	abs, _ := filepath.Abs(b.Path)
 	var next func(c *editor.Context, i int)
 	next = func(c *editor.Context, i int) {

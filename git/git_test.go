@@ -34,7 +34,7 @@ func TestSigns(t *testing.T) {
 	e := editor.New(b)
 	e.FS = osfs.FS{}
 	e.Gutter = []editor.GutterColumn{editor.Signs{Sources: []string{Source}}}
-	if err := e.Use(Bundle(Defaults())); err != nil {
+	if err := e.Use(Defaults().Bundle()); err != nil {
 		t.Fatal(err)
 	}
 	waitFor := func(what string, cond func() bool) {

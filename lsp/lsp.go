@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,10 +55,10 @@ type Keys struct {
 	Rename, CodeAction, Symbols, Format, Complete, ToggleHints                 string
 }
 
-// Config configures the client.
+// Config configures the client. Servers are added with Add, usually by
+// language packages.
 type Config struct {
-	Servers []Server
-	Keys    Keys
+	Keys Keys
 	// AutoComplete requests completion while typing, after a word
 	// character or a trigger character, once typing pauses for
 	// CompleteDelay.
@@ -85,8 +86,8 @@ func Defaults() Config {
 	}
 }
 
-// LSP is the client package. Use it as an editor.Package; its methods
-// give status for status lines.
+// LSP is the client: one per editor, shared by every package adding
+// servers. Its methods give status for status lines.
 type LSP struct {
 	cfg      Config
 	e        *editor.Editor
@@ -99,33 +100,56 @@ type LSP struct {
 	}
 }
 
-// New returns the client package.
-func New(cfg Config) *LSP {
-	return &LSP{cfg: cfg, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{},
-		hints: cfg.InlayHints}
+type sharedKey struct{}
+
+// Bundle sets up the client with cfg. It is only needed to change the
+// defaults, and must come before packages that add servers.
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the package with this configuration.
+func (cfg Config) Bundle() editor.Package {
+	return editor.PackageFunc("lsp", func(e *editor.Editor) error {
+		if e.HasShared(sharedKey{}) {
+			return errors.New("already set up with defaults: put lsp.Bundle before packages adding servers")
+		}
+		return install(e, cfg)
+	})
 }
 
-func (l *LSP) Name() string { return "lsp" }
-
-// Install contributes the servers and binds the keys.
-func (l *LSP) Install(e *editor.Editor) error {
-	l.e = e
-	for i := range l.cfg.Servers {
-		s := &l.cfg.Servers[i]
-		e.Contribute(editor.Contribution{
-			Name:      s.Name,
-			Languages: s.Languages,
-			When: func(b *editor.Buffer) bool {
-				if b.Path == "" {
-					return false
-				}
-				return s.When == nil || s.When(findRoot(b.Path, s.Roots))
-			},
-			Attach: func(c *editor.Context, b *editor.Buffer) { l.attach(c, s, b) },
-		})
+// Of returns the editor's client, setting it up with Defaults if no
+// Bundle did.
+func Of(e *editor.Editor) *LSP {
+	if !e.HasShared(sharedKey{}) {
+		if err := e.Use(editor.PackageFunc("lsp", func(e *editor.Editor) error { return install(e, Defaults()) })); err != nil {
+			panic(err) // only key conflicts, reported by Bundle in practice
+		}
 	}
+	return e.Shared(sharedKey{}, nil).(*LSP)
+}
+
+func install(e *editor.Editor, cfg Config) error {
+	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints}
+	e.Shared(sharedKey{}, func() any { return l })
 	e.Subscribe(l.event)
 	return l.bind(e)
+}
+
+// Add registers a server with the editor's client: it starts for buffers
+// of its languages.
+func Add(e *editor.Editor, s Server) {
+	l := Of(e)
+	srv := &s
+	e.Contribute(editor.Contribution{
+		Name:      srv.Name,
+		Languages: srv.Languages,
+		When: func(b *editor.Buffer) bool {
+			if b.Path == "" {
+				return false
+			}
+			return srv.When == nil || srv.When(findRoot(b.Path, srv.Roots))
+		},
+		Attach: func(c *editor.Context, b *editor.Buffer) { l.attach(c, srv, b) },
+	})
 }
 
 // findRoot returns the nearest directory above path holding one of the

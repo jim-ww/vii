@@ -36,7 +36,7 @@ func testEngine(t *testing.T, engine highlight.Engine) {
 		if err := e.Use(lang.Bundle()); err != nil {
 			t.Fatal(err)
 		}
-		e.Use(highlight.Bundle(cfg))
+		e.Use(cfg.Bundle())
 		run(e)
 		kw := cfg.Palette[highlight.Keyword]
 		if got := styleAt(e, 0, 0); got != kw {

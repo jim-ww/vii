@@ -58,7 +58,10 @@ type gitPkg struct {
 }
 
 // Bundle installs git signs and commands.
-func Bundle(cfg Config) editor.Package {
+func Bundle() editor.Package { return Defaults().Bundle() }
+
+// Bundle installs the package with this configuration.
+func (cfg Config) Bundle() editor.Package {
 	g := &gitPkg{cfg: cfg, states: map[*editor.Buffer]*state{}}
 	return editor.PackageFunc("git", func(e *editor.Editor) error {
 		e.Subscribe(g.event)

@@ -212,7 +212,10 @@ type highlighter struct {
 }
 
 // Bundle installs highlighting.
-func Bundle(cfg Config) editor.Package {
+func Bundle(engines ...Engine) editor.Package { return Defaults(Chain(engines...)).Bundle() }
+
+// Bundle installs highlighting with this configuration.
+func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("highlight", func(e *editor.Editor) error {
 		h := &highlighter{cfg: cfg, states: map[*editor.Buffer]*state{}}
 		e.Subscribe(h.event)

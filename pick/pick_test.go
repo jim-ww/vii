@@ -46,7 +46,7 @@ func setup(t *testing.T) *editor.Editor {
 	e.FS = osfs.FS{}
 	cfg := Defaults()
 	cfg.Git = "git-not-installed" // walk the directory
-	if err := e.Use(Bundle(cfg)); err != nil {
+	if err := e.Use(cfg.Bundle()); err != nil {
 		t.Fatal(err)
 	}
 	return e

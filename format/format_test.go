@@ -79,13 +79,15 @@ func TestFormatOnSave(t *testing.T) {
 	}
 	e := editor.New(b)
 	e.FS = osfs.FS{}
-	cfg := Defaults()
-	cfg.Formatters = []Formatter{{
-		Name: "squash", Languages: []string{"go"},
-		// Collapse runs of spaces, like a formatter would.
-		Command: func(string) []string { return []string{"sed", "-E", "s/ +/ /g"} },
-	}}
-	if err := e.Use(lang.Bundle(), Bundle(cfg)); err != nil {
+	squash := editor.PackageFunc("squash", func(e *editor.Editor) error {
+		Add(e, Formatter{
+			Name: "squash", Languages: []string{"go"},
+			// Collapse runs of spaces, like a formatter would.
+			Command: func(string) []string { return []string{"sed", "-E", "s/ +/ /g"} },
+		})
+		return nil
+	})
+	if err := e.Use(lang.Bundle(), Defaults().Bundle(), squash); err != nil {
 		t.Fatal(err)
 	}
 	ks, _ := editor.ParseKeys(":w<CR>")

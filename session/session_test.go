@@ -22,7 +22,7 @@ func TestPositions(t *testing.T) {
 		}
 		e := editor.New(b)
 		e.FS = osfs.FS{}
-		if err := e.Use(Bundle(cfg)); err != nil {
+		if err := e.Use(cfg.Bundle()); err != nil {
 			t.Fatal(err)
 		}
 		return e
