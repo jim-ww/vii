@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -309,6 +310,98 @@ func (l *LSP) symbols(c *editor.Context) {
 		})
 }
 
+// workspaceSymbols searches the project's symbols as the query is
+// typed, with the first capable server of the current buffer.
+func (l *LSP) workspaceSymbols(c *editor.Context) {
+	cl := l.first(c, func(c capabilities) json.RawMessage { return c.WorkspaceSyms }, "workspace symbols")
+	if cl == nil {
+		return
+	}
+	e := c.Editor()
+	texts := map[string]text.Text{} // read on the main loop only (Preview)
+	c.Pick(&editor.Picker{
+		Title: "workspace symbols",
+		Source: func(ctx context.Context, q string, emit func([]editor.ListItem)) error {
+			if strings.TrimSpace(q) == "" {
+				return nil
+			}
+			res := make(chan []editor.ListItem, 1)
+			finished := make(chan struct{})
+			defer close(finished)
+			e.Post("workspace symbols", func(c *editor.Context) {
+				if cl.dead != nil {
+					res <- nil
+					return
+				}
+				id := cl.call("workspace/symbol", map[string]any{"query": q}, func(_ *editor.Context, raw json.RawMessage, err error) {
+					res <- workspaceSymbolItems(raw, err)
+				})
+				go func() {
+					select {
+					case <-ctx.Done():
+						e.Post("workspace symbols", func(*editor.Context) { cl.cancel(id) })
+					case <-finished:
+					}
+				}()
+			})
+			select {
+			case items := <-res:
+				if len(items) > 0 {
+					emit(items)
+				}
+			case <-ctx.Done():
+			}
+			return nil
+		},
+		Preview: func(it editor.ListItem) ([]string, int) {
+			loc := it.Value.(Location)
+			t, ok := texts[loc.URI]
+			if !ok {
+				var err error
+				if t, err = l.textFor(loc.URI); err != nil {
+					return []string{err.Error()}, -1
+				}
+				texts[loc.URI] = t
+			}
+			return editor.FilePreview(t, int64(loc.Range.Start.Line), 20)
+		},
+		Accept: func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
+	})
+}
+
+// workspaceSymbolItems turns a workspace/symbol result (SymbolInformation
+// or WorkspaceSymbol, whose location may lack a range) into items.
+func workspaceSymbolItems(raw json.RawMessage, err error) []editor.ListItem {
+	if err != nil {
+		return nil
+	}
+	var syms []struct {
+		Name     string `json:"name"`
+		Kind     int    `json:"kind"`
+		Location struct {
+			URI   string `json:"uri"`
+			Range *Range `json:"range"`
+		} `json:"location"`
+	}
+	if json.Unmarshal(raw, &syms) != nil {
+		return nil
+	}
+	items := make([]editor.ListItem, 0, len(syms))
+	for _, s := range syms {
+		loc := Location{URI: s.Location.URI}
+		if s.Location.Range != nil {
+			loc.Range = *s.Location.Range
+		}
+		items = append(items, editor.ListItem{
+			Text:   s.Name, // gopls already qualifies it with the package
+			Detail: symbolKinds[s.Kind] + " " + relPath(uriToPath(loc.URI)),
+			Value:  loc,
+			Loc:    &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1},
+		})
+	}
+	return items
+}
+
 // format formats the buffer with the first capable server; done (if not
 // nil) runs afterwards either way.
 func (l *LSP) format(c *editor.Context, b *editor.Buffer, cl *client, done func()) {
@@ -508,11 +601,12 @@ func (l *LSP) bind(e *editor.Editor) error {
 		k.References: {"lsp-references", func(c *editor.Context) {
 			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
 		}},
-		k.Rename:      {"lsp-rename", l.rename},
-		k.CodeAction:  {"lsp-code-action", l.codeActions},
-		k.Symbols:     {"lsp-symbols", l.symbols},
-		k.Format:      {"lsp-format", func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) }},
-		k.ToggleHints: {"lsp-toggle-hints", l.toggleHints},
+		k.Rename:           {"lsp-rename", l.rename},
+		k.CodeAction:       {"lsp-code-action", l.codeActions},
+		k.Symbols:          {"lsp-symbols", l.symbols},
+		k.WorkspaceSymbols: {"lsp-workspace-symbols", l.workspaceSymbols},
+		k.Format:           {"lsp-format", func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) }},
+		k.ToggleHints:      {"lsp-toggle-hints", l.toggleHints},
 	}
 	for keys, n := range normal {
 		if keys == "" {

@@ -53,6 +53,7 @@ type capabilities struct {
 	Declaration    json.RawMessage `json:"declarationProvider"`
 	TypeDefinition json.RawMessage `json:"typeDefinitionProvider"`
 	Implementation json.RawMessage `json:"implementationProvider"`
+	WorkspaceSyms  json.RawMessage `json:"workspaceSymbolProvider"`
 	References     json.RawMessage `json:"referencesProvider"`
 	Rename         json.RawMessage `json:"renameProvider"`
 	CodeAction     json.RawMessage `json:"codeActionProvider"`

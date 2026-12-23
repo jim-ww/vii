@@ -160,6 +160,7 @@ func fakeServer() {
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "renameProvider": true, "positionEncoding": "utf-8",
 				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"("}},
+				"workspaceSymbolProvider": true,
 			}})
 		case "vii/doc":
 			reply(docs[uriOf()])
@@ -182,6 +183,17 @@ func fakeServer() {
 			publish(uriOf())
 		case "textDocument/signatureHelp":
 			reply(map[string]any{"signatures": []map[string]any{{"label": "hello(a int, b string)", "parameters": []map[string]any{{"label": []int{6, 11}}, {"label": "b string"}}}}, "activeParameter": 1})
+		case "workspace/symbol":
+			var syms []map[string]any
+			for uri, doc := range docs {
+				for i, line := range strings.Split(doc, "\n") {
+					if j := strings.Index(line, "func "+p["query"].(string)); j >= 0 {
+						syms = append(syms, map[string]any{"name": strings.TrimPrefix(strings.Fields(line[j:])[1], ""), "kind": 12,
+							"location": map[string]any{"uri": uri, "range": map[string]any{"start": map[string]any{"line": i, "character": j + 5}, "end": map[string]any{"line": i, "character": j + 10}}}})
+					}
+				}
+			}
+			reply(syms)
 		case "textDocument/hover":
 			reply(map[string]any{"contents": map[string]any{"kind": "markdown", "value": "```go\nfunc hello()\n```"}})
 		case "textDocument/definition":
@@ -328,6 +340,19 @@ func TestFakeServer(t *testing.T) {
 	press(t, e, "grn")
 	press(t, e, "<C-u>greet<CR>")
 	wait(t, e, "rename", func() bool { return strings.Contains(b.Text().String(), "func greet()") })
+
+	// Workspace symbols, queried as typed.
+	press(t, e, "G<Space>ss")
+	press(t, e, "gre")
+	wait(t, e, "workspace symbols", func() bool {
+		g := editor.NewGrid(60, 12)
+		e.Render(g)
+		return strings.Contains(g.String(), "greet()")
+	})
+	press(t, e, "<CR>")
+	if h := e.Window().Selections()[0].Head; h != int64(len("package main\nfunc ")) {
+		t.Fatalf("workspace symbol jump to %d", h)
+	}
 
 	// Format on save runs before the write.
 	press(t, e, ":w<CR>")
