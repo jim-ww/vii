@@ -106,3 +106,40 @@ func TestMultiCursorRegister(t *testing.T) {
 		t.Fatalf("distributed: %q", got)
 	}
 }
+
+func TestUnnamedFollowsLastStore(t *testing.T) {
+	e := newEditor(t, "|ab\n")
+	typeKeys(t, e, "xp")
+	if got := e.Window().Buffer().Text().String(); got != "ba\n" {
+		t.Fatalf("xp: %q", got)
+	}
+	e = newEditor(t, "|one\ntwo\n")
+	typeKeys(t, e, "\"ayyjp")
+	if got := e.Window().Buffer().Text().String(); got != "one\ntwo\none\n" {
+		t.Fatalf("\"ayy then p: %q", got)
+	}
+}
+
+type fakeClip struct{ data []byte }
+
+func (f *fakeClip) Read() ([]byte, error) { return f.data, nil }
+func (f *fakeClip) Write(b []byte) error  { f.data = append([]byte(nil), b...); return nil }
+
+func TestSmallDeleteKeepsClipboard(t *testing.T) {
+	e := newEditor(t, "|ab\ncd\n")
+	clip := &fakeClip{}
+	e.Registers.Clipboard = clip
+	typeKeys(t, e, "yyx")
+	if string(clip.data) != "ab\n" {
+		t.Fatalf("small delete overwrote the clipboard: %q", clip.data)
+	}
+	typeKeys(t, e, "p")
+	if got := e.Window().Buffer().Text().String(); got != "ba\ncd\n" {
+		t.Fatalf("p after x: %q", got)
+	}
+	clip.data = []byte("Z")
+	typeKeys(t, e, "p")
+	if got := e.Window().Buffer().Text().String(); got != "baZ\ncd\n" {
+		t.Fatalf("p after an outside copy: %q", got)
+	}
+}

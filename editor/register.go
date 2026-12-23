@@ -61,6 +61,10 @@ type Registers struct {
 	// clip is what was last written to the clipboard, to recover
 	// linewise and per-selection values when it is read back unchanged.
 	clip Register
+	// last is the register an operation stored into last ("-" after a
+	// small delete, "a after "ayy): like vim, the unnamed register reads
+	// it, unless the clipboard changed since.
+	last rune
 }
 
 // Valid reports whether name is a register name.
@@ -75,6 +79,16 @@ func (rs *Registers) Valid(name rune) bool {
 func (rs *Registers) Get(name rune) (Register, error) {
 	if 'A' <= name && name <= 'Z' {
 		name += 'a' - 'A'
+	}
+	if name == '"' && rs.last != 0 && rs.last != '"' {
+		r := rs.regs[rs.last]
+		if rs.Clipboard == nil {
+			return r, nil
+		}
+		// Something copied elsewhere since then wins.
+		if b, err := rs.Clipboard.Read(); err != nil || len(rs.clip.Values) == 0 || bytes.Equal(b, rs.clip.Joined()) {
+			return r, nil
+		}
 	}
 	if name == '"' && rs.Clipboard != nil {
 		b, err := rs.Clipboard.Read()
@@ -130,6 +144,12 @@ func (rs *Registers) store(name rune, op RegisterOp, r Register) error {
 	}
 	if op.Op == OpYank && name != '_' {
 		rs.Set('0', r)
+	}
+	if name != '_' {
+		rs.last = name
+		if 'A' <= name && name <= 'Z' {
+			rs.last = name + 'a' - 'A'
+		}
 	}
 	return rs.Set(name, r)
 }
