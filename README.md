@@ -33,7 +33,7 @@ The root `main.go` is the minimal default. For your own setup, write a `main.go`
 | `session`, `autoreload` | cursor positions and recent files; reloading files changed elsewhere |
 | `comment`, `pairs`, `surround` | editing helpers |
 | `keys` | binding keys to actions and commands by name |
-| `x/…` | small extras: `base16`, `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` |
+| `x/…` | extras: `base16` (themes), `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` (shell, file manager), `delve` (Go breakpoints, debugging, tests), `markdown` (rendering in place) |
 
 ### Nix
 
