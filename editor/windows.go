@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -101,7 +102,58 @@ func (e *Editor) AddBuffer(b *Buffer) {
 	e.nextBufID++
 	b.id = e.nextBufID
 	e.buffers = append(e.buffers, b)
+	b.onChange = func(old, new text.Text, edits []text.Edit) {
+		e.emit(BufferChanged{b, old, new, edits})
+	}
+	b.Indent = detectIndent(b.Text())
+	e.detect(b)
+	if b.Indent == "" && b.lang != nil {
+		b.Indent = b.lang.Indent
+	}
 	e.emit(BufferOpened{b})
+}
+
+// detectIndent guesses the indentation unit from the first lines: a tab
+// if most indented lines start with one, else the smallest common space
+// width. It returns "" when there is no indentation to go by.
+func detectIndent(t text.Text) string {
+	b, _ := t.Bytes(0, min(t.Size(), 64<<10))
+	tabs, spaced := 0, 0
+	widths := map[int]int{}
+	for line := range bytes.Lines(b) {
+		switch {
+		case len(line) > 1 && line[0] == '\t':
+			tabs++
+		case len(line) > 1 && line[0] == ' ':
+			n := 0
+			for n < len(line) && line[n] == ' ' {
+				n++
+			}
+			if n < len(line) && line[n] != '\n' && line[n] != '*' { // skip block comment continuations
+				spaced++
+				widths[n]++
+			}
+		}
+	}
+	if tabs == 0 && spaced == 0 {
+		return ""
+	}
+	if tabs >= spaced {
+		return "\t"
+	}
+	for _, w := range []int{2, 4, 8, 3} {
+		ok := true
+		for n, count := range widths {
+			if n%w != 0 && count > spaced/10 {
+				ok = false
+				break
+			}
+		}
+		if ok && widths[w] > 0 {
+			return strings.Repeat(" ", w)
+		}
+	}
+	return "    "
 }
 
 // FindBuffer returns the open buffer for path, if any.

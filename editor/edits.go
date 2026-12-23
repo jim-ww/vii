@@ -60,6 +60,9 @@ func lineSpans(t text.Text, ranges []Range) []int64 {
 func shift(c *Context, ranges []Range, outdent bool) {
 	t := c.Text()
 	unit := []byte(c.e.Indent)
+	if c.Buffer().Indent != "" {
+		unit = []byte(c.Buffer().Indent)
+	}
 	var edits []edit
 	for _, ls := range lineSpans(t, ranges) {
 		if outdent {

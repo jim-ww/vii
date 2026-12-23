@@ -126,6 +126,9 @@ type Editor struct {
 	subscribers []func(*Context, Event)
 	decorators  []namedDecorator
 	loop        loop
+
+	languages     []*Language
+	contributions []contribution
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor

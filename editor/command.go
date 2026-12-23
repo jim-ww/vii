@@ -335,6 +335,21 @@ var (
 	CmdVNew   = splitCommand("vnew", Columns, true)
 	CmdClose  = cmd("close", func(c *Context) error { return c.e.CloseWindow(c.Window()) })
 	CmdOnly   = cmd("only", func(c *Context) error { c.e.onlyWindow(); return nil })
+	// CmdAttached shows the buffer's language, indentation and the
+	// contributions attached to it, with their sources.
+	CmdAttached = cmd("attached", func(c *Context) error {
+		b := c.Buffer()
+		lang := "none"
+		if b.lang != nil {
+			lang = b.lang.Name
+		}
+		lines := []string{"language: " + lang, fmt.Sprintf("indent: %q", b.Indent)}
+		for _, a := range b.attached {
+			lines = append(lines, "  "+a)
+		}
+		c.ShowInfo(&Info{Lines: lines, Title: b.DisplayName(), Center: true})
+		return nil
+	})
 	// CmdKeys lists the key bindings of every mode with their sources.
 	CmdKeys = cmd("keys", func(c *Context) error {
 		var items []ListItem
@@ -366,6 +381,7 @@ func (c *Context) writeTo(path string) error {
 	}
 	if b.Path == "" {
 		b.Path = path
+		c.e.detect(b)
 		return c.Save()
 	}
 	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
@@ -652,6 +668,7 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdClose, "clo", "close"))
 	must(e.Command(CmdOnly, "on", "only"))
 	must(e.Command(CmdKeys, "keys", "map"))
+	must(e.Command(CmdAttached, "attached", "info"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))

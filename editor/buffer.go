@@ -25,9 +25,16 @@ type Buffer struct {
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
 	saved   *view              // the last window's view, while hidden
-	decor   map[string][]storedDecoration
-	id      int
-	version uint64
+	// Indent is the buffer's indentation unit: detected from its
+	// content, else its language's, else the editor's.
+	Indent      string
+	lang        *Language
+	attached    []string
+	attachedSet map[*contribution]bool
+	onChange    func(old, new text.Text, edits []text.Edit)
+	decor       map[string][]storedDecoration
+	id          int
+	version     uint64
 }
 
 // NewBuffer returns a buffer holding t, saved to path.
@@ -69,14 +76,19 @@ func (b *Buffer) Replace(off, n int64, p []byte) {
 	if n == 0 && len(p) == 0 {
 		return
 	}
+	old := b.text
 	t := b.text
 	if n > 0 {
 		t = t.Delete(off, n)
 	}
 	b.text = t.Insert(off, p)
-	b.changed(text.Edit{Off: off, Del: n, Ins: int64(len(p))})
-	b.pending = append(b.pending, text.Edit{Off: off, Del: n, Ins: int64(len(p))})
+	ed := text.Edit{Off: off, Del: n, Ins: int64(len(p))}
+	b.changed(ed)
+	b.pending = append(b.pending, ed)
 	b.setMark('.', off)
+	if b.onChange != nil {
+		b.onChange(old, b.text, []text.Edit{ed})
+	}
 }
 
 // Change is one replacement for ReplaceMany.
@@ -99,6 +111,7 @@ func (b *Buffer) ReplaceMany(cs []Change) {
 	if len(edits) == 0 {
 		return
 	}
+	old := b.text
 	t := b.text
 	// Last first, so earlier offsets stay valid; in that order the
 	// edits also form a valid sequence for the history.
@@ -118,6 +131,13 @@ func (b *Buffer) ReplaceMany(cs []Change) {
 		b.pending = append(b.pending, edits[i])
 	}
 	b.setMark('.', edits[0].Off)
+	if b.onChange != nil {
+		seq := make([]text.Edit, len(edits))
+		for i := range edits {
+			seq[i] = edits[len(edits)-1-i]
+		}
+		b.onChange(old, b.text, seq)
+	}
 }
 
 // Insert inserts p at off.
@@ -147,10 +167,14 @@ func (b *Buffer) Forward() ([]text.Edit, bool) { return b.move(b.hist.Forward) }
 
 func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
 	b.Commit()
+	old := b.text
 	edits, ok := f()
 	if ok {
 		b.text = b.hist.Text()
 		b.changed(edits...)
+		if b.onChange != nil {
+			b.onChange(old, b.text, edits)
+		}
 	}
 	return edits, ok
 }
