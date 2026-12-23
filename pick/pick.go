@@ -55,22 +55,24 @@ func Bundle() editor.Package { return Defaults().Bundle() }
 func (cfg Config) Bundle() editor.Package {
 	p := &picker{cfg}
 	return editor.PackageFunc("pick", func(e *editor.Editor) error {
-		for keys, fn := range map[string]func(*editor.Context){
-			cfg.Keys.Files: p.files, cfg.Keys.Grep: p.grep, cfg.Keys.Word: p.word,
-			cfg.Keys.Buffers: p.buffers, cfg.Keys.Lines: p.lines,
+		// Each picker is an action named pick-<name>, a command <name>
+		// and optionally a key.
+		for _, pk := range []struct {
+			name, keys string
+			fn         func(*editor.Context)
+		}{
+			{"files", cfg.Keys.Files, p.files}, {"grep", cfg.Keys.Grep, p.grep}, {"word", cfg.Keys.Word, p.word},
+			{"buffers", cfg.Keys.Buffers, p.buffers}, {"lines", cfg.Keys.Lines, p.lines},
 		} {
-			if keys == "" {
-				continue
-			}
-			if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: "pick", NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
+			fn := pk.fn
+			a := &editor.Action{Name: "pick-" + pk.name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}
+			if err := e.Command(a, pk.name); err != nil {
 				return err
 			}
-		}
-		for name, fn := range map[string]func(*editor.Context){
-			"files": p.files, "grep": p.grep, "buffers": p.buffers, "lines": p.lines,
-		} {
-			if err := e.Command(&editor.Action{Name: name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}, name); err != nil {
-				return err
+			if pk.keys != "" {
+				if err := e.Normal.Keys.Bind(pk.keys, a); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
