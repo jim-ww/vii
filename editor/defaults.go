@@ -915,7 +915,7 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
-		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "gi": ActionInsertLast,
+		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "gi": ActionInsertLast, "gf": ActionGotoFile,
 		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin, "gJ": ActionJoinRaw,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine, "gv": ActionReselect,
