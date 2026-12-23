@@ -51,6 +51,17 @@ type contribution struct {
 // AddLanguage registers a language. A language registered again by name
 // replaces the earlier one (main.go may refine a package's language).
 func (e *Editor) AddLanguage(l *Language) {
+	defer func() {
+		// Buffers opened before their language existed get it now.
+		for _, b := range e.buffers {
+			if b.lang == nil {
+				e.detect(b)
+				if b.Indent == "" && b.lang != nil {
+					b.Indent = b.lang.Indent
+				}
+			}
+		}
+	}()
 	for i, x := range e.languages {
 		if x.Name == l.Name {
 			e.languages[i] = l
@@ -73,7 +84,7 @@ func (e *Editor) Language(name string) *Language {
 // Contribute registers a contribution. It is attached to matching open
 // buffers right away and to buffers opened later.
 func (e *Editor) Contribute(c Contribution) {
-	e.contributions = append(e.contributions, contribution{c, sourceName(e.installing)})
+	e.contributions = append(e.contributions, &contribution{c, sourceName(e.installing)})
 	for _, b := range e.buffers {
 		e.attach(b)
 	}
@@ -141,8 +152,7 @@ func (e *Editor) attach(b *Buffer) {
 	if b.attachedSet == nil {
 		return // language not detected yet
 	}
-	for i := range e.contributions {
-		c := &e.contributions[i]
+	for _, c := range e.contributions {
 		if b.attachedSet[c] || !c.applies(b) {
 			continue
 		}

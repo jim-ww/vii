@@ -210,7 +210,13 @@ func style(s editor.Style) tcell.Style {
 	st := tcell.StyleDefault.
 		Foreground(toColor(s.Fg)).
 		Background(toColor(s.Bg)).
-		Bold(s.Bold).Dim(s.Dim).Reverse(s.Reverse)
+		Bold(s.Bold).Dim(s.Dim).Italic(s.Italic).Reverse(s.Reverse)
+	if s.Underline != editor.NoUnderline {
+		st = st.Underline(tcell.UnderlineStyle(s.Underline))
+		if s.UnderlineColor != 0 {
+			st = st.Underline(toColor(s.UnderlineColor))
+		}
+	}
 	return st
 }
 

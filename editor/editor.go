@@ -128,7 +128,7 @@ type Editor struct {
 	loop        loop
 
 	languages     []*Language
-	contributions []contribution
+	contributions []*contribution
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -331,6 +331,10 @@ func (e *Editor) record(ev Input) {
 }
 
 func (e *Editor) ctx() *Context { return &Context{e: e, Count: e.count} }
+
+// Context returns a context for using the editor outside a binding, such
+// as from main.go or a package's setup. It must be used on the main loop.
+func (e *Editor) Context() *Context { return e.ctx() }
 
 func (e *Editor) handleKey(k Key) {
 	e.msg = ""

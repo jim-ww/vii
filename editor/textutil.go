@@ -42,6 +42,13 @@ func byteAt(t text.Text, off int64) int {
 	return int(b[0])
 }
 
+// LineStart returns the offset of the start of the line containing off.
+func LineStart(t text.Text, off int64) int64 { return lineStart(t, off) }
+
+// LineEnd returns the offset of the line break ending the line
+// containing off, or the text size.
+func LineEnd(t text.Text, off int64) int64 { return lineEnd(t, off) }
+
 // lineStart returns the offset of the start of the line containing off.
 func lineStart(t text.Text, off int64) int64 {
 	line, err := t.LineOf(off)

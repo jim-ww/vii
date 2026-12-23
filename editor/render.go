@@ -17,11 +17,27 @@ const RGB Color = 1 << 24
 
 // Style is how a cell is drawn.
 type Style struct {
-	Fg, Bg  Color
-	Bold    bool
-	Dim     bool
-	Reverse bool
+	Fg, Bg    Color
+	Bold      bool
+	Dim       bool
+	Italic    bool
+	Reverse   bool
+	Underline Underline
+	// UnderlineColor colors the underline where the terminal supports it.
+	UnderlineColor Color
 }
+
+// Underline is an underline shape.
+type Underline uint8
+
+const (
+	NoUnderline Underline = iota
+	UnderlineSolid
+	UnderlineDouble
+	UnderlineCurly
+	UnderlineDotted
+	UnderlineDashed
+)
 
 // Cell is one screen cell. A wide character's cell has Width 2 and is
 // followed by a cell with Width 0.
@@ -220,7 +236,14 @@ func mergeStyle(base, s Style) Style {
 	}
 	base.Bold = base.Bold || s.Bold
 	base.Dim = base.Dim || s.Dim
+	base.Italic = base.Italic || s.Italic
 	base.Reverse = base.Reverse != s.Reverse
+	if s.Underline != NoUnderline {
+		base.Underline = s.Underline
+	}
+	if s.UnderlineColor != 0 {
+		base.UnderlineColor = s.UnderlineColor
+	}
 	return base
 }
 

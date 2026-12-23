@@ -32,8 +32,6 @@ func TestLanguages(t *testing.T) {
 			}})
 		return nil
 	}))
-	// The first buffer was opened before the language existed: re-detect.
-	e.detect(e.Window().Buffer())
 	for _, path := range []string{"Makefile", "script", "web/app.ts", "web/tailwind.ts"} {
 		typeKeys(t, e, ":e "+path+"<CR>")
 	}
