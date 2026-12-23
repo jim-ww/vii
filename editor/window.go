@@ -31,6 +31,7 @@ type Window struct {
 	sels    []selMarks
 	cols    []int // per selection: column kept by vertical motions, -1 if none
 	primary int
+	textW   int // text area width at the last render
 
 	top    int64 // first visible line
 	topSeg int64 // first visible segment of the first line (long lines)
@@ -83,6 +84,10 @@ func (w *Window) setBuffer(b *Buffer) {
 
 // Rect returns the window's screen area at the last render.
 func (w *Window) Rect() Rect { return w.rect }
+
+// TextWidth returns the width of the window's text area (without the
+// gutter) as last drawn; 0 before the first frame.
+func (w *Window) TextWidth() int { return w.textW }
 
 type selMarks struct {
 	anchor, head text.Mark

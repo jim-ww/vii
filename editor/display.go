@@ -484,6 +484,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		gw = 0
 	}
 	textW := r.W - gw
+	w.textW = textW
 	sels := w.Selections()
 	hl := sels
 	current := w == e.win
