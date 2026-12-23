@@ -329,12 +329,24 @@ var (
 		c.Message("%s", c.e.bufferList())
 		return nil
 	})
-	CmdSplit      = splitCommand("split", Rows, false)
-	CmdVSplit     = splitCommand("vsplit", Columns, false)
-	CmdNew        = splitCommand("new", Rows, true)
-	CmdVNew       = splitCommand("vnew", Columns, true)
-	CmdClose      = cmd("close", func(c *Context) error { return c.e.CloseWindow(c.Window()) })
-	CmdOnly       = cmd("only", func(c *Context) error { c.e.onlyWindow(); return nil })
+	CmdSplit  = splitCommand("split", Rows, false)
+	CmdVSplit = splitCommand("vsplit", Columns, false)
+	CmdNew    = splitCommand("new", Rows, true)
+	CmdVNew   = splitCommand("vnew", Columns, true)
+	CmdClose  = cmd("close", func(c *Context) error { return c.e.CloseWindow(c.Window()) })
+	CmdOnly   = cmd("only", func(c *Context) error { c.e.onlyWindow(); return nil })
+	// CmdKeys lists the key bindings of every mode with their sources.
+	CmdKeys = cmd("keys", func(c *Context) error {
+		var items []ListItem
+		e := c.e
+		for _, m := range []*Mode{e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode} {
+			for _, b := range m.Keys.Bindings() {
+				items = append(items, ListItem{Text: fmt.Sprintf("%-8s %-12s %-24s %s", strings.ToLower(m.Name), b.Keys, b.Name, b.Source)})
+			}
+		}
+		c.Pick(&Picker{Title: "keys", Items: items})
+		return nil
+	})
 	CmdSubstitute = cmd("substitute", func(c *Context) error { return substitute(c) })
 	CmdDelete     = cmd("delete", func(c *Context) error { return lineOperator(c, OpDelete) })
 	CmdYank       = cmd("yank", func(c *Context) error { return lineOperator(c, OpYank) })
@@ -639,6 +651,7 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdVNew, "vne", "vnew"))
 	must(e.Command(CmdClose, "clo", "close"))
 	must(e.Command(CmdOnly, "on", "only"))
+	must(e.Command(CmdKeys, "keys", "map"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))

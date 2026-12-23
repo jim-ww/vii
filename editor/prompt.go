@@ -88,7 +88,9 @@ var (
 	})
 	ActionPromptBackspace = promptAction("prompt-backspace", func(c *Context, p *prompt) {
 		if len(p.text) == 0 {
-			c.e.closePrompt()
+			if c.e.picker == nil {
+				c.e.closePrompt()
+			}
 			return
 		}
 		if p.cursor > 0 {
@@ -154,15 +156,34 @@ func (p *prompt) historyMove(d int) {
 }
 
 func installPrompt(e *Editor, must func(error)) {
-	for keys, a := range map[string]*Action{
-		"<CR>": ActionPromptSubmit, "<Esc>": ActionPromptCancel, "<C-c>": ActionPromptCancel,
+	editing := map[string]*Action{
 		"<BS>": ActionPromptBackspace, "<Del>": ActionPromptDelete,
 		"<C-w>": ActionPromptDeleteWord, "<C-u>": ActionPromptClear,
 		"<Left>": ActionPromptLeft, "<Right>": ActionPromptRight,
 		"<Home>": ActionPromptHome, "<End>": ActionPromptEnd, "<C-a>": ActionPromptHome, "<C-e>": ActionPromptEnd,
-		"<Up>": ActionPromptPrev, "<Down>": ActionPromptNext,
 		"<C-r>": ActionPromptRegister,
+	}
+	for keys, a := range editing {
+		must(e.Prompt.Keys.Bind(keys, a))
+		must(e.PickerMode.Keys.Bind(keys, a))
+	}
+	for keys, a := range map[string]*Action{
+		"<CR>": ActionPromptSubmit, "<Esc>": ActionPromptCancel, "<C-c>": ActionPromptCancel,
+		"<Up>": ActionPromptPrev, "<Down>": ActionPromptNext,
 	} {
 		must(e.Prompt.Keys.Bind(keys, a))
+	}
+	for keys, a := range map[string]*Action{
+		"<CR>": ActionPickerAccept, "<Esc>": ActionPickerCancel, "<C-c>": ActionPickerCancel,
+		"<Down>": ActionPickerNext, "<C-n>": ActionPickerNext, "<C-j>": ActionPickerNext, "<Tab>": ActionPickerNext,
+		"<Up>": ActionPickerPrev, "<C-p>": ActionPickerPrev, "<C-k>": ActionPickerPrev, "<S-Tab>": ActionPickerPrev,
+	} {
+		must(e.PickerMode.Keys.Bind(keys, a))
+	}
+	for keys, a := range map[string]*Action{
+		"<C-n>": ActionMenuNext, "<Down>": ActionMenuNext, "<C-p>": ActionMenuPrev, "<Up>": ActionMenuPrev,
+		"<CR>": ActionMenuAccept, "<C-y>": ActionMenuAccept, "<Tab>": ActionMenuAccept, "<C-e>": ActionMenuClose,
+	} {
+		must(e.MenuKeys.Bind(keys, a))
 	}
 }

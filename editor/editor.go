@@ -37,6 +37,11 @@ type Editor struct {
 	VisualLine *Mode
 	// Prompt edits a line on the message line (":", "/", package prompts).
 	Prompt *Mode
+	// PickerMode edits a picker's query and moves its selection.
+	PickerMode *Mode
+	// MenuKeys are checked first in insert mode while a completion menu
+	// is shown.
+	MenuKeys Keymap
 
 	// FS is used to read and write files; nil means no file access.
 	FS FS
@@ -111,6 +116,10 @@ type Editor struct {
 	installing    string            // source of registrations: "core", a package, or "" (main.go)
 	commandSrc    map[string]string // source of each command name
 
+	picker *pickerState
+	menu   *menuState
+	info   *Info
+
 	buffers     []*Buffer
 	nextBufID   int
 	layout      Layout
@@ -136,6 +145,7 @@ func New(b *Buffer) *Editor {
 		Visual:     &Mode{Name: "VISUAL", Grammar: true},
 		VisualLine: &Mode{Name: "VISUAL LINE", Grammar: true},
 		Prompt:     &Mode{Name: "PROMPT", Fallback: promptKey, Cursor: CursorBar},
+		PickerMode: &Mode{Name: "PICK", Fallback: promptKey, Cursor: CursorBar},
 	}
 	e.mode = e.Normal
 	e.Indent = "\t"
@@ -144,9 +154,10 @@ func New(b *Buffer) *Editor {
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
 	e.loop.init()
-	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt} {
+	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {
 		m.Keys.owner = e
 	}
+	e.MenuKeys.owner = e
 	e.installing = "core"
 	e.win = NewWindow(b)
 	e.layout = Leaf(e.win)
@@ -320,6 +331,18 @@ func (e *Editor) ctx() *Context { return &Context{e: e, Count: e.count} }
 
 func (e *Editor) handleKey(k Key) {
 	e.msg = ""
+	e.info = nil // any key closes an info box
+	if e.menu != nil && e.mode == e.Insert && len(e.seq) == 0 {
+		if b, _ := e.MenuKeys.lookup([]Key{k}); b != nil {
+			e.record(k)
+			e.dispatch(b)
+			return
+		}
+	}
+	defer func() {
+		e.refreshPicker()
+		e.refreshMenu()
+	}()
 	m := e.Mode()
 	if m.Grammar && len(e.seq) == 0 && e.argFor == nil && k.Code == KeyRune && k.Mods == 0 &&
 		('1' <= k.Rune && k.Rune <= '9' || k.Rune == '0' && e.count > 0) {

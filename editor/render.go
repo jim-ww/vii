@@ -158,7 +158,8 @@ func (e *Editor) Render(g *Grid) {
 		}
 	}
 	g.Cursor = e.Mode().Cursor
-	if p := e.prompt; p != nil {
+	e.renderPopups(g, area)
+	if p := e.prompt; p != nil && e.picker == nil {
 		e.renderPrompt(g, p)
 		return
 	}
