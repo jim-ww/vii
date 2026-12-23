@@ -1,0 +1,25 @@
+//go:build !cgo
+
+// Package treesitter is a highlighting engine using tree-sitter parsers
+// (cgo). Built without cgo, it supports no languages, so a Chain falls
+// through to the next engine.
+package treesitter
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jim-ww/vii/highlight"
+)
+
+// Engine is unavailable without cgo.
+type Engine struct{}
+
+// New returns an engine that supports nothing.
+func New() *Engine { return &Engine{} }
+
+func (*Engine) Name() string         { return "tree-sitter (unavailable)" }
+func (*Engine) Supports(string) bool { return false }
+func (*Engine) Highlight(context.Context, string, []byte) ([]highlight.Span, error) {
+	return nil, errors.New("tree-sitter needs cgo")
+}
