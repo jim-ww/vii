@@ -404,6 +404,9 @@ func opChange(c *Context, ranges []Range, linewise bool) {
 		edits[i] = edit{R: r, Cursor: r.Start}
 	}
 	applyEdits(c, edits)
+	if linewise {
+		c.e.markAutoIndent(c)
+	}
 	c.SetMode(c.e.Insert)
 }
 
@@ -558,6 +561,7 @@ var (
 			ins := append(lineBreak(t, end), c.e.autoIndent(t, s.Head, false)...)
 			return edit{R: Range{end, end}, Ins: ins, Cursor: end + int64(len(ins))}
 		})
+		c.e.markAutoIndent(c)
 		c.SetMode(c.e.Insert)
 	})
 	ActionOpenAbove = action("open-above", func(c *Context, _ int) {
@@ -567,6 +571,7 @@ var (
 			ins := append(ind, lineBreak(t, lineEnd(t, s.Head))...)
 			return edit{R: Range{start, start}, Ins: ins, Cursor: start + int64(len(ind))}
 		})
+		c.e.markAutoIndent(c)
 		c.SetMode(c.e.Insert)
 	})
 	ActionUndo      = historyAction("undo", (*Buffer).Undo, "already at oldest change")
@@ -580,6 +585,7 @@ var (
 	ActionWriteQuit = action("write-quit", func(c *Context, _ int) { c.Execute("x") })
 
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
+		c.e.dropUnusedIndent(c)
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := s.Head
 			if p > lineStart(t, p) {
@@ -611,6 +617,7 @@ var (
 			}
 			return edit{R: Range{start, s.Head}, Ins: ins, Cursor: start + int64(len(ins))}
 		})
+		c.e.markAutoIndent(c)
 	})
 	// ActionInsertDeleteWord deletes the word before each cursor (<C-w>);
 	// at a line start it joins with the previous line.
@@ -820,5 +827,61 @@ func installDefaults(e *Editor) {
 		"<Home>": MotionLineStart, "<End>": MotionLineEnd,
 	} {
 		must(e.Insert.Keys.Bind(keys, m))
+	}
+}
+
+// markAutoIndent remembers the cursors' lines as holding indentation the
+// editor inserted (o, O, cc, Enter), so it can be dropped if left
+// unused, as in vim.
+func (e *Editor) markAutoIndent(c *Context) {
+	b := c.Buffer()
+	if e.aiBuf != b {
+		e.clearAutoIndent()
+		e.aiBuf = b
+	}
+	t := b.Text()
+	for _, s := range c.Window().Selections() {
+		e.aiMarks = append(e.aiMarks, b.Marks().Add(lineStart(t, s.Head), text.Left))
+	}
+}
+
+func (e *Editor) clearAutoIndent() {
+	if e.aiBuf != nil {
+		for _, m := range e.aiMarks {
+			e.aiBuf.Marks().Remove(m)
+		}
+	}
+	e.aiBuf, e.aiMarks = nil, nil
+}
+
+// dropUnusedIndent removes the inserted indentation of lines the
+// cursors leave without having typed anything on them.
+func (e *Editor) dropUnusedIndent(c *Context) {
+	b := c.Buffer()
+	if e.aiBuf != b || len(e.aiMarks) == 0 {
+		e.clearAutoIndent()
+		return
+	}
+	marked := map[int64]bool{}
+	for _, m := range e.aiMarks {
+		if off, ok := b.Marks().Get(m); ok {
+			marked[off] = true
+		}
+	}
+	e.clearAutoIndent()
+	t := b.Text()
+	var cs []Change
+	for _, s := range c.Window().Selections() {
+		ls, le := lineStart(t, s.Head), lineEnd(t, s.Head)
+		if !marked[ls] || le == ls || s.Head != le || firstNonBlank(t, ls) < le {
+			continue
+		}
+		if n := len(cs); n > 0 && cs[n-1].Off == ls {
+			continue
+		}
+		cs = append(cs, Change{Off: ls, Del: le - ls})
+	}
+	if len(cs) > 0 {
+		b.ReplaceMany(cs)
 	}
 }

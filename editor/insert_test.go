@@ -40,3 +40,20 @@ func TestSuspendRequest(t *testing.T) {
 		t.Fatal("suspend request not taken exactly once")
 	}
 }
+
+func TestUnusedIndentDropped(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"\t|a\n", "o<Esc>", "\ta\n\n"},
+		{"\t|a\n", "O<Esc>", "\n\ta\n"},
+		{"\t|a\n", "ox<Esc>", "\ta\n\tx\n"},
+		{"\t|a\n", "cc<Esc>", "\n"},
+		{"\t|a\n", "A<CR><CR>x<Esc>", "\ta\n\n\tx\n"},
+		{"\t|\n", "A<Esc>", "\t\n"}, // existing blanks stay
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+}

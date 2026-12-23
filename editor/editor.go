@@ -149,6 +149,10 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	// Lines holding indentation the editor inserted in this insert
+	// session (dropUnusedIndent).
+	aiBuf   *Buffer
+	aiMarks []text.Mark
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
