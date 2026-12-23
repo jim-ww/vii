@@ -170,6 +170,13 @@ func parseRange(c *Context, s string) (*LineRange, string, error) {
 		return nil, s, err
 	}
 	last := first
+	if strings.HasPrefix(s, ";") {
+		// "a;b": b is relative to a, where the cursor moves.
+		if start, err := t.LineStart(first); err == nil {
+			c.Window().SetSelections([]Selection{Cursor(start)}, 0)
+		}
+		s = "," + s[1:]
+	}
 	if strings.HasPrefix(s, ",") {
 		var ok2 bool
 		last, s, ok2, err = parseAddress(c, s[1:])
@@ -198,6 +205,8 @@ func parseAddress(c *Context, s string) (int64, string, bool, error) {
 	switch {
 	case strings.HasPrefix(s, "."):
 		line, s = cur, s[1:]
+	case len(s) > 1 && (s[0] == '+' || s[0] == '-') && '0' <= s[1] && s[1] <= '9':
+		line = cur // an offset from the cursor line (:.,+2)
 	case strings.HasPrefix(s, "$"):
 		line, s = lastLine(t), s[1:]
 	case len(s) > 0 && '0' <= s[0] && s[0] <= '9':

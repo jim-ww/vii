@@ -275,3 +275,17 @@ func TestSubstituteShorterTwicePerLine(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestRangeSemicolonAndOffsets(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|a\nb\nc\nd\ne\n", ":2;+1d<CR>", "a\nd\ne\n"},
+		{"a\n|b\nc\nd\n", ":.,+1d<CR>", "a\nd\n"},
+		{"a\nb\n|c\nd\n", ":-1d<CR>", "a\nc\nd\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
+		}
+	}
+}
