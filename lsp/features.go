@@ -114,7 +114,8 @@ func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs [
 	}
 	for i, loc := range locs {
 		path := relPath(uriToPath(loc.URI))
-		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc}
+		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc,
+			Loc: &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1}}
 		// The line's text, for the first few hundred locations.
 		if t, err := textFor(loc.URI); err == nil && i < 500 {
 			if lines, _ := editor.FilePreview(t, int64(loc.Range.Start.Line), 0); len(lines) > 0 {

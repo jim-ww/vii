@@ -267,6 +267,7 @@ func parseVimgrep(s, root string) (editor.ListItem, bool) {
 	return editor.ListItem{
 		Text:  fmt.Sprintf("%s:%d: %s", shown, line, strings.TrimSpace(parts[3])),
 		Value: match{path, line - 1, col - 1},
+		Loc:   &editor.Location{Path: path, Line: int(line), Col: int(col)},
 	}, true
 }
 
@@ -318,7 +319,11 @@ func (p *picker) lines(c *editor.Context) {
 			break
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
-			items = append(items, editor.ListItem{Text: fmt.Sprintf("%d: %s", i+1, bytes.TrimSpace(line)), Value: off})
+			it := editor.ListItem{Text: fmt.Sprintf("%d: %s", i+1, bytes.TrimSpace(line)), Value: off}
+			if b.Path != "" {
+				it.Loc = &editor.Location{Path: b.Path, Line: i + 1}
+			}
+			items = append(items, it)
 		}
 		off += int64(len(line)) + 1
 	}
