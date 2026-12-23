@@ -204,8 +204,15 @@ let
   enabledExtras = lib.filterAttrs (n: _: cfg.extras.${n}.enable) extras;
 
   # Entries: import paths and package expressions, in installation order.
-  entries =
-    lib.optional (cfg.lsp.settings != { }) {
+  entries = [
+    {
+      # Every language definition (detection, comments, indentation),
+      # also for languages without a package.
+      imports = [ "lang" ];
+      expr = "lang.Bundle()";
+    }
+  ]
+  ++ lib.optional (cfg.lsp.settings != { }) {
       imports = [ "lsp" ];
       expr = bundleExpr "lsp.Defaults()" cfg.lsp.settings "lsp";
     }
