@@ -264,6 +264,14 @@ func quoteObject(q byte, around bool) *TextObject {
 
 func isBlank(b int) bool { return b == ' ' || b == '\t' }
 
+// QuoteObject returns the text object for a quote character.
+func QuoteObject(q byte, around bool) *TextObject { return quoteObject(q, around) }
+
+// BracketObject returns the text object for a bracket pair.
+func BracketObject(open, close byte, around bool) *TextObject {
+	return bracketObject(open, close, around)
+}
+
 // bracketObject selects the count-th enclosing pair of open/close. Inner
 // objects spanning lines leave the brackets' own lines intact.
 func bracketObject(open, close byte, around bool) *TextObject {
