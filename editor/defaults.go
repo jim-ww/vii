@@ -330,7 +330,19 @@ func applyEdits(c *Context, edits []edit) []int64 {
 	pos := make([]int64, len(edits))
 	cs := make([]Change, len(edits))
 	var shift int64
+	prevEnd := int64(0)
 	for i, e := range edits {
+		// Overlapping edits (several cursors deleting the same text) are
+		// clipped to what the earlier ones left.
+		if e.R.Start < prevEnd {
+			e.R.Start = min(prevEnd, e.R.End)
+			if e.R.End < prevEnd {
+				e.R.End = prevEnd
+				e.R.Start = prevEnd
+			}
+			e.Cursor = max(e.Cursor, e.R.Start)
+		}
+		prevEnd = e.R.End
 		cs[i] = Change{Off: e.R.Start, Del: e.R.End - e.R.Start, Ins: e.Ins}
 		pos[i] = e.Cursor + shift
 		out[i] = Cursor(pos[i])
