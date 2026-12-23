@@ -150,6 +150,13 @@ func (e *Editor) renderText(g *Grid, height int) {
 	w := e.win
 	t := w.buf.Text()
 	sels := w.Selections()
+	hl := sels
+	if e.mode == e.VisualLine {
+		hl = make([]Selection, len(sels))
+		for i, s := range sels {
+			hl[i] = Selection{lineStart(t, s.Start()), lineEnd(t, s.End())}
+		}
+	}
 	last := lastLine(t)
 	for y := range height {
 		line := w.top + int64(y)
@@ -162,15 +169,14 @@ func (e *Editor) renderText(g *Grid, height int) {
 			g.put(0, y, g.W, fmt.Sprintf("<%v>", err), styleSpecial)
 			continue
 		}
-		e.renderLine(g, t, y, start, sels)
+		e.renderLine(g, t, y, start, sels[w.primary].Head, hl)
 	}
 }
 
 // renderLine draws the line starting at start, from column w.left, and
 // places the cursor. Only the visible part of the line is read.
-func (e *Editor) renderLine(g *Grid, t text.Text, y int, start int64, sels []Selection) {
+func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, sels []Selection) {
 	w := e.win
-	primary := sels[w.primary].Head
 	end := lineEnd(t, start)
 	col := 0
 	off := start

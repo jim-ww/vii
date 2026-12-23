@@ -698,12 +698,13 @@ func installDefaults(e *Editor) {
 	}
 	must(e.TextObject("ip", paragraphObject(false)))
 	must(e.TextObject("ap", paragraphObject(true)))
-	must(e.Normal.Keys.Bind("d", OpDelete))
-	must(e.Normal.Keys.Bind("c", OpChange))
-	must(e.Normal.Keys.Bind("y", OpYank))
-	for keys, op := range map[string]*Operator{">": OpIndent, "<lt>": OpOutdent, "gu": OpLower, "gU": OpUpper, "g~": OpToggleCase} {
-		must(e.Normal.Keys.Bind(keys, op))
+	for keys, op := range map[string]*Operator{
+		"d": OpDelete, "c": OpChange, "y": OpYank,
+		">": OpIndent, "<lt>": OpOutdent, "gu": OpLower, "gU": OpUpper, "g~": OpToggleCase,
+	} {
+		must(e.Operator(keys, op))
 	}
+	installVisual(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
@@ -713,6 +714,7 @@ func installDefaults(e *Editor) {
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
 		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
+		"v": ActionVisual, "V": ActionVisualLine,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
 		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
 	} {

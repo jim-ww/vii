@@ -30,6 +30,10 @@ type Editor struct {
 	Normal  *Mode
 	Insert  *Mode
 	Pending *Mode // keys after an operator: motions and text objects
+	// Visual and VisualLine select text: motions move each selection's
+	// head, operators act on the selections.
+	Visual     *Mode
+	VisualLine *Mode
 
 	// FS is used to read and write files; nil means no file access.
 	FS FS
@@ -73,15 +77,18 @@ type Editor struct {
 	lastMacro  rune
 	failed     bool // a command failed; stops macro playback
 
-	lastFind find // for ; and ,
+	lastFind   find // for ; and ,
+	fromVisual bool // the command left visual mode
 }
 
 // New returns an editor showing b, with the standard modes and keys.
 func New(b *Buffer) *Editor {
 	e := &Editor{
-		Normal:  &Mode{Name: "NORMAL", Grammar: true},
-		Insert:  &Mode{Name: "INSERT", Fallback: insertKey, Cursor: CursorBar},
-		Pending: &Mode{Name: "PENDING", Grammar: true},
+		Normal:     &Mode{Name: "NORMAL", Grammar: true},
+		Insert:     &Mode{Name: "INSERT", Fallback: insertKey, Cursor: CursorBar},
+		Pending:    &Mode{Name: "PENDING", Grammar: true},
+		Visual:     &Mode{Name: "VISUAL", Grammar: true},
+		VisualLine: &Mode{Name: "VISUAL LINE", Grammar: true},
 	}
 	e.mode = e.Normal
 	e.Indent = "\t"
@@ -121,18 +128,37 @@ func (e *Editor) PendingKeys() string {
 // Quitting reports whether the editor has been asked to quit.
 func (e *Editor) Quitting() bool { return e.quit }
 
-// Motion binds a motion in normal and operator-pending mode.
+// Motion binds a motion in normal, operator-pending and visual modes.
 func (e *Editor) Motion(keys string, m *Motion) error {
-	if err := e.Normal.Keys.Bind(keys, m); err != nil {
-		return err
+	for _, mode := range []*Mode{e.Normal, e.Pending, e.Visual, e.VisualLine} {
+		if err := mode.Keys.Bind(keys, m); err != nil {
+			return err
+		}
 	}
-	return e.Pending.Keys.Bind(keys, m)
+	return nil
 }
 
-// TextObject binds a text object in operator-pending mode.
+// TextObject binds a text object in operator-pending and visual modes.
 func (e *Editor) TextObject(keys string, o *TextObject) error {
-	return e.Pending.Keys.Bind(keys, o)
+	for _, mode := range []*Mode{e.Pending, e.Visual, e.VisualLine} {
+		if err := mode.Keys.Bind(keys, o); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
+// Operator binds an operator in normal and visual modes.
+func (e *Editor) Operator(keys string, o *Operator) error {
+	for _, mode := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
+		if err := mode.Keys.Bind(keys, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Editor) visual() bool { return e.mode == e.Visual || e.mode == e.VisualLine }
 
 // Recording returns the register a macro is being recorded into, 0 if
 // none.
@@ -284,6 +310,11 @@ func (e *Editor) dispatch(b Binding) {
 	c := e.ctx()
 	switch b := b.(type) {
 	case *Operator:
+		if e.visual() {
+			e.op = b
+			e.operateVisual()
+			break
+		}
 		if e.op != nil {
 			e.msg = "unknown key " + e.PendingKeys()
 			e.fail()
@@ -300,6 +331,10 @@ func (e *Editor) dispatch(b Binding) {
 			e.move(c, b)
 		}
 	case *TextObject:
+		if e.visual() {
+			e.selectObject(c, b)
+			break
+		}
 		if e.op == nil {
 			e.msg = "text object " + b.Name + " needs an operator"
 			break
@@ -341,6 +376,9 @@ func (e *Editor) move(c *Context, m *Motion) {
 		p, ok := m.Fn(c, Pos{s.Head, e.win.col(i)}, max(c.Count, 1))
 		if ok {
 			out[i], cols[i] = Cursor(p.Off), p.Col
+			if e.visual() {
+				out[i].Anchor = s.Anchor
+			}
 			moved = true
 		}
 	}
@@ -460,6 +498,12 @@ func (e *Editor) finish() {
 	}
 	e.win.buf.Commit()
 	e.clampCursors()
+	if e.visual() || e.fromVisual {
+		// Changes made from visual mode are not repeated: they would
+		// replay without their selection.
+		e.rec, e.recPrefix, e.fromVisual = nil, 0, false
+		return
+	}
 	if len(e.rec) > 0 && e.win.buf.Version() != e.recVersion {
 		e.dot, e.dotPrefix = e.rec, max(prefix, e.recPrefix)
 	}
@@ -555,6 +599,13 @@ func (e *Editor) clampCursors() {
 	changed := false
 	for i, s := range sels {
 		p := normalPos(t, s.Head)
+		if e.visual() {
+			if a := normalPos(t, s.Anchor); p != s.Head || a != s.Anchor {
+				sels[i] = Selection{a, p}
+				changed = true
+			}
+			continue
+		}
 		if p != s.Head || s.Anchor != s.Head {
 			sels[i] = Cursor(p)
 			changed = true
