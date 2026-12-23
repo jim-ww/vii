@@ -28,6 +28,7 @@ type dline struct {
 	rows         [][]cell // the text, wrapped
 	eol          []cell   // end-of-line text, after the last row
 	startCol     int      // column of the first cell (cells before skip were not stored)
+	style        Style    // Line decorations
 }
 
 func (d *dline) height() int { return len(d.above) + len(d.rows) + len(d.below) }
@@ -259,6 +260,8 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 			d.above = append(d.above, textCells(dc.Text, dc.Style))
 		case dc.Kind == LineBelow && last:
 			d.below = append(d.below, textCells(dc.Text, dc.Style))
+		case dc.Kind == Line && first:
+			d.style = mergeStyle(d.style, dc.Style)
 		}
 	}
 	return d
@@ -637,9 +640,14 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			if textRow == 0 {
 				col0 = d.startCol
 			}
-			x := e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, cells, col0, current, head)
+			var base Style
+			if textRow >= 0 && textRow < len(d.rows) && d.style != (Style{}) {
+				base = d.style
+				g.put(r.X+gw, r.Y+y, r.X+r.W, strings.Repeat(" ", textW), base)
+			}
+			x := e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, cells, col0, current, head, base)
 			if textRow == len(d.rows)-1 && len(d.eol) > 0 {
-				e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, d.eol, x, false, -1)
+				e.drawRow(g, r.X+gw, r.Y+y, textW, w.left, d.eol, x, false, -1, base)
 			}
 			y++
 		}
@@ -682,7 +690,7 @@ func lineExists(t text.Text, l int64) bool {
 // drawRow draws cells from display column col0 of the row, scrolled by
 // left, and places the terminal cursor on the cell showing head (current
 // window only). It returns the column after the cells.
-func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int, current bool, head int64) int {
+func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int, current bool, head int64, base Style) int {
 	col := col0
 	limit := x0 + width
 	for _, c := range cells {
@@ -699,6 +707,9 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int
 		}
 		if c.brk && !c.st.Reverse {
 			continue
+		}
+		if base != (Style{}) {
+			c.st = mergeStyle(base, c.st)
 		}
 		if x < 0 || x+c.w > width { // partly visible wide cell
 			g.put(x0+max(x, 0), y, limit, strings.Repeat(" ", min(x+c.w, width)-max(x, 0)), c.st)

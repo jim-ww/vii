@@ -143,3 +143,23 @@ func TestSearchHighlight(t *testing.T) {
 		t.Fatal("search matches not highlighted")
 	}
 }
+
+func TestLineDecoration(t *testing.T) {
+	e := newEditor(t, "ab\n|cd\nef")
+	e.AddDecorator("line", func(c *Context, w *Window, _ Range) []Decoration {
+		h := w.Selections()[0].Head
+		return []Decoration{{Kind: Line, Range: Range{h, h}, Style: Style{Bg: Color(4)}}, {Kind: Highlight, Range: Range{h, h + 1}, Style: Style{Bold: true}}}
+	})
+	g := render(e, 10, 4)
+	for x := range 10 {
+		if g.Cell(x, 1).Style.Bg != Color(4) {
+			t.Fatalf("cell %d of the cursor line: %+v", x, g.Cell(x, 1).Style)
+		}
+		if g.Cell(x, 0).Style.Bg != 0 || g.Cell(x, 2).Style.Bg != 0 {
+			t.Fatalf("cell %d of another line styled", x)
+		}
+	}
+	if !g.Cell(0, 1).Style.Bold {
+		t.Fatal("highlight lost over the line style")
+	}
+}

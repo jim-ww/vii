@@ -31,6 +31,9 @@ const (
 	// Sign shows Text in a Signs gutter column on the line of
 	// Range.Start.
 	Sign
+	// Line styles the whole width of the rows of the line of
+	// Range.Start, beneath other styles (a cursor line).
+	Line
 )
 
 // Decoration is one thing to show. Higher Priority wins where
