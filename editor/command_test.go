@@ -104,3 +104,21 @@ func TestPromptRender(t *testing.T) {
 		t.Fatalf("cursor %d,%d", g.CursorX, g.CursorY)
 	}
 }
+
+func TestKeysRuns(t *testing.T) {
+	e := newEditor(t, "|a\nb\n")
+	typeKeys(t, e, ":keys<CR>")
+	var j ListItem
+	for _, it := range e.picker.items {
+		if v, _ := it.Value.(string); v == "j" {
+			j = it
+		}
+	}
+	p := e.picker.p
+	e.closePicker()
+	p.Accept(e.Context(), j)
+	e.RunPosted()
+	if h := e.Window().Selections()[0].Head; h != 2 {
+		t.Fatalf("running j from :keys: head %d", h)
+	}
+}

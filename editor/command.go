@@ -346,16 +346,36 @@ var (
 		c.ShowInfo(&Info{Lines: lines, Title: b.DisplayName(), Center: true})
 		return nil
 	})
-	// CmdKeys lists the key bindings of every mode with their sources.
+	// CmdKeys lists the key bindings of every mode with their sources;
+	// choosing a normal mode binding runs it.
 	CmdKeys = cmd("keys", func(c *Context) error {
 		var items []ListItem
 		e := c.e
 		for _, m := range []*Mode{e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode} {
 			for _, b := range m.Keys.Bindings() {
-				items = append(items, ListItem{Text: fmt.Sprintf("%-8s %-12s %-24s %s", strings.ToLower(m.Name), b.Keys, b.Name, b.Source)})
+				var keys string
+				if m == e.Normal {
+					keys = b.Keys
+				}
+				items = append(items, ListItem{Text: fmt.Sprintf("%-8s %-12s %-24s %s", strings.ToLower(m.Name), b.Keys, b.Name, b.Source), Value: keys})
 			}
 		}
-		c.Pick(&Picker{Title: "keys", Items: items})
+		c.Pick(&Picker{Title: "keys", Items: items, Accept: func(c *Context, it ListItem) {
+			keys, _ := it.Value.(string)
+			if keys == "" {
+				return
+			}
+			seq, err := ParseKeys(keys)
+			if err != nil {
+				return
+			}
+			// After the key that accepted is done.
+			c.e.post("keys", "", func(c *Context) {
+				for _, k := range seq {
+					c.e.Handle(k)
+				}
+			})
+		}})
 		return nil
 	})
 	CmdSubstitute = cmd("substitute", func(c *Context) error { return substitute(c) })
