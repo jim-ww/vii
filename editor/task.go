@@ -105,6 +105,11 @@ func (e *Editor) post(name, source string, fn func(c *Context)) {
 	}
 }
 
+// Post runs fn on the main loop, from any goroutine (a picker Source
+// asking something only the main loop can, such as a language server).
+// It runs isolated like a task's callback: a panic becomes a message.
+func (e *Editor) Post(name string, fn func(c *Context)) { e.post(name, "post", fn) }
+
 // Wake is signalled when callbacks are waiting for RunPosted. The
 // terminal shell selects on it alongside input.
 func (e *Editor) Wake() <-chan struct{} { return e.loop.wake }
