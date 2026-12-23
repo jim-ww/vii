@@ -103,11 +103,21 @@ func Root(path string) string {
 func Run(c *editor.Context, cmd Command) {
 	b := c.Buffer()
 	if cmd.Save && b.Modified() && b.Path != "" {
-		if err := b.Save(c.Editor().FS); err != nil {
-			c.Message("%v", err)
-			return
-		}
+		// Saved as :w does, with the save hooks (formatting), then run.
+		c.Save(func(c *editor.Context, err error) {
+			if err != nil {
+				c.Message("%v", err)
+				return
+			}
+			run(c, cmd)
+		})
+		return
 	}
+	run(c, cmd)
+}
+
+func run(c *editor.Context, cmd Command) {
+	b := c.Buffer()
 	root := Root(b.Path)
 	file := root
 	if b.Path != "" {
