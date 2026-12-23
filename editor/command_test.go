@@ -122,3 +122,20 @@ func TestKeysRuns(t *testing.T) {
 		t.Fatalf("running j from :keys: head %d", h)
 	}
 }
+
+func TestPatternAddress(t *testing.T) {
+	e := newEditor(t, "|a\nfoo\nb\nfoo2\n")
+	typeKeys(t, e, ":/foo<CR>")
+	if h := e.Window().Selections()[0].Head; h != 2 {
+		t.Fatalf(":/foo went to %d", h)
+	}
+	typeKeys(t, e, ":/foo/d<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "a\nfoo\nb\n" {
+		t.Fatalf(":/foo/d: %q", got)
+	}
+	e = newEditor(t, "|a\nb\nc\nd\n")
+	typeKeys(t, e, "jmaj:'a,.d<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "a\nd\n" {
+		t.Fatalf(":'a,.d: %q", got)
+	}
+}

@@ -198,6 +198,45 @@ func parseAddress(c *Context, s string) (int64, string, bool, error) {
 		line, s = max(v-1, 0), s[n:]
 	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
 		line = cur
+	case len(s) > 1 && s[0] == '\'':
+		off, found := c.Buffer().mark(rune(s[1]))
+		if !found {
+			return 0, s, false, fmt.Errorf("mark %c not set", s[1])
+		}
+		line, _ = t.LineOf(off)
+		s = s[2:]
+	case len(s) > 0 && (s[0] == '/' || s[0] == '?'):
+		// A pattern: the next (or previous) line matching it.
+		delim := s[0]
+		end := strings.IndexByte(s[1:], delim)
+		pat := s[1:]
+		if end >= 0 {
+			pat, s = s[1:1+end], s[2+end:]
+		} else {
+			s = ""
+		}
+		if pat == "" {
+			pat = c.e.lastPattern
+		}
+		re, err := c.e.compileSearch(pat)
+		if err != nil {
+			return 0, s, false, err
+		}
+		var r Range
+		var found bool
+		if delim == '/' {
+			from := lineEnd(t, lineStartOf(t, cur))
+			r, found, _, err = searchForward(t, re, from)
+		} else {
+			r, found, _, err = searchBackward(t, re, lineStartOf(t, cur))
+		}
+		if err != nil {
+			return 0, s, false, err
+		}
+		if !found {
+			return 0, s, false, fmt.Errorf("pattern not found: %s", pat)
+		}
+		line, _ = t.LineOf(r.Start)
 	default:
 		ok = false
 	}
@@ -761,4 +800,12 @@ func (e *Editor) FindBinding(mode *Mode, name string) (Binding, bool) {
 		}
 	}
 	return nil, false
+}
+
+func lineStartOf(t text.Text, line int64) int64 {
+	off, err := t.LineStart(line)
+	if err != nil {
+		return t.Size()
+	}
+	return off
 }
