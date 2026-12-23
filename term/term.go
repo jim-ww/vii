@@ -77,13 +77,13 @@ func Run(e *editor.Editor) error {
 }
 
 type runner struct {
-	s     tcell.Screen
-	e     *editor.Editor
-	grid  *editor.Grid
-	prev  *editor.Grid // what the screen shows; nil after a resize or sync
+	s    tcell.Screen
+	e    *editor.Editor
+	grid *editor.Grid
+	prev *editor.Grid // what the screen shows; nil after a resize or sync
 	// styles caches converted styles: building tcell styles is slow.
 	styles map[editor.Style]tcell.Style
-	paste *strings.Builder // non-nil inside a bracketed paste
+	paste  *strings.Builder // non-nil inside a bracketed paste
 }
 
 func (r *runner) handle(ev tcell.Event) {

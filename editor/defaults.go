@@ -873,7 +873,7 @@ func installDefaults(e *Editor) {
 		"j": MotionDown, "<Down>": MotionDown, "k": MotionUp, "<Up>": MotionUp,
 		"+": MotionNextLineStart, "<CR>": MotionNextLineStart, "-": MotionPrevLineStart, "<BS>": MotionBack,
 		"g_": MotionLastNonBlank,
-		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
+		"0":  MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
 		"e": MotionWordEnd, "E": MotionBigWordEnd, "ge": MotionWordEndBack, "gE": MotionBigWordEndBack, "gg": MotionFirstLine, "G": MotionLastLine,

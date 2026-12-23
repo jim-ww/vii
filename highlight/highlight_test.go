@@ -77,7 +77,7 @@ func TestLanguageAddedLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, tc := range []struct{ path, src string }{
 			{"flake.nix", "{ x = \"s\"; # c\n}\n"}, // chroma
-			{"main.go", "// c\npackage main\n"},  // tree-sitter
+			{"main.go", "// c\npackage main\n"},    // tree-sitter
 		} {
 			e := editor.New(editor.NewBuffer(tc.path, text.FromBytes([]byte(tc.src))))
 			if err := e.Use(highlight.Bundle(treesitter.New(), chroma.Engine{}), lang.Bundle()); err != nil {
