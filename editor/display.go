@@ -377,6 +377,7 @@ type GutterRow struct {
 	Decorations []Decoration // decorations on the line
 	Cursor      bool         // the line has the primary cursor
 	CursorLine  int64        // the primary cursor's line
+	Width       int          // the column's width this frame (its Width)
 }
 
 // LineNumbers is a gutter column of line numbers; Relative shows
@@ -397,7 +398,10 @@ func (n LineNumbers) Width(c *Context, w *Window) int {
 }
 
 func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
-	width := n.Width(c, w) - 1
+	width := r.Width - 1
+	if width < 0 {
+		width = n.Width(c, w) - 1
+	}
 	if r.Line < 0 || r.Row > 0 {
 		return Span{Text: strings.Repeat(" ", width+1)}
 	}
@@ -437,7 +441,10 @@ func (s Signs) Width(*Context, *Window) int {
 }
 
 func (s Signs) Draw(c *Context, w *Window, r GutterRow) Span {
-	width := s.Width(c, w)
+	width := r.Width
+	if width <= 0 {
+		width = s.Width(c, w)
+	}
 	blank := Span{Text: strings.Repeat(" ", width)}
 	if r.Line < 0 || r.Row > 0 {
 		return blank
@@ -467,8 +474,11 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	t := w.buf.Text()
 	c := e.ctx()
 	gw := 0
-	for _, col := range e.Gutter {
-		gw += col.Width(c, w)
+	// Column widths once per frame.
+	gws := make([]int, len(e.Gutter))
+	for i, col := range e.Gutter {
+		gws[i] = col.Width(c, w)
+		gw += gws[i]
 	}
 	if gw >= r.W {
 		gw = 0
@@ -616,11 +626,12 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	y := 0
 	drawGutter := func(row GutterRow) {
 		x := r.X
-		for _, col := range e.Gutter {
+		for i, col := range e.Gutter {
 			if gw == 0 {
 				break
 			}
-			cw := col.Width(c, w)
+			cw := gws[i]
+			row.Width = cw
 			s := col.Draw(c, w, row)
 			g.put(x, r.Y+y, x+cw, s.Text, s.Style)
 			x += cw
