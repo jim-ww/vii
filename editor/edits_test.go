@@ -126,3 +126,45 @@ func TestLineStartMotions(t *testing.T) {
 		t.Fatalf("d+: %q", got)
 	}
 }
+
+func TestMoreVimCommands(t *testing.T) {
+	e := newEditor(t, "|ab  \n")
+	typeKeys(t, e, "g_")
+	if h := e.Window().Selections()[0].Head; h != 1 {
+		t.Errorf("g_: %d", h)
+	}
+	e = newEditor(t, "|ab\ncd\n")
+	typeKeys(t, e, "yygpix<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "ab\nab\nxcd\n" {
+		t.Errorf("yygp: %q", got)
+	}
+	e = newEditor(t, "|ab\n")
+	typeKeys(t, e, "ylgpix<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "aaxb\n" {
+		t.Errorf("ylgp: %q", got)
+	}
+	e = newEditor(t, "|abc\nd\n")
+	typeKeys(t, e, "lix<Esc>jgiy<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "axybc\nd\n" {
+		t.Errorf("gi: %q", got)
+	}
+	e = newEditor(t, "|abc\n")
+	typeKeys(t, e, "vl<Esc>0gvd")
+	if got := e.Window().Buffer().Text().String(); got != "c\n" {
+		t.Errorf("gv: %q", got)
+	}
+	e = newEditor(t, "|a a\na a\n")
+	typeKeys(t, e, ":s/a/b/<CR>j&")
+	if got := e.Window().Buffer().Text().String(); got != "b a\nb a\n" {
+		t.Errorf("&: %q", got)
+	}
+	typeKeys(t, e, ":s/a/c/g<CR>g&")
+	if got := e.Window().Buffer().Text().String(); got != "b c\nb c\n" {
+		t.Errorf("g&: %q", got)
+	}
+	e = newEditor(t, "|foobar foo\n")
+	typeKeys(t, e, "wg#")
+	if h := e.Window().Selections()[0].Head; h != 0 {
+		t.Errorf("g#: %d", h)
+	}
+}

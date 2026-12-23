@@ -483,6 +483,7 @@ func substitute(c *Context) error {
 	if err != nil {
 		return err
 	}
+	c.e.lastSubstitute = "s" + c.Args()
 	if pat == "" {
 		pat = c.e.lastPattern
 	}
@@ -691,8 +692,11 @@ func searchPrompt(forward bool) *Action {
 	}}
 }
 
-// searchWord searches for the word under the cursor (* and #).
-func searchWord(forward bool) *Action {
+// searchWord searches for the word under the cursor (* and #; g* and g#
+// without word boundaries).
+func searchWord(forward bool) *Action { return searchWordAction(forward, true) }
+
+func searchWordAction(forward, whole bool) *Action {
 	return &Action{Name: "search-word", NoRepeat: true, Fn: func(c *Context, count int) {
 		t := c.Text()
 		r := wordObject(t, c.Window().Selections()[c.Window().Primary()].Head, false)
@@ -702,7 +706,7 @@ func searchWord(forward bool) *Action {
 			return
 		}
 		pat := regexp.QuoteMeta(string(w))
-		if rr, _ := runeAt(t, r.Start); class(rr) == classWord {
+		if rr, _ := runeAt(t, r.Start); whole && class(rr) == classWord {
 			pat = `\b` + pat + `\b`
 		}
 		c.e.setSearch(pat, forward)
@@ -717,7 +721,48 @@ var (
 	ActionSearchBack   = searchPrompt(false)
 	ActionSearchWord   = searchWord(true)
 	ActionSearchWordBk = searchWord(false)
+	ActionSearchPart   = searchWordAction(true, false)
+	ActionSearchPartBk = searchWordAction(false, false)
+	// ActionRepeatSubstitute repeats the last :s on the cursor line (&);
+	// ActionRepeatSubstituteAll on every line, with its flags (g&).
+	ActionRepeatSubstitute    = &Action{Name: "repeat-substitute", Fn: func(c *Context, _ int) { repeatSubstitute(c, false) }}
+	ActionRepeatSubstituteAll = &Action{Name: "repeat-substitute-all", Fn: func(c *Context, _ int) { repeatSubstitute(c, true) }}
+	// ActionFileInfo shows the file name, state, line count and position
+	// (<C-g>).
+	ActionFileInfo = &Action{Name: "file-info", NoRepeat: true, Fn: func(c *Context, _ int) {
+		b := c.Buffer()
+		t := b.Text()
+		head := c.Window().Selections()[c.Window().Primary()].Head
+		line, _ := t.LineOf(head)
+		lines := lastLine(t) + 1
+		state := ""
+		if b.Modified() {
+			state = " [+]"
+		}
+		pct := 100
+		if lines > 0 {
+			pct = int((line + 1) * 100 / lines)
+		}
+		c.Message("%q%s %d lines --%d%%--", b.DisplayName(), state, lines, pct)
+	}}
 )
+
+func repeatSubstitute(c *Context, all bool) {
+	if c.e.lastSubstitute == "" {
+		c.Message("no previous substitute")
+		return
+	}
+	line := c.e.lastSubstitute
+	if all {
+		c.Execute("%" + line)
+		return
+	}
+	// & drops the flags, as in vim.
+	if pat, rep, _, err := splitSubstitute(strings.TrimPrefix(line, "s")); err == nil {
+		line = "s/" + pat + "/" + rep + "/"
+	}
+	c.Execute(line)
+}
 
 func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdWrite, "w", "write"))
@@ -751,7 +796,8 @@ func installCommands(e *Editor, must func(error)) {
 	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
 		for keys, a := range map[string]*Action{
 			":": ActionCommandLine, "/": ActionSearch, "?": ActionSearchBack,
-			"*": ActionSearchWord, "#": ActionSearchWordBk,
+			"*": ActionSearchWord, "#": ActionSearchWordBk, "g*": ActionSearchPart, "g#": ActionSearchPartBk,
+			"&": ActionRepeatSubstitute, "g&": ActionRepeatSubstituteAll, "<C-g>": ActionFileInfo,
 		} {
 			must(m.Keys.Bind(keys, a))
 		}

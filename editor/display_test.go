@@ -87,8 +87,8 @@ func TestDecorations(t *testing.T) {
 	if r := rows(render(e, 30, 8)); r[0] != "ablet x = 1" {
 		t.Fatalf("after clear %q", r[0])
 	}
-	if n := b.Marks().Len(); n != 3 {
-		t.Fatalf("%d marks left, want 3 (cursor anchor and head, the . mark)", n)
+	if n := b.Marks().Len(); n != 4 {
+		t.Fatalf("%d marks left, want 4 (cursor anchor and head, the . and ^ marks)", n)
 	}
 }
 

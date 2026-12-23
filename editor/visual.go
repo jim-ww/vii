@@ -24,8 +24,10 @@ func (e *Editor) operateVisual() {
 	e.operate(ranges, linewise)
 }
 
-// rememberVisual sets the < and > marks to the primary selection.
+// rememberVisual sets the < and > marks to the primary selection, for gv
+// and '<,'>.
 func (e *Editor) rememberVisual() {
+	e.lastVisual = e.mode
 	s := e.win.Selections()[e.win.primary]
 	e.win.buf.setMark('<', s.Start())
 	e.win.buf.setMark('>', s.End())
@@ -88,6 +90,22 @@ func (e *Editor) leaveVisualKeepHead() {
 }
 
 var (
+	// ActionReselect selects the last visual selection again (gv).
+	ActionReselect = &Action{Name: "reselect", NoRepeat: true, Fn: func(c *Context, _ int) {
+		b := c.Buffer()
+		start, ok1 := b.mark('<')
+		end, ok2 := b.mark('>')
+		if !ok1 || !ok2 {
+			c.Message("no previous selection")
+			return
+		}
+		mode := c.e.lastVisual
+		if mode != c.e.Visual && mode != c.e.VisualLine {
+			mode = c.e.Visual
+		}
+		c.Window().SetSelections([]Selection{{Anchor: start, Head: end}}, 0)
+		c.e.mode = mode
+	}}
 	ActionVisual     = enterVisual(func(e *Editor) *Mode { return e.Visual })
 	ActionVisualLine = enterVisual(func(e *Editor) *Mode { return e.VisualLine })
 	// Whole-line operators in visual mode (vim's D, X, Y, C, S, R).

@@ -149,6 +149,10 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	// lastSubstitute is the last :s command (for & and g&).
+	lastSubstitute string
+	// lastVisual is the visual mode last left (gv).
+	lastVisual *Mode
 	// Lines holding indentation the editor inserted in this insert
 	// session (dropUnusedIndent).
 	aiBuf   *Buffer

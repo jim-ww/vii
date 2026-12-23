@@ -127,6 +127,7 @@ func installScroll(e *Editor, must func(error)) {
 			"<C-f>": ActionPageDown, "<C-b>": ActionPageUp,
 			"<PageDown>": ActionPageDown, "<PageUp>": ActionPageUp,
 			"zt": ActionCursorTop, "zz": ActionCursorMiddle, "zb": ActionCursorBottom,
+			"z<CR>": firstNonBlankAfter(ActionCursorTop), "z.": firstNonBlankAfter(ActionCursorMiddle), "z-": firstNonBlankAfter(ActionCursorBottom),
 		} {
 			must(m.Keys.Bind(keys, a))
 		}
@@ -134,4 +135,18 @@ func installScroll(e *Editor, must func(error)) {
 	must(e.Motion("H", MotionScreenTop))
 	must(e.Motion("M", MotionScreenMiddle))
 	must(e.Motion("L", MotionScreenBottom))
+}
+
+// firstNonBlankAfter runs a and then moves the cursors to their lines'
+// first non-blank (z<CR>, z., z-).
+func firstNonBlankAfter(a *Action) *Action {
+	return &Action{Name: a.Name + "-first-non-blank", NoRepeat: true, Fn: func(c *Context, n int) {
+		a.Fn(c, n)
+		t := c.Text()
+		sels := c.Window().Selections()
+		for i, s := range sels {
+			sels[i] = Cursor(firstNonBlank(t, s.Head))
+		}
+		c.Window().SetSelections(sels, c.Window().Primary())
+	}}
 }

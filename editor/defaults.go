@@ -489,7 +489,10 @@ func opYank(c *Context, ranges []Range, linewise bool) {
 
 // put inserts a register's content at every cursor, count times; after
 // the cursor (or below the line) unless before.
-func put(c *Context, count int, before bool) {
+// put puts a register's text after (or before) each cursor; with after,
+// the cursor goes just past the text (gp, gP).
+func put(c *Context, count int, before bool, after ...bool) {
+	past := len(after) > 0 && after[0]
 	r, err := c.GetRegister(c.Register())
 	if err != nil {
 		c.Message("clipboard: %v", err)
@@ -508,7 +511,14 @@ func put(c *Context, count int, before bool) {
 		}
 		v = bytes.Repeat(v, max(count, 1))
 		if r.Linewise {
-			return putLines(t, s.Head, v, before)
+			e := putLines(t, s.Head, v, before)
+			if past {
+				e.Cursor = e.R.Start + int64(len(e.Ins))
+				if bytes.HasPrefix(e.Ins, []byte("\n")) && !bytes.HasSuffix(e.Ins, []byte("\n")) {
+					e.Cursor = e.R.Start + int64(len(e.Ins)) // no line after the put lines: stay at their end
+				}
+			}
+			return e
 		}
 		at := s.Head
 		if !before && at < lineEnd(t, at) {
@@ -517,6 +527,9 @@ func put(c *Context, count int, before bool) {
 		cur := at
 		if len(v) > 0 {
 			cur = at + int64(len(v)) - int64(lastClusterLen(v))
+		}
+		if past {
+			cur = at + int64(len(v))
 		}
 		return edit{R: Range{at, at}, Ins: v, Cursor: cur}
 	})
@@ -639,6 +652,37 @@ var (
 	ActionForward   = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
 	ActionPut       = action("put", func(c *Context, n int) { put(c, n, false) })
 	ActionPutBefore = action("put-before", func(c *Context, n int) { put(c, n, true) })
+	// ActionPutAfter and ActionPutBeforeAfter put and leave the cursor
+	// just past the text (gp, gP).
+	ActionPutAfter       = action("put-past", func(c *Context, n int) { put(c, n, false, true) })
+	ActionPutBeforeAfter = action("put-before-past", func(c *Context, n int) { put(c, n, true, true) })
+	// ActionInsertLast inserts where insert mode was last left (gi).
+	ActionInsertLast = action("insert-last", func(c *Context, n int) {
+		if off, ok := c.Buffer().mark('^'); ok {
+			c.Window().SetSelections([]Selection{Cursor(min(off, c.Text().Size()))}, 0)
+		}
+		c.e.startInsert(c, n, false)
+	})
+	// MotionLastNonBlank moves to the last non-blank of the line (g_).
+	MotionLastNonBlank = &Motion{Name: "last-non-blank", Inclusive: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		if n > 1 {
+			q, ok := vertical(t, Pos{off, 0}, n-1, c.Buffer().TabWidth())
+			if !ok {
+				return p, false
+			}
+			off = q.Off
+		}
+		ls, end := lineStart(t, off), lineEnd(t, off)
+		for end > ls && isBlank(byteAt(t, end-1)) {
+			end--
+		}
+		if end > ls {
+			end = prevCluster(t, end)
+		}
+		return Pos{end, -1}, true
+	}}
 	ActionYankLine  = action("yank-line", func(c *Context, _ int) { c.Operate(OpYank, motionLines) })
 	ActionQuit      = action("quit", func(c *Context, _ int) { c.Execute("q!") })
 	ActionWriteQuit = action("write-quit", func(c *Context, _ int) { c.Execute("x") })
@@ -646,6 +690,7 @@ var (
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
 		c.e.dropUnusedIndent(c)
 		c.e.repeatInsert(c)
+		c.Buffer().setMark('^', c.Window().Selections()[c.Window().Primary()].Head)
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := s.Head
 			if p > lineStart(t, p) {
@@ -811,6 +856,7 @@ func installDefaults(e *Editor) {
 		"h": MotionLeft, "<Left>": MotionLeft, "l": MotionRight, "<Right>": MotionRight,
 		"j": MotionDown, "<Down>": MotionDown, "k": MotionUp, "<Up>": MotionUp,
 		"+": MotionNextLineStart, "<CR>": MotionNextLineStart, "-": MotionPrevLineStart,
+		"g_": MotionLastNonBlank,
 		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
@@ -868,9 +914,10 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
+		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "gi": ActionInsertLast,
 		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin, "gJ": ActionJoinRaw,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
-		"v": ActionVisual, "V": ActionVisualLine,
+		"v": ActionVisual, "V": ActionVisualLine, "gv": ActionReselect,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
 		"ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
 	} {
