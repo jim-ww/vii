@@ -82,9 +82,6 @@ func TestCommandErrors(t *testing.T) {
 
 func TestCommandRegistration(t *testing.T) {
 	e := New(NewBuffer("", text.FromBytes(nil)))
-	if err := e.Command(&Action{Name: "mine"}, "w"); err == nil {
-		t.Fatal("taking :w: no error")
-	}
 	called := ""
 	a := &Action{Name: "hello", Fn: func(c *Context, _ int) { called = c.Args() + "|" + map[bool]string{true: "!"}[c.Bang()] }}
 	if err := e.Command(a, "hello"); err != nil {

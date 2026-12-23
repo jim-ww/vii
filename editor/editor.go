@@ -108,6 +108,8 @@ type Editor struct {
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
 	suspend       bool
+	installing    string            // source of registrations: "core", a package, or "" (main.go)
+	commandSrc    map[string]string // source of each command name
 
 	buffers     []*Buffer
 	nextBufID   int
@@ -142,12 +144,57 @@ func New(b *Buffer) *Editor {
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
 	e.loop.init()
+	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt} {
+		m.Keys.owner = e
+	}
+	e.installing = "core"
 	e.win = NewWindow(b)
 	e.layout = Leaf(e.win)
 	e.AddBuffer(b)
 	installDefaults(e)
+	e.installing = ""
 	return e
 }
+
+// Package is a feature package: it registers bindings, commands,
+// decorators and subscriptions through the editor's ordinary API.
+type Package interface {
+	Name() string
+	Install(e *Editor) error
+}
+
+// PackageFunc makes a Package from a name and an install function.
+func PackageFunc(name string, install func(e *Editor) error) Package {
+	return pkgFunc{name, install}
+}
+
+type pkgFunc struct {
+	name    string
+	install func(e *Editor) error
+}
+
+func (p pkgFunc) Name() string            { return p.name }
+func (p pkgFunc) Install(e *Editor) error { return p.install(e) }
+
+// Use installs packages. Everything a package registers is tagged with
+// its name: a binding or command registered by two packages is an
+// error naming both, a package may replace core defaults, and a binding
+// made from main.go (outside Use) always wins.
+func (e *Editor) Use(pkgs ...Package) error {
+	for _, p := range pkgs {
+		e.installing = p.Name()
+		err := p.Install(e)
+		e.installing = ""
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.Name(), err)
+		}
+	}
+	return nil
+}
+
+// AddMode registers a mode created by a package, so its bindings are
+// tagged with their source.
+func (e *Editor) AddMode(m *Mode) { m.Keys.owner = e }
 
 // Window returns the current window.
 func (e *Editor) Window() *Window { return e.win }

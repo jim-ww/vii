@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -86,14 +87,46 @@ func (o *TextObject) name() string { return o.Name }
 func (o *Operator) name() string   { return o.Name }
 func (a *Action) name() string     { return a.Name }
 
-// Keymap maps key sequences to bindings.
+// Keymap maps key sequences to bindings. Each binding records its
+// source: "core", the package that bound it, or "" for main.go.
 type Keymap struct {
-	root keyNode
+	root  keyNode
+	owner *Editor // supplies the source of new bindings
 }
 
 type keyNode struct {
 	next map[Key]*keyNode
 	b    Binding
+	src  string
+}
+
+func (m *Keymap) source() string {
+	if m.owner == nil {
+		return ""
+	}
+	return m.owner.installing
+}
+
+// sourceName names a binding source in messages.
+func sourceName(src string) string {
+	if src == "" {
+		return "main.go"
+	}
+	return src
+}
+
+// overrides decides whether a binding from src replaces one from old:
+// main.go replaces anything, a package replaces core defaults, and a
+// package never silently replaces another package. A package binding
+// over main.go's is dropped.
+func overrides(src, old string) (replace bool, err error) {
+	switch {
+	case src == "" || old == "core" || src == old:
+		return true, nil
+	case old == "":
+		return false, nil
+	}
+	return false, fmt.Errorf("bound by both %s and %s", old, src)
 }
 
 // Bind binds keys (vim notation) to b, replacing an existing binding of
@@ -107,10 +140,11 @@ func (m *Keymap) Bind(keys string, b Binding) error {
 	if len(seq) == 0 {
 		return fmt.Errorf("bind %q: empty key sequence", keys)
 	}
+	src := m.source()
 	n := &m.root
 	for i, k := range seq {
 		if n.b != nil {
-			return fmt.Errorf("bind %q to %s: %q is bound to %s", keys, b.name(), formatKeys(seq[:i]), n.b.name())
+			return fmt.Errorf("bind %q to %s (%s): %q is bound to %s (%s)", keys, b.name(), sourceName(src), formatKeys(seq[:i]), n.b.name(), sourceName(n.src))
 		}
 		if n.next == nil {
 			n.next = make(map[Key]*keyNode)
@@ -121,10 +155,45 @@ func (m *Keymap) Bind(keys string, b Binding) error {
 		n = n.next[k]
 	}
 	if len(n.next) > 0 {
-		return fmt.Errorf("bind %q to %s: longer sequences start with it", keys, b.name())
+		return fmt.Errorf("bind %q to %s (%s): longer sequences start with it", keys, b.name(), sourceName(src))
 	}
-	n.b = b
+	if n.b != nil {
+		replace, err := overrides(src, n.src)
+		if err != nil {
+			return fmt.Errorf("keys %q: %v", keys, err)
+		}
+		if !replace {
+			return nil
+		}
+	}
+	n.b, n.src = b, src
 	return nil
+}
+
+// Binding describes a key binding for listings.
+type BindingInfo struct {
+	Keys, Name, Source string
+}
+
+// Bindings lists the keymap's bindings in key order.
+func (m *Keymap) Bindings() []BindingInfo {
+	var out []BindingInfo
+	var walk func(n *keyNode, prefix []Key)
+	walk = func(n *keyNode, prefix []Key) {
+		if n.b != nil {
+			out = append(out, BindingInfo{formatKeys(prefix), n.b.name(), sourceName(n.src)})
+		}
+		keys := make([]Key, 0, len(n.next))
+		for k := range n.next {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b Key) int { return strings.Compare(a.String(), b.String()) })
+		for _, k := range keys {
+			walk(n.next[k], append(prefix, k))
+		}
+	}
+	walk(&m.root, nil)
+	return out
 }
 
 // Unbind removes the binding of keys, if any.

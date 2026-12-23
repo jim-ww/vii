@@ -35,14 +35,24 @@ type Cmd struct {
 func (e *Editor) Command(a *Action, names ...string) error {
 	if e.commands == nil {
 		e.commands = make(map[string]*Action)
+		e.commandSrc = make(map[string]string)
 	}
+	var take []string
 	for _, n := range names {
 		if old, ok := e.commands[n]; ok {
-			return fmt.Errorf("command %q: already registered to %s", n, old.Name)
+			replace, err := overrides(e.installing, e.commandSrc[n])
+			if err != nil {
+				return fmt.Errorf("command %q (%s): %v", n, old.Name, err)
+			}
+			if !replace {
+				continue
+			}
 		}
+		take = append(take, n)
 	}
-	for _, n := range names {
+	for _, n := range take {
 		e.commands[n] = a
+		e.commandSrc[n] = e.installing
 	}
 	return nil
 }
