@@ -161,6 +161,7 @@ type Editor struct {
 	searchCache   *compiledSearch
 	readCommand   func(c *Context, cmd string) error // :r !cmd
 	replaceOnType *typeOver
+	askKey        *keyQuestion
 	quickfix      []ListItem
 	qfIndex       int
 	// area is the windows' screen area at the last render.
@@ -406,6 +407,15 @@ func (e *Editor) handleKey(k Key) {
 		return
 	}
 	if e.replaceOnType != nil && e.typeOverRange(k) {
+		return
+	}
+	if ask := e.askKey; ask != nil {
+		e.askKey = nil
+		c := e.ctx()
+		ask.fn(c, k)
+		if e.askKey == nil {
+			e.finish()
+		}
 		return
 	}
 	e.info = nil // any other key closes an info box
