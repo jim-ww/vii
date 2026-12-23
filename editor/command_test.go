@@ -234,3 +234,21 @@ func TestGlobalEx(t *testing.T) {
 		}
 	}
 }
+
+func TestShiftJoinCommands(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|a\nb\nc\n", ":2,3><CR>", "a\n\tb\n\tc\n"},
+		{"|a\n", ":>><CR>", "\t\ta\n"},
+		{"|\t\ta\n", ":<lt><CR>", "\ta\n"},
+		{"|a\nb\nc\n", ":j<CR>", "a b\nc\n"},
+		{"|a\nb\nc\n", ":1,3j<CR>", "a b c\n"},
+		{"|a\n  b\n", ":j!<CR>", "a  b\n"},
+	} {
+		e := newEditor(t, tt.in)
+		e.Indent = "\t"
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
+		}
+	}
+}

@@ -151,7 +151,51 @@ var CmdNoHighlight = cmd("no-highlight", func(c *Context) error {
 	return nil
 })
 
+// cmdLines returns the command's range, or the cursor line.
+func cmdLines(c *Context) LineRange {
+	if r, ok := c.Lines(); ok {
+		return r
+	}
+	l, _ := c.Text().LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	return LineRange{l, l}
+}
+
+func cmdShift(name string, outdent bool) *Action {
+	return cmd(name, func(c *Context) error {
+		mark := ">"
+		if outdent {
+			mark = "<"
+		}
+		lr := cmdLines(c)
+		// Each further > or < shifts once more (:>>).
+		for range 1 + strings.Count(c.cmd.raw, mark) {
+			r, err := lineSpanRange(c.Text(), lr)
+			if err != nil {
+				return err
+			}
+			shift(c, []Range{r}, outdent)
+		}
+		return nil
+	})
+}
+
+// CmdJoin joins the range's lines, or the cursor line and the next (:j;
+// :j! without inserting spaces).
+var CmdJoin = cmd("join-lines", func(c *Context) error {
+	lr := cmdLines(c)
+	start, err := c.Text().LineStart(lr.First)
+	if err != nil {
+		return err
+	}
+	c.Window().SetSelections([]Selection{Cursor(start)}, 0)
+	join(c, max(int(lr.Last-lr.First+1), 2), !c.Bang())
+	return nil
+})
+
 func installExCommands(e *Editor, must func(error)) {
+	must(e.Command(cmdShift("shift-right", false), ">"))
+	must(e.Command(cmdShift("shift-left", true), "<"))
+	must(e.Command(CmdJoin, "j", "join"))
 	must(e.Command(CmdNoHighlight, "nohlsearch", "noh", "nohl"))
 	must(e.Command(CmdNormal, "normal", "norm"))
 	must(e.Command(CmdSort, "sort", "sor"))
