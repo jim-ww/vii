@@ -54,6 +54,10 @@ func (cfg Config) Bundle() editor.Package {
 				return err
 			}
 		}
+		e.SetReadCommand(func(c *editor.Context, cmd string) error {
+			cfg.read(c, cmd)
+			return nil
+		})
 		return e.Command(&editor.Action{Name: "shell", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 			cmd := c.Args()
 			if cmd == "" {
@@ -152,5 +156,23 @@ func (cfg Config) show(c *editor.Context, cmd string) {
 				lines = append(lines, "", err.Error())
 			}
 			c.ShowInfo(&editor.Info{Lines: lines, Title: "!" + cmd})
+		})
+}
+
+// read inserts a command's output below the cursor line (:r !cmd).
+func (cfg Config) read(c *editor.Context, cmd string) {
+	editor.Go(c, editor.TaskOptions{Name: "r !" + cmd, Source: "filter", Timeout: cfg.Timeout},
+		func(ctx context.Context, _ text.Text) ([]byte, error) {
+			return cfg.run(ctx, cmd, nil)
+		},
+		func(c *editor.Context, out []byte, err error) {
+			if err != nil {
+				c.Message("r !%s: %v", cmd, err)
+				return
+			}
+			if err := c.InsertBelow(string(out)); err != nil {
+				c.Message("%v", err)
+			}
+			c.Buffer().Commit()
 		})
 }

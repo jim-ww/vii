@@ -158,6 +158,7 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	readCommand   func(c *Context, cmd string) error // :r !cmd
 	quickfix      []ListItem
 	qfIndex       int
 	// area is the windows' screen area at the last render.

@@ -40,6 +40,9 @@ func TestFilter(t *testing.T) {
 	if got := run(t, "x\nb\na\n", ":2,3!sort<CR>"); got != "x\na\nb\n" {
 		t.Errorf(":2,3!sort: %q", got)
 	}
+	if got := run(t, "a\n", ":r !echo hi<CR>"); got != "a\nhi\n" {
+		t.Errorf(":r !echo: %q", got)
+	}
 	if got := run(t, "hello\n", "Vj!tr a-z A-Z<CR>"); got != "HELLO\n" {
 		t.Errorf("visual filter: %q", got)
 	}

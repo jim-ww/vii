@@ -204,3 +204,12 @@ func TestMoveCopyLines(t *testing.T) {
 		}
 	}
 }
+
+func TestReadFile(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("one\ntwo\n"), "b.txt": []byte("x\ny")}
+	e := openTest(t, fsys, "a.txt")
+	typeKeys(t, e, ":r b.txt<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "one\nx\ny\ntwo\n" {
+		t.Fatalf(":r: %q (%s)", got, e.Message())
+	}
+}

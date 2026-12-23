@@ -148,6 +148,7 @@ func installExCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdSort, "sort", "sor"))
 	must(e.Command(CmdCopyLines, "t", "copy", "co"))
 	must(e.Command(CmdMoveLines, "m", "move", "mo"))
+	must(e.Command(orReadCommand(CmdRead), "r", "read"))
 }
 
 // lineBlock returns the bytes of lines first..last with a final line
@@ -262,4 +263,71 @@ var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 func mustBytes(t text.Text, r Range) []byte {
 	b, _ := t.Bytes(r.Start, r.End-r.Start)
 	return b
+}
+
+// CmdRead inserts a file's text below the cursor line, or the range's
+// last line (:r file).
+var CmdRead = cmd("read", func(c *Context) error {
+	name := strings.TrimSpace(c.Args())
+	if name == "" {
+		return errorf("usage: r file")
+	}
+	if c.e.FS == nil {
+		return errorf("no file access")
+	}
+	path, err := c.e.findFile(name, c.Buffer().Path)
+	if err != nil {
+		return err
+	}
+	f, err := c.e.FS.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data := make([]byte, f.Size())
+	if _, err := f.ReadAt(data, 0); err != nil && int64(len(data)) != f.Size() {
+		return err
+	}
+	return insertBelow(c, string(data))
+})
+
+// insertBelow puts text as lines below the cursor line or the range.
+func insertBelow(c *Context, s string) error {
+	if s == "" {
+		return nil
+	}
+	if !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	t := c.Text()
+	line, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	if r, ok := c.Lines(); ok {
+		line = r.Last
+	}
+	off := insertLinesAt(c.Buffer(), line+1, s)
+	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), off))}, 0)
+	return nil
+}
+
+// InsertBelow puts text as lines below the cursor line (or the command's
+// range), for commands like :r !cmd.
+func (c *Context) InsertBelow(s string) error { return insertBelow(c, s) }
+
+// SetReadCommand sets the handler of :r !cmd (the filter package's).
+func (e *Editor) SetReadCommand(fn func(c *Context, cmd string) error) { e.readCommand = fn }
+
+func orReadCommand(a *Action) *Action {
+	return &Action{Name: a.Name, NoRepeat: true, Fn: func(c *Context, n int) {
+		if arg := strings.TrimSpace(c.Args()); strings.HasPrefix(arg, "!") {
+			if c.e.readCommand == nil {
+				c.Message(":r !cmd needs the filter package")
+				return
+			}
+			if err := c.e.readCommand(c, strings.TrimSpace(arg[1:])); err != nil {
+				c.Message("%v", err)
+			}
+			return
+		}
+		a.Fn(c, n)
+	}}
 }
