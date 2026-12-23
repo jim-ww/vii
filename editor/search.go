@@ -30,6 +30,15 @@ type pattern struct {
 }
 
 // compilePattern compiles a search pattern in multi-line mode.
+// compileSearch compiles a search pattern (/, ?, n, :s) with the
+// editor's case settings.
+func (e *Editor) compileSearch(p string) (*pattern, error) {
+	if e.IgnoreCase && !(e.SmartCase && hasUpper(p)) {
+		p = "(?i)" + p
+	}
+	return compilePattern(p)
+}
+
 func compilePattern(p string) (*pattern, error) {
 	re, err := regexp.Compile("(?m)" + p)
 	if err != nil {

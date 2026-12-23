@@ -155,7 +155,7 @@ func SearchHighlight(st Style) Decorator {
 		if e.lastPattern == "" {
 			return nil
 		}
-		re, err := compilePattern(e.lastPattern)
+		re, err := e.compileSearch(e.lastPattern)
 		if err != nil {
 			return nil
 		}

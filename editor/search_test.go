@@ -44,3 +44,17 @@ func TestLiteralAcceleration(t *testing.T) {
 		t.Fatal("a pattern that can match a newline must not be accelerated")
 	}
 }
+
+func TestIgnoreCase(t *testing.T) {
+	e := newEditor(t, "|x Foo foo")
+	e.IgnoreCase = true
+	typeKeys(t, e, "/foo<CR>")
+	if h := e.Window().Selections()[0].Head; h != 2 {
+		t.Fatalf("ignorecase: %d", h)
+	}
+	e.SmartCase = true
+	typeKeys(t, e, "0/Foo<CR>n")
+	if h := e.Window().Selections()[0].Head; h != 2 {
+		t.Fatalf("smartcase keeps Foo exact: %d", h)
+	}
+}

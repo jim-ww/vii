@@ -430,7 +430,7 @@ func substitute(c *Context) error {
 	if pat == "" {
 		return errors.New("no previous pattern")
 	}
-	re, err := compilePattern(pat)
+	re, err := c.e.compileSearch(pat)
 	if err != nil {
 		return err
 	}
@@ -572,7 +572,7 @@ func searchMotion(name string, reverse bool) *Motion {
 			c.Message("no previous pattern")
 			return p, false
 		}
-		re, err := compilePattern(e.lastPattern)
+		re, err := e.compileSearch(e.lastPattern)
 		if err != nil {
 			c.Message("%v", err)
 			return p, false
@@ -622,7 +622,7 @@ func searchPrompt(forward bool) *Action {
 			if pattern == "" {
 				pattern = c.e.lastPattern
 			}
-			if _, err := compilePattern(pattern); err != nil {
+			if _, err := c.e.compileSearch(pattern); err != nil {
 				c.Message("%v", err)
 				return
 			}

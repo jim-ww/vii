@@ -61,6 +61,9 @@ type Editor struct {
 	CallbackBudget time.Duration
 	// SaveHookTimeout bounds how long a save waits for its hooks.
 	SaveHookTimeout time.Duration
+	// IgnoreCase makes searches (/, ?, n, :s) case-insensitive; with
+	// SmartCase, patterns containing upper case stay case-sensitive.
+	IgnoreCase, SmartCase bool
 	// Theme is how everything looks.
 	Theme Theme
 	// TabMarker, if set, is shown in the first cell of each tab (in the
