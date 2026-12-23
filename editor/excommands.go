@@ -146,4 +146,120 @@ var CmdSort = cmd("sort", func(c *Context) error {
 func installExCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdNormal, "normal", "norm"))
 	must(e.Command(CmdSort, "sort", "sor"))
+	must(e.Command(CmdCopyLines, "t", "copy", "co"))
+	must(e.Command(CmdMoveLines, "m", "move", "mo"))
+}
+
+// lineBlock returns the bytes of lines first..last with a final line
+// break, and their range.
+func lineBlock(t text.Text, first, last int64) (string, Range, error) {
+	start, err := t.LineStart(first)
+	if err != nil {
+		return "", Range{}, err
+	}
+	end := t.Size()
+	if next, err := t.LineStart(last + 1); err == nil {
+		end = next
+	}
+	b, err := t.Bytes(start, end-start)
+	if err != nil {
+		return "", Range{}, err
+	}
+	s := string(b)
+	if !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	return s, Range{start, end}, nil
+}
+
+// destination parses the address after :m or :t: the lines go below it
+// (0 for the top). It returns the line index the block goes before.
+func destination(c *Context) (int64, error) {
+	arg := strings.TrimSpace(c.Args())
+	if arg == "0" {
+		return 0, nil
+	}
+	line, rest, ok, err := parseAddress(c, arg)
+	if err != nil {
+		return 0, err
+	}
+	if !ok || strings.TrimSpace(rest) != "" {
+		return 0, errorf("bad destination %q", arg)
+	}
+	return line + 1, nil
+}
+
+// insertLinesAt inserts block (lines ending in a break) before line at.
+func insertLinesAt(b *Buffer, at int64, block string) int64 {
+	t := b.Text()
+	off, err := t.LineStart(at)
+	if err != nil || !lineExists(t, at) {
+		off = t.Size()
+		if off > 0 && byteAt(t, off-1) != '\n' {
+			block = "\n" + strings.TrimSuffix(block, "\n")
+		}
+	}
+	b.Insert(off, []byte(block))
+	return off
+}
+
+// CmdCopyLines copies the range's lines below an address (:t, :co).
+var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
+	t := c.Text()
+	r, ok := c.Lines()
+	if !ok {
+		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+		r = LineRange{l, l}
+	}
+	at, err := destination(c)
+	if err != nil {
+		return err
+	}
+	block, _, err := lineBlock(t, r.First, r.Last)
+	if err != nil {
+		return err
+	}
+	off := insertLinesAt(c.Buffer(), at, block)
+	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), off))}, 0)
+	return nil
+})
+
+// CmdMoveLines moves the range's lines below an address (:m).
+var CmdMoveLines = cmd("move-lines", func(c *Context) error {
+	t := c.Text()
+	r, ok := c.Lines()
+	if !ok {
+		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+		r = LineRange{l, l}
+	}
+	at, err := destination(c)
+	if err != nil {
+		return err
+	}
+	if at > r.First && at <= r.Last+1 {
+		return nil // onto itself
+	}
+	block, rg, err := lineBlock(t, r.First, r.Last)
+	if err != nil {
+		return err
+	}
+	b := c.Buffer()
+	n := r.Last - r.First + 1
+	// Delete first, then insert where the destination is now.
+	del := rg
+	if rg.End == t.Size() && rg.Start > 0 && !strings.HasSuffix(string(mustBytes(t, rg)), "\n") {
+		del.Start-- // the last line: take the break before it instead
+	}
+	b.Delete(del.Start, del.End-del.Start)
+	if at > r.Last {
+		at -= n
+	}
+	off := insertLinesAt(b, at, block)
+	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(b.Text(), off))}, 0)
+	return nil
+})
+
+func mustBytes(t text.Text, r Range) []byte {
+	b, _ := t.Bytes(r.Start, r.End-r.Start)
+	return b
 }

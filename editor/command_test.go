@@ -187,3 +187,20 @@ func TestSortCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveCopyLines(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"a\n|b\nc\n", ":m0<CR>", "b\na\nc\n"},
+		{"|a\nb\nc\n", ":m$<CR>", "b\nc\na\n"},
+		{"|a\nb\nc\n", ":m+1<CR>", "b\na\nc\n"},
+		{"|a\nb\nc\n", ":1,2t$<CR>", "a\nb\nc\na\nb\n"},
+		{"a\n|b\nc\n", ":t.<CR>", "a\nb\nb\nc\n"},
+		{"|a\nb\nc", ":m$<CR>", "b\nc\na"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
+		}
+	}
+}
