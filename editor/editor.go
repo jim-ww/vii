@@ -450,11 +450,12 @@ func (e *Editor) handleKey(k Key) {
 	if e.argFor != nil {
 		b := e.argFor
 		e.argFor = nil
-		if k.Code != KeyRune || k.Mods&^ModShift != 0 {
+		r, ok := argRune(k)
+		if !ok {
 			e.cancel()
 			return
 		}
-		e.arg, e.haveArg = k.Rune, true
+		e.arg, e.haveArg = r, true
 		e.dispatch(b)
 		return
 	}
@@ -984,6 +985,20 @@ func (e *Editor) scrollInfo(k Key) bool {
 
 // inserting reports whether typing inserts text: insert or replace mode.
 func (e *Editor) inserting() bool { return e.mode == e.Insert || e.mode == e.Replace }
+
+// argRune returns the character a key stands for as an argument (r, f,
+// <C-v>): itself, a tab for <Tab>, a control character for Ctrl+letter.
+func argRune(k Key) (rune, bool) {
+	switch {
+	case k.Code == KeyRune && k.Mods&^ModShift == 0:
+		return k.Rune, true
+	case k.Code == KeyRune && k.Mods == ModCtrl && (k.Rune >= 'a' && k.Rune <= 'z' || k.Rune >= '@' && k.Rune <= '_'):
+		return k.Rune & 0x1f, true
+	case k.Code == KeyTab && k.Mods == 0:
+		return '\t', true
+	}
+	return 0, false
+}
 
 func insertKey(c *Context, k Key) {
 	if k.Code != KeyRune || k.Mods&^ModShift != 0 {

@@ -785,6 +785,11 @@ var (
 	})
 	// ActionInsertRegister inserts a register's content at each cursor
 	// (<C-r>x).
+	// ActionInsertLiteral inserts the next key's character as it is
+	// (<C-v><Tab> inserts a tab whatever the indentation unit).
+	ActionInsertLiteral = &Action{Name: "insert-literal", Arg: true, Fn: func(c *Context, _ int) {
+		c.e.insertAtCursors([]byte(string(c.Arg())))
+	}}
 	ActionInsertRegister = &Action{Name: "insert-register", Arg: true, Fn: func(c *Context, _ int) {
 		r, err := c.GetRegister(c.Arg())
 		if err != nil {
@@ -953,6 +958,7 @@ func installDefaults(e *Editor) {
 		"<Esc>": ActionNormalMode, "<BS>": ActionInsertBackspace, "<Del>": ActionInsertDelete,
 		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
 		"<C-w>": ActionInsertDeleteWord, "<C-u>": ActionInsertDeleteLine, "<C-r>": ActionInsertRegister,
+		"<C-v>": ActionInsertLiteral,
 	} {
 		must(e.Insert.Keys.Bind(keys, a))
 	}

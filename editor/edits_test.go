@@ -254,3 +254,19 @@ func TestJoinOverEmptyLines(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteralAndArgumentKeys(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|ab\n", "i<C-v><Tab><Esc>", "\tab\n"},
+		{"|ab\n", "i<C-v><C-a><Esc>", "\x01ab\n"},
+		{"|ab\n", "r<Tab>", "\tb\n"},
+		{"|a\tb\n", "f<Tab>x", "ab\n"},
+	} {
+		e := newEditor(t, tt.in)
+		e.Indent = "    "
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+}
