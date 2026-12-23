@@ -23,6 +23,7 @@ type Buffer struct {
 	hist    *text.History
 	pending []text.Edit
 	marks   text.Marks
+	named   map[rune]text.Mark // a–z and special marks
 	version uint64
 }
 
@@ -57,6 +58,7 @@ func (b *Buffer) Replace(off, n int64, p []byte) {
 	b.text = t.Insert(off, p)
 	b.changed(text.Edit{Off: off, Del: n, Ins: int64(len(p))})
 	b.pending = append(b.pending, text.Edit{Off: off, Del: n, Ins: int64(len(p))})
+	b.setMark('.', off)
 }
 
 // Insert inserts p at off.

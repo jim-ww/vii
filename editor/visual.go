@@ -24,8 +24,16 @@ func (e *Editor) operateVisual() {
 	e.operate(ranges, linewise)
 }
 
+// rememberVisual sets the < and > marks to the primary selection.
+func (e *Editor) rememberVisual() {
+	s := e.win.Selections()[e.win.primary]
+	e.win.buf.setMark('<', s.Start())
+	e.win.buf.setMark('>', s.End())
+}
+
 // leaveVisual returns to normal mode with cursors at the selection starts.
 func (e *Editor) leaveVisual() {
+	e.rememberVisual()
 	sels := e.win.Selections()
 	for i, s := range sels {
 		sels[i] = Cursor(s.Start())
@@ -70,6 +78,7 @@ func enterVisual(mode func(*Editor) *Mode) *Action {
 // leaveVisualKeepHead returns to normal mode with cursors where the
 // heads are (Esc, or v in visual mode).
 func (e *Editor) leaveVisualKeepHead() {
+	e.rememberVisual()
 	sels := e.win.Selections()
 	for i, s := range sels {
 		sels[i] = Cursor(s.Head)

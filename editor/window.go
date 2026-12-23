@@ -35,6 +35,9 @@ type Window struct {
 	top  int64 // first visible line
 	left int   // first visible display column
 	rows int   // text height at the last render
+
+	jumps   []jump
+	jumpIdx int // position in jumps; len(jumps) when not navigating
 }
 
 type selMarks struct {
@@ -130,7 +133,13 @@ func (w *Window) setCols(cols []int) {
 }
 
 // Close releases the window's marks in its buffer.
-func (w *Window) Close() { w.release() }
+func (w *Window) Close() {
+	w.release()
+	for _, j := range w.jumps {
+		j.buf.marks.Remove(j.mark)
+	}
+	w.jumps, w.jumpIdx = nil, 0
+}
 
 func (w *Window) release() {
 	for _, m := range w.sels {

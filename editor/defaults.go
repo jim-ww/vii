@@ -93,7 +93,7 @@ func vertical(t text.Text, p Pos, n int) (Pos, bool) {
 }
 
 func gotoLine(name string, def func(text.Text) int64) *Motion {
-	return &Motion{Name: name, Linewise: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+	return &Motion{Name: name, Linewise: true, Jump: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		t := c.Text()
 		line := def(t)
 		if c.Count > 0 {
@@ -709,6 +709,7 @@ func installDefaults(e *Editor) {
 	installCommands(e, must)
 	installMulti(e, must)
 	installScroll(e, must)
+	installMarks(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,

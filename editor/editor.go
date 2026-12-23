@@ -402,6 +402,12 @@ func (e *Editor) totalCount() int {
 // move applies a motion to every selection's cursor.
 func (e *Editor) move(c *Context, m *Motion) {
 	sels := e.win.Selections()
+	from := sels[e.win.primary].Head
+	defer func() {
+		if to := e.win.Selections()[e.win.primary].Head; m.Jump && to != from {
+			e.win.pushJump(from)
+		}
+	}()
 	out := make([]Selection, len(sels))
 	cols := make([]int, len(sels))
 	moved := false

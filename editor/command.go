@@ -117,6 +117,7 @@ func (e *Editor) execute(c *Context, line string) error {
 		if err != nil {
 			return err
 		}
+		e.win.pushJump(e.win.Selections()[e.win.primary].Head)
 		e.win.SetSelections([]Selection{Cursor(firstNonBlank(t, start))}, 0)
 		return nil
 	}
@@ -485,7 +486,7 @@ func (e *Editor) setSearch(pattern string, forward bool) {
 }
 
 func searchMotion(name string, reverse bool) *Motion {
-	return &Motion{Name: name, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+	return &Motion{Name: name, Jump: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		e := c.e
 		if e.lastPattern == "" {
 			c.Message("no previous pattern")

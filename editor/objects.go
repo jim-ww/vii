@@ -82,7 +82,7 @@ var (
 	MotionRepeatFind   = repeatFind("repeat-find", false)
 	MotionReverseFind  = repeatFind("reverse-find", true)
 
-	MotionMatchBracket = &Motion{Name: "match-bracket", Inclusive: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+	MotionMatchBracket = &Motion{Name: "match-bracket", Inclusive: true, Jump: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		t := c.Text()
 		// The bracket under the cursor or the next one on the line.
 		end := lineEnd(t, p.Off)
@@ -177,7 +177,7 @@ func isBlankLine(t text.Text, off int64) bool {
 // paragraphMotion moves to the next (or previous) empty line after a
 // non-empty one, or to the end (start) of the text.
 func paragraphMotion(name string, forward bool) *Motion {
-	return &Motion{Name: name, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+	return &Motion{Name: name, Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
 		t := c.Text()
 		line, err := t.LineOf(p.Off)
 		if err != nil {
