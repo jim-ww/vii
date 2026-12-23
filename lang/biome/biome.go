@@ -41,21 +41,22 @@ func (o Options) command(path string, args ...string) []string {
 	if o.ConfigDir != "" && !projectConfig(path) {
 		cmd = append(cmd, "--config-path="+o.ConfigDir)
 	}
-	return append(cmd, "--stdin-file-path="+path)
+	return cmd
 }
 
 // Formatter formats languages with biome.
 func (o Options) Formatter(languages ...string) *format.Formatter {
 	return &format.Formatter{Name: "biome", Languages: languages, Command: func(path string) []string {
-		return o.command(path, "format")
+		return append(o.command(path, "format"), "--stdin-file-path="+path)
 	}}
 }
 
 // Linter lints languages with biome while typing.
 func (o Options) Linter(languages ...string) *lint.Linter {
 	return &lint.Linter{
-		Name: "biome", Languages: languages, Stdin: true, OnOpen: true, OnChange: true,
-		Command: func(path string) []string { return o.command(path, "lint", "--reporter=github") },
+		// biome lints files only (stdin gets fixes, not findings).
+		Name: "biome", Languages: languages, TempFile: true, OnOpen: true, OnChange: true,
+		Command: func(path string) []string { return append(o.command(path, "lint", "--reporter=github"), path) },
 		Parse:   lint.ParseGitHub,
 	}
 }
