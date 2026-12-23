@@ -150,7 +150,10 @@ func wordStart(name string, cls func(rune) charClass) *Motion {
 			// With an operator, the last word ends at the line end
 			// rather than at the next line's first word.
 			if last && c.Operator() != nil {
-				if le := lineEnd(t, p.Off); off <= le || lineEnd(t, off) == le {
+				if le := lineEnd(t, p.Off); le == lineStart(t, p.Off) && le == p.Off && le < size && c.Operator() != OpChange {
+					// On an empty line the line itself goes (dw joins).
+					return Pos{nextCluster(t, le), -1}, true
+				} else if off <= le || lineEnd(t, off) == le {
 					for off < le {
 						if r, sz := runeAt(t, off); cls(r) == classSpace {
 							off += int64(sz)
@@ -475,6 +478,9 @@ func put(c *Context, count int, before bool) {
 // putLines inserts whole lines (v ends with a line break) below or above
 // the line containing off; the cursor goes to the first non-blank.
 func putLines(t text.Text, off int64, v []byte, above bool) edit {
+	if t.Size() == 0 {
+		return edit{R: Range{0, 0}, Ins: v, Cursor: indentLen(v)} // an empty buffer gets the lines as they are
+	}
 	at := lineStart(t, off)
 	if !above {
 		end := lineEnd(t, off)

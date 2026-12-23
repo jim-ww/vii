@@ -58,3 +58,19 @@ func TestCountedLinesOnLastLine(t *testing.T) {
 		t.Fatalf("5dd with two lines: %q", got)
 	}
 }
+
+func TestDeleteWordEmptyLine(t *testing.T) {
+	e := newEditor(t, "|\n\na\n")
+	typeKeys(t, e, "dw")
+	if got := e.Window().Buffer().Text().String(); got != "\na\n" {
+		t.Fatalf("dw on an empty line: %q", got)
+	}
+}
+
+func TestPutLinesIntoEmptyBuffer(t *testing.T) {
+	e := newEditor(t, "|one\n")
+	typeKeys(t, e, "ddp")
+	if got := e.Window().Buffer().Text().String(); got != "one\n" {
+		t.Fatalf("ddp on the only line: %q", got)
+	}
+}
