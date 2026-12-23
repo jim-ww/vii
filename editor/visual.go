@@ -90,6 +90,10 @@ func (e *Editor) leaveVisualKeepHead() {
 var (
 	ActionVisual     = enterVisual(func(e *Editor) *Mode { return e.Visual })
 	ActionVisualLine = enterVisual(func(e *Editor) *Mode { return e.VisualLine })
+	// Whole-line operators in visual mode (vim's D, X, Y, C, S, R).
+	ActionVisualDeleteLines = visualLines("visual-delete-lines", OpDelete)
+	ActionVisualYankLines   = visualLines("visual-yank-lines", OpYank)
+	ActionVisualChangeLines = visualLines("visual-change-lines", OpChange)
 	// ActionVisualReplace replaces every character of the selections
 	// (not line breaks) with the typed one.
 	ActionVisualReplace = &Action{Name: "visual-replace", Arg: true, Fn: func(c *Context, _ int) {
@@ -117,6 +121,9 @@ var (
 			cs = append(cs, Change{Off: r.Start, Del: r.End - r.Start, Ins: out})
 		}
 		c.Buffer().ReplaceMany(cs)
+		if len(cs) > 0 {
+			c.Window().SetSelections([]Selection{Cursor(cs[0].Off)}, 0)
+		}
 	}}
 	ActionVisualExit = &Action{Name: "visual-exit", NoRepeat: true, Fn: func(c *Context, _ int) {
 		c.e.leaveVisualKeepHead()
@@ -202,8 +209,27 @@ func installVisual(e *Editor, must func(error)) {
 			"x": OpDelete, "<Del>": OpDelete, "s": OpChange, "u": OpLower, "U": OpUpper, "~": OpToggleCase,
 			"J": ActionJoin, "gJ": ActionJoinRaw, "I": ActionVisualInsert, "A": ActionVisualAppend,
 			"p": ActionVisualPut, "P": ActionVisualPut, "r": ActionVisualReplace,
+			"D": ActionVisualDeleteLines, "X": ActionVisualDeleteLines, "Y": ActionVisualYankLines,
+			"C": ActionVisualChangeLines, "S": ActionVisualChangeLines, "R": ActionVisualChangeLines,
 		} {
 			must(m.Keys.Bind(keys, b))
 		}
 	}
+}
+
+// visualLines applies op to the whole lines of the selections.
+func visualLines(name string, op *Operator) *Action {
+	return &Action{Name: name, Fn: func(c *Context, _ int) {
+		e := c.e
+		t := e.win.buf.Text()
+		var ranges []Range
+		for _, s := range e.win.Selections() {
+			ranges = append(ranges, lineRange(t, s.Start(), s.End()))
+		}
+		e.leaveVisual()
+		saved := e.op
+		e.op = op
+		e.operate(ranges, true)
+		e.op = saved
+	}}
 }

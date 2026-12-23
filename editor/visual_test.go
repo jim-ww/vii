@@ -88,3 +88,18 @@ func TestVisualReplace(t *testing.T) {
 		t.Fatalf("Vjr-: %q", got)
 	}
 }
+
+func TestVisualLineOperators(t *testing.T) {
+	for _, tt := range []struct{ keys, want string }{
+		{"lvD", "b\nc\n"},
+		{"lvjX", "c\n"},
+		{"lvSz<Esc>", "z\nb\nc\n"},
+		{"vYjp", "aa\nb\naa\nc\n"},
+	} {
+		e := newEditor(t, "|aa\nb\nc\n")
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.keys, got, tt.want)
+		}
+	}
+}
