@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 	"regexp/syntax"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -15,8 +16,9 @@ import (
 // between windows can be missed at a window boundary.
 
 const (
-	searchWindow  = 1 << 20
-	searchOverlap = 4 << 10
+	searchWindow    = 1 << 20
+	minSearchWindow = 16 << 10
+	searchOverlap   = 4 << 10
 )
 
 // pattern is a compiled search pattern. When every match starts with a
@@ -24,9 +26,10 @@ const (
 // lines, candidates are found with bytes.Index at memory speed and the
 // regex only checks their lines.
 type pattern struct {
-	re  *regexp.Regexp
-	lit []byte // every match starts with lit; nil if unknown
-	bol bool   // every match starts at a line start
+	re   *regexp.Regexp
+	lit  []byte // every match starts with lit; nil if unknown
+	fold bool   // lit is matched ignoring ASCII case
+	bol  bool   // every match starts at a line start
 }
 
 // compilePattern compiles a search pattern in multi-line mode.
@@ -36,7 +39,20 @@ func (e *Editor) compileSearch(p string) (*pattern, error) {
 	if e.IgnoreCase && !(e.SmartCase && hasUpper(p)) {
 		p = "(?i)" + p
 	}
-	return compilePattern(p)
+	if c := e.searchCache; c != nil && c.src == p {
+		return c.pt, c.err
+	}
+	pt, err := compilePattern(p)
+	e.searchCache = &compiledSearch{p, pt, err}
+	return pt, err
+}
+
+// compiledSearch caches the last compiled search pattern: the search
+// highlight asks for it every frame.
+type compiledSearch struct {
+	src string
+	pt  *pattern
+	err error
 }
 
 func compilePattern(p string) (*pattern, error) {
@@ -48,7 +64,7 @@ func compilePattern(p string) (*pattern, error) {
 	if ast, err := syntax.Parse(p, syntax.Perl&^syntax.OneLine); err == nil {
 		ast = ast.Simplify()
 		if !matchesNewline(ast) {
-			pt.lit, pt.bol = literalStart(ast)
+			pt.lit, pt.fold, pt.bol = literalStart(ast)
 		}
 	}
 	return pt, nil
@@ -56,7 +72,7 @@ func compilePattern(p string) (*pattern, error) {
 
 // literalStart returns the literal every match of re starts with, and
 // whether matches start at line starts.
-func literalStart(re *syntax.Regexp) ([]byte, bool) {
+func literalStart(re *syntax.Regexp) ([]byte, bool, bool) {
 	subs := []*syntax.Regexp{re}
 	if re.Op == syntax.OpConcat {
 		subs = re.Sub
@@ -65,10 +81,21 @@ func literalStart(re *syntax.Regexp) ([]byte, bool) {
 	if len(subs) > 0 && subs[0].Op == syntax.OpBeginLine {
 		bol, subs = true, subs[1:]
 	}
-	if len(subs) == 0 || subs[0].Op != syntax.OpLiteral || subs[0].Flags&syntax.FoldCase != 0 {
-		return nil, bol
+	if len(subs) == 0 || subs[0].Op != syntax.OpLiteral {
+		return nil, false, bol
 	}
-	return []byte(string(subs[0].Rune)), bol
+	lit := string(subs[0].Rune)
+	fold := subs[0].Flags&syntax.FoldCase != 0
+	if fold {
+		// Case folding beyond ASCII (k and the Kelvin sign) is left to the
+		// regex.
+		for i := 0; i < len(lit); i++ {
+			if lit[i] >= utf8.RuneSelf || lit[i] == 'k' || lit[i] == 'K' || lit[i] == 's' || lit[i] == 'S' {
+				return nil, false, bol
+			}
+		}
+	}
+	return []byte(lit), fold, bol
 }
 
 // matchesNewline reports whether re can match text containing a newline.
@@ -98,11 +125,11 @@ func matchesNewline(re *syntax.Regexp) bool {
 }
 
 // window reads the whole lines starting at the line containing from, up
-// to about searchWindow bytes, into buf, and returns them with their
-// start offset.
-func window(t text.Text, from int64, buf []byte) ([]byte, int64, error) {
+// to about size bytes and not much past limit, into buf, and returns them
+// with their start offset.
+func window(t text.Text, from, size, limit int64, buf []byte) ([]byte, int64, error) {
 	start := lineStart(t, from)
-	end := min(start+searchWindow, t.Size())
+	end := min(start+size, limit+searchOverlap, t.Size())
 	if end < t.Size() {
 		end = lineEnd(t, end)
 		if end < t.Size() {
@@ -127,7 +154,12 @@ func (p *pattern) matches(b []byte) [][]int {
 	}
 	var out [][]int
 	for i := 0; i < len(b); {
-		j := bytes.Index(b[i:], p.lit)
+		var j int
+		if p.fold {
+			j = indexFold(b[i:], p.lit)
+		} else {
+			j = bytes.Index(b[i:], p.lit)
+		}
 		if j < 0 {
 			break
 		}
@@ -158,9 +190,13 @@ func (p *pattern) matches(b []byte) [][]int {
 func eachMatch(t text.Text, re *pattern, from, to int64, fn func(Range) bool) error {
 	last := int64(-1) // end of the last reported match; matches don't overlap
 	var buf []byte
+	// Windows start small, so finding a near match or the matches on
+	// screen reads little, and grow for long searches.
+	size := int64(minSearchWindow)
 	for pos := from; pos < to; {
-		b, start, err := window(t, pos, buf)
+		b, start, err := window(t, pos, size, to, buf)
 		buf = b
+		size = min(size*4, searchWindow)
 		if err != nil {
 			return err
 		}
@@ -246,4 +282,57 @@ func expandReplacement(tmpl string, src []byte, m []int) []byte {
 		}
 	}
 	return out.Bytes()
+}
+
+// indexFold is bytes.Index ignoring ASCII case, for an ASCII lit. The
+// next positions of the first byte's two cases are tracked separately,
+// so each byte is scanned once per case.
+func indexFold(b, lit []byte) int {
+	if len(lit) == 0 {
+		return 0
+	}
+	lo, up := lower(lit[0]), upper(lit[0])
+	next := func(c byte, from int) int {
+		if k := bytes.IndexByte(b[from:], c); k >= 0 {
+			return from + k
+		}
+		return len(b)
+	}
+	nl := next(lo, 0)
+	nu := nl
+	if up != lo {
+		nu = next(up, 0)
+	}
+	for {
+		c := min(nl, nu)
+		if c+len(lit) > len(b) {
+			return -1
+		}
+		if bytes.EqualFold(b[c:c+len(lit)], lit) {
+			return c
+		}
+		if nl == c {
+			nl = next(lo, c+1)
+		}
+		if nu == c {
+			nu = nl
+			if up != lo {
+				nu = next(up, c+1)
+			}
+		}
+	}
+}
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+func upper(c byte) byte {
+	if 'a' <= c && c <= 'z' {
+		return c - ('a' - 'A')
+	}
+	return c
 }

@@ -148,6 +148,7 @@ type Editor struct {
 	contributions []*contribution
 	shared        map[any]any
 	interactive   *Interactive
+	searchCache   *compiledSearch
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor

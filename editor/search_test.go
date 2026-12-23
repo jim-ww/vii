@@ -58,3 +58,23 @@ func TestIgnoreCase(t *testing.T) {
 		t.Fatalf("smartcase keeps Foo exact: %d", h)
 	}
 }
+
+func TestIndexFold(t *testing.T) {
+	for _, tt := range []struct {
+		b, lit string
+		want   int
+	}{
+		{"xx FuNc y", "func", 3}, {"fun func", "FUNC", 4}, {"abc", "d", -1}, {"ab", "abc", -1}, {"a1b", "1B", 1},
+	} {
+		if got := indexFold([]byte(tt.b), []byte(tt.lit)); got != tt.want {
+			t.Errorf("indexFold(%q, %q) = %d, want %d", tt.b, tt.lit, got, tt.want)
+		}
+	}
+	// A fold-case literal search finds every case, like the regex.
+	e := newEditor(t, "|x Func FUNC func")
+	e.IgnoreCase = true
+	typeKeys(t, e, "/func<CR>nn")
+	if h := e.Window().Selections()[0].Head; h != 12 {
+		t.Fatalf("third match at %d", h)
+	}
+}
