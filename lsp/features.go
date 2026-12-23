@@ -1,0 +1,557 @@
+package lsp
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jim-ww/vii/editor"
+)
+
+// cursorParams returns textDocument/position params for the primary
+// cursor.
+func cursorParams(c *editor.Context, cl *client) map[string]any {
+	b := c.Buffer()
+	head := c.Window().Selections()[c.Window().Primary()].Head
+	return map[string]any{
+		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"position":     toPosition(b.Text(), head, cl.enc),
+	}
+}
+
+// first sends a request to the first server with the capability.
+func (l *LSP) first(c *editor.Context, capability func(capabilities) json.RawMessage, what string) *client {
+	cs := l.clientsFor(c.Buffer(), capability)
+	if len(cs) == 0 {
+		c.Message("no language server for %s", what)
+		return nil
+	}
+	return cs[0]
+}
+
+// hover asks the servers in turn until one has something to say (e.g.
+// gopls, then tailwind on class names).
+func (l *LSP) hover(c *editor.Context) {
+	cs := l.clientsFor(c.Buffer(), func(c capabilities) json.RawMessage { return c.Hover })
+	if len(cs) == 0 {
+		c.Message("no language server for hover")
+		return
+	}
+	var try func(i int)
+	try = func(i int) {
+		if i == len(cs) {
+			c.Message("no hover information")
+			return
+		}
+		cl := cs[i]
+		cl.call("textDocument/hover", cursorParams(c, cl), func(ctx *editor.Context, res json.RawMessage, err error) {
+			var h struct {
+				Contents json.RawMessage `json:"contents"`
+			}
+			if err != nil || json.Unmarshal(res, &h) != nil || markupText(h.Contents) == "" {
+				try(i + 1)
+				return
+			}
+			ctx.ShowInfo(&editor.Info{Lines: strings.Split(markupText(h.Contents), "\n")})
+		})
+	}
+	try(0)
+}
+
+// jumpTo asks the first capable server for locations and jumps (one) or
+// lists them (several).
+func (l *LSP) jumpTo(c *editor.Context, method string, capability func(capabilities) json.RawMessage, what string) {
+	cl := l.first(c, capability, what)
+	if cl == nil {
+		return
+	}
+	params := cursorParams(c, cl)
+	if method == "textDocument/references" {
+		params["context"] = map[string]any{"includeDeclaration": true}
+	}
+	cl.call(method, params, func(ctx *editor.Context, res json.RawMessage, err error) {
+		if err != nil {
+			ctx.Message("%s: %v", what, err)
+			return
+		}
+		locs := decodeLocations(res)
+		switch len(locs) {
+		case 0:
+			ctx.Message("no %s found", what)
+		case 1:
+			l.jumpLocation(ctx, cl, locs[0])
+		default:
+			l.locationPicker(ctx, cl, what, locs)
+		}
+	})
+}
+
+func (l *LSP) jumpLocation(c *editor.Context, cl *client, loc Location) {
+	b, err := l.bufferFor(loc.URI)
+	if err != nil {
+		c.Message("%v", err)
+		return
+	}
+	c.Jump(b, toOffset(b.Text(), loc.Range.Start, cl.enc))
+}
+
+func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs []Location) {
+	items := make([]editor.ListItem, 0, len(locs))
+	for _, loc := range locs {
+		path := relPath(uriToPath(loc.URI))
+		items = append(items, editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc})
+	}
+	c.Pick(&editor.Picker{
+		Title: title,
+		Items: items,
+		Preview: func(it editor.ListItem) ([]string, int) {
+			loc := it.Value.(Location)
+			b, err := l.bufferFor(loc.URI)
+			if err != nil {
+				return []string{err.Error()}, -1
+			}
+			return editor.FilePreview(b.Text(), int64(loc.Range.Start.Line), 20)
+		},
+		Accept: func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
+	})
+}
+
+func relPath(p string) string {
+	wd := mustWd()
+	if strings.HasPrefix(p, wd+"/") {
+		return p[len(wd)+1:]
+	}
+	return p
+}
+
+func (l *LSP) rename(c *editor.Context) {
+	cl := l.first(c, func(c capabilities) json.RawMessage { return c.Rename }, "rename")
+	if cl == nil {
+		return
+	}
+	t := c.Text()
+	head := c.Window().Selections()[c.Window().Primary()].Head
+	w := editor.WordAt(t, head)
+	word, _ := t.Bytes(w.Start, w.End-w.Start)
+	params := cursorParams(c, cl)
+	c.PromptText("rename to: ", string(word), func(c *editor.Context, name string) {
+		if name == "" || name == string(word) {
+			return
+		}
+		params["newName"] = name
+		cl.call("textDocument/rename", params, func(ctx *editor.Context, res json.RawMessage, err error) {
+			if err != nil {
+				ctx.Message("rename: %v", err)
+				return
+			}
+			var we WorkspaceEdit
+			json.Unmarshal(res, &we)
+			l.applyWorkspaceEdit(ctx, cl, we)
+		})
+	})
+}
+
+// codeActions lists the actions for the cursor (or selection), quick
+// fixes first.
+func (l *LSP) codeActions(c *editor.Context) {
+	b := c.Buffer()
+	cs := l.clientsFor(b, func(c capabilities) json.RawMessage { return c.CodeAction })
+	if len(cs) == 0 {
+		c.Message("no language server for code actions")
+		return
+	}
+	sel := c.Window().Selections()[c.Window().Primary()]
+	t := b.Text()
+	type action struct {
+		cl *client
+		a  CodeAction
+	}
+	var actions []action
+	pending := len(cs)
+	for _, cl := range cs {
+		var diags []Diagnostic
+		for _, d := range l.current(b) {
+			if d.start <= sel.End() && d.end >= sel.Start() || editor.LineStart(t, d.start) == editor.LineStart(t, sel.Head) {
+				diags = append(diags, d.raw)
+			}
+		}
+		if diags == nil {
+			diags = []Diagnostic{}
+		}
+		cl.call("textDocument/codeAction", map[string]any{
+			"textDocument": map[string]any{"uri": cl.docs[b].uri},
+			"range":        toRange(t, sel.Start(), sel.End(), cl.enc),
+			"context":      map[string]any{"diagnostics": diags},
+		}, func(ctx *editor.Context, res json.RawMessage, err error) {
+			var raw []json.RawMessage
+			json.Unmarshal(res, &raw)
+			for _, r := range raw {
+				var a CodeAction
+				if json.Unmarshal(r, &a) == nil {
+					if a.Title == "" { // a bare Command
+						var cmd Command
+						json.Unmarshal(r, &cmd)
+						a = CodeAction{Title: cmd.Title, Command: r}
+					}
+					actions = append(actions, action{cl, a})
+				}
+			}
+			if pending--; pending > 0 {
+				return
+			}
+			if len(actions) == 0 {
+				ctx.Message("no code actions")
+				return
+			}
+			slices.SortStableFunc(actions, func(x, y action) int {
+				rank := func(a CodeAction) int {
+					switch {
+					case a.IsPreferred:
+						return 0
+					case strings.HasPrefix(a.Kind, "quickfix"):
+						return 1
+					}
+					return 2
+				}
+				return cmp.Compare(rank(x.a), rank(y.a))
+			})
+			items := make([]editor.ListItem, len(actions))
+			for i, a := range actions {
+				items[i] = editor.ListItem{Text: a.a.Title, Detail: a.a.Kind + " " + a.cl.cfg.Name, Value: a}
+			}
+			ctx.Pick(&editor.Picker{Title: "code actions", Items: items, Accept: func(c *editor.Context, it editor.ListItem) {
+				a := it.Value.(action)
+				l.runAction(c, a.cl, a.a)
+			}})
+		})
+	}
+}
+
+// runAction applies an action's edit and runs its command, resolving it
+// first if it has neither.
+func (l *LSP) runAction(c *editor.Context, cl *client, a CodeAction) {
+	if a.Edit == nil && len(a.Command) == 0 && len(a.Data) > 0 {
+		cl.call("codeAction/resolve", a, func(ctx *editor.Context, res json.RawMessage, err error) {
+			var r CodeAction
+			if err == nil && json.Unmarshal(res, &r) == nil && (r.Edit != nil || len(r.Command) > 0) {
+				l.runAction(ctx, cl, r)
+				return
+			}
+			ctx.Message("code action could not be resolved")
+		})
+		return
+	}
+	if a.Edit != nil {
+		l.applyWorkspaceEdit(c, cl, *a.Edit)
+	}
+	if len(a.Command) > 0 {
+		var cmd Command
+		if json.Unmarshal(a.Command, &cmd) == nil && cmd.Command != "" {
+			cl.call("workspace/executeCommand", map[string]any{"command": cmd.Command, "arguments": cmd.Arguments}, nil)
+		}
+	}
+}
+
+func (l *LSP) symbols(c *editor.Context) {
+	cl := l.first(c, func(c capabilities) json.RawMessage { return c.Symbols }, "symbols")
+	if cl == nil {
+		return
+	}
+	b := c.Buffer()
+	cl.call("textDocument/documentSymbol", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}},
+		func(ctx *editor.Context, res json.RawMessage, err error) {
+			var syms []documentSymbol
+			if err != nil || json.Unmarshal(res, &syms) != nil || len(syms) == 0 {
+				ctx.Message("no symbols")
+				return
+			}
+			var items []editor.ListItem
+			var walk func(ss []documentSymbol, depth int)
+			walk = func(ss []documentSymbol, depth int) {
+				for _, s := range ss {
+					r := s.SelectionRange
+					if s.Location != nil {
+						r = s.Location.Range
+					}
+					items = append(items, editor.ListItem{
+						Text:   strings.Repeat("  ", depth) + s.Name,
+						Detail: symbolKinds[s.Kind],
+						Value:  toOffset(b.Text(), r.Start, cl.enc),
+					})
+					walk(s.Children, depth+1)
+				}
+			}
+			walk(syms, 0)
+			ctx.Pick(&editor.Picker{
+				Title: "symbols",
+				Items: items,
+				Preview: func(it editor.ListItem) ([]string, int) {
+					line, _ := b.Text().LineOf(it.Value.(int64))
+					return editor.FilePreview(b.Text(), line, 20)
+				},
+				Accept: func(c *editor.Context, it editor.ListItem) { c.Jump(b, it.Value.(int64)) },
+			})
+		})
+}
+
+// format formats the buffer with the first capable server; done (if not
+// nil) runs afterwards either way.
+func (l *LSP) format(c *editor.Context, b *editor.Buffer, cl *client, done func()) {
+	finish := func() {
+		if done != nil {
+			done()
+		}
+	}
+	if cl == nil {
+		cs := l.clientsFor(b, func(c capabilities) json.RawMessage { return c.Formatting })
+		if len(cs) == 0 {
+			c.Message("no language server for formatting")
+			finish()
+			return
+		}
+		cl = cs[0]
+	}
+	insertSpaces := b.Indent != "" && b.Indent[0] == ' '
+	tabSize := 8
+	if insertSpaces {
+		tabSize = len(b.Indent)
+	}
+	version := b.Version()
+	cl.call("textDocument/formatting", map[string]any{
+		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"options":      map[string]any{"tabSize": tabSize, "insertSpaces": insertSpaces},
+	}, func(ctx *editor.Context, res json.RawMessage, err error) {
+		defer finish()
+		if err != nil {
+			ctx.Message("format: %v", err)
+			return
+		}
+		if b.Version() != version {
+			return // the text changed meanwhile; the edits don't apply
+		}
+		var edits []TextEdit
+		json.Unmarshal(res, &edits)
+		if len(edits) > 0 {
+			applyTextEdits(b, edits, cl.enc)
+		}
+	})
+}
+
+// organizeImports applies the server's source.organizeImports action.
+func (l *LSP) organizeImports(c *editor.Context, b *editor.Buffer, cl *client, done func()) {
+	version := b.Version()
+	t := b.Text()
+	cl.call("textDocument/codeAction", map[string]any{
+		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"range":        toRange(t, 0, t.Size(), cl.enc),
+		"context":      map[string]any{"diagnostics": []any{}, "only": []string{"source.organizeImports"}},
+	}, func(ctx *editor.Context, res json.RawMessage, err error) {
+		var actions []CodeAction
+		if err == nil && b.Version() == version && json.Unmarshal(res, &actions) == nil {
+			for _, a := range actions {
+				if a.Edit != nil {
+					l.applyWorkspaceEdit(ctx, cl, *a.Edit)
+				}
+			}
+		}
+		done()
+	})
+}
+
+// saveHook organizes imports and formats with servers that ask for it.
+func (l *LSP) saveHook(c *editor.Context, b *editor.Buffer, done func()) {
+	var steps []func(next func())
+	for _, cl := range l.clientsFor(b, nil) {
+		if cl.cfg.OrganizeImports && has(cl.caps.CodeAction) {
+			steps = append(steps, func(next func()) { l.organizeImports(c, b, cl, next) })
+		}
+		if cl.cfg.FormatOnSave && has(cl.caps.Formatting) {
+			steps = append(steps, func(next func()) { l.format(c, b, cl, next) })
+		}
+	}
+	var run func(i int)
+	run = func(i int) {
+		if i == len(steps) {
+			done()
+			return
+		}
+		steps[i](func() { run(i + 1) })
+	}
+	run(0)
+}
+
+// requestHints asks for inlay hints for the whole buffer and shows them
+// as inline decorations.
+func (l *LSP) requestHints(b *editor.Buffer) {
+	for _, cl := range l.clientsFor(b, func(c capabilities) json.RawMessage { return c.InlayHint }) {
+		t := b.Text()
+		version := b.Version()
+		cl.call("textDocument/inlayHint", map[string]any{
+			"textDocument": map[string]any{"uri": cl.docs[b].uri},
+			"range":        toRange(t, 0, t.Size(), cl.enc),
+		}, func(ctx *editor.Context, res json.RawMessage, err error) {
+			if err != nil || b.Version() != version {
+				return
+			}
+			var hints []InlayHint
+			json.Unmarshal(res, &hints)
+			decs := make([]editor.Decoration, 0, len(hints))
+			for _, h := range hints {
+				label := h.labelText()
+				if h.PaddingLeft {
+					label = " " + label
+				}
+				if h.PaddingRight {
+					label += " "
+				}
+				off := toOffset(b.Text(), h.Position, cl.enc)
+				decs = append(decs, editor.Decoration{Kind: editor.Inline, Range: editor.Range{Start: off, End: off}, Text: label, Style: l.cfg.HintStyle})
+			}
+			b.SetDecorations("hints:"+cl.cfg.Name, decs)
+		})
+	}
+}
+
+// changed runs after every buffer change: inlay hints and completion
+// while typing.
+func (l *LSP) changed(ctx *editor.Context, ev editor.BufferChanged) {
+	b := ev.Buffer
+	if len(l.byBuf[b]) == 0 {
+		return
+	}
+	if l.hints {
+		ctx.Debounce("lsp-hints", 300*time.Millisecond, func(c *editor.Context) { l.requestHints(b) })
+	}
+	if !l.cfg.AutoComplete || b != ctx.Buffer() || !ctx.InInsert() || len(ev.Edits) != 1 || ev.Edits[0].Ins != 1 || ev.Edits[0].Del != 0 {
+		return
+	}
+	typed, _ := ev.New.Bytes(ev.Edits[0].Off, 1)
+	ch := string(typed)
+	trigger := false
+	for _, cl := range l.byBuf[b] {
+		if slices.Contains(cl.caps.triggerCharacters(), ch) {
+			trigger = true
+		}
+	}
+	word := len(ch) == 1 && (ch[0] == '_' || ch[0] >= 'a' && ch[0] <= 'z' || ch[0] >= 'A' && ch[0] <= 'Z' || ch[0] >= '0' && ch[0] <= '9')
+	if !trigger && !word {
+		return
+	}
+	if word && ctx.MenuOpen() {
+		return // the open menu filters as you type
+	}
+	ctx.Debounce("lsp-complete", l.cfg.CompleteDelay, func(c *editor.Context) {
+		if c.InInsert() && c.Buffer() == b {
+			l.completion(c, trigger)
+		}
+	})
+}
+
+func (l *LSP) toggleHints(c *editor.Context) {
+	l.hints = !l.hints
+	for b := range l.byBuf {
+		if l.hints {
+			l.requestHints(b)
+			continue
+		}
+		for _, cl := range l.byBuf[b] {
+			b.ClearDecorations("hints:" + cl.cfg.Name)
+		}
+	}
+}
+
+func (l *LSP) bind(e *editor.Editor) error {
+	k := l.cfg.Keys
+	normal := map[string]func(c *editor.Context){
+		k.Hover: l.hover,
+		k.Definition: func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/definition", func(c capabilities) json.RawMessage { return c.Definition }, "definition")
+		},
+		k.Declaration: func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/declaration", func(c capabilities) json.RawMessage { return c.Declaration }, "declaration")
+		},
+		k.TypeDefinition: func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/typeDefinition", func(c capabilities) json.RawMessage { return c.TypeDefinition }, "type definition")
+		},
+		k.Implementation: func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/implementation", func(c capabilities) json.RawMessage { return c.Implementation }, "implementation")
+		},
+		k.References: func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
+		},
+		k.Rename:          l.rename,
+		k.CodeAction:      l.codeActions,
+		k.Symbols:         l.symbols,
+		k.Format:          func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
+		k.NextDiagnostic:  func(c *editor.Context) { l.gotoDiagnostic(c, true) },
+		k.PrevDiagnostic:  func(c *editor.Context) { l.gotoDiagnostic(c, false) },
+		k.LineDiagnostics: l.lineDiagnostics,
+		k.Diagnostics:     l.diagnosticsPicker,
+		k.ToggleHints:     l.toggleHints,
+	}
+	for keys, fn := range normal {
+		if keys == "" {
+			continue
+		}
+		if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: "lsp", NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
+			return err
+		}
+	}
+	if k.Complete != "" {
+		if err := e.Insert.Keys.Bind(k.Complete, &editor.Action{Name: "lsp-complete", Fn: func(c *editor.Context, _ int) { l.completion(c, false) }}); err != nil {
+			return err
+		}
+	}
+	for name, fn := range map[string]func(c *editor.Context){
+		"lsp-info":    l.info,
+		"lsp-restart": l.restart,
+		"format":      func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
+		"diagnostics": l.diagnosticsPicker,
+		"lsp-hints":   l.toggleHints,
+	} {
+		if err := e.Command(&editor.Action{Name: name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}, name); err != nil {
+			return err
+		}
+	}
+	e.AddSaveHook("lsp-format", l.saveHook)
+	return nil
+}
+
+// info shows the servers attached to the buffer.
+func (l *LSP) info(c *editor.Context) {
+	var lines []string
+	for _, cl := range l.byBuf[c.Buffer()] {
+		state := "ready"
+		switch {
+		case cl.dead != nil:
+			state = "dead: " + cl.dead.Error()
+		case !cl.ready:
+			state = "starting"
+		case cl.status != "":
+			state = cl.status
+		}
+		enc := "utf-16"
+		if cl.enc == utf8enc {
+			enc = "utf-8"
+		}
+		lines = append(lines, fmt.Sprintf("%s  %s  root %s  %s", cl.cfg.Name, state, cl.root, enc))
+	}
+	if len(lines) == 0 {
+		lines = []string{"no language servers for this buffer"}
+	}
+	c.ShowInfo(&editor.Info{Lines: lines, Title: "lsp", Center: true})
+}
+
+// restart stops the buffer's servers; they start again on next attach.
+func (l *LSP) restart(c *editor.Context) {
+	b := c.Buffer()
+	for _, cl := range l.byBuf[b] {
+		cl.shutdown()
+		cl.dead = fmt.Errorf("restarting")
+		l.forget(c, cl)
+	}
+	c.Editor().Reattach(b)
+}
