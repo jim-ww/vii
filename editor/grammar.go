@@ -42,7 +42,9 @@ type Motion struct {
 	Fn func(c *Context, p Pos, count int) (Pos, bool)
 }
 
-// TextObject selects a range around a selection (iw, a", ip).
+// TextObject selects a range around a selection (iw, a", ip). Linewise
+// objects return a range from the first to the last line's start; the
+// editor extends it to whole lines.
 type TextObject struct {
 	Name     string
 	Linewise bool

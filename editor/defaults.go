@@ -668,11 +668,38 @@ func installDefaults(e *Editor) {
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
 		"e": MotionWordEnd, "E": MotionBigWordEnd, "gg": MotionFirstLine, "G": MotionLastLine,
+		"f": MotionFindForward, "F": MotionFindBackward, "t": MotionTillForward, "T": MotionTillBackward,
+		";": MotionRepeatFind, ",": MotionReverseFind, "%": MotionMatchBracket,
+		"}": MotionParagraphForward, "{": MotionParagraphBackward,
 	} {
 		must(e.Motion(keys, m))
 	}
 	must(e.TextObject("iw", TextObjectInnerWord))
 	must(e.TextObject("aw", TextObjectAWord))
+	for _, q := range []byte{'"', '\'', '`'} {
+		must(e.TextObject("i"+string(q), quoteObject(q, false)))
+		must(e.TextObject("a"+string(q), quoteObject(q, true)))
+	}
+	for _, br := range []struct {
+		open, close byte
+		alias       string
+	}{
+		{'(', ')', "b"}, {'[', ']', ""}, {'{', '}', "B"}, {'<', '>', ""},
+	} {
+		in, around := bracketObject(br.open, br.close, false), bracketObject(br.open, br.close, true)
+		for _, k := range []string{string(br.open), string(br.close), br.alias} {
+			if k == "" {
+				continue
+			}
+			if k == "<" {
+				k = "<lt>"
+			}
+			must(e.TextObject("i"+k, in))
+			must(e.TextObject("a"+k, around))
+		}
+	}
+	must(e.TextObject("ip", paragraphObject(false)))
+	must(e.TextObject("ap", paragraphObject(true)))
 	must(e.Normal.Keys.Bind("d", OpDelete))
 	must(e.Normal.Keys.Bind("c", OpChange))
 	must(e.Normal.Keys.Bind("y", OpYank))

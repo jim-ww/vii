@@ -1,0 +1,59 @@
+package editor
+
+import "testing"
+
+func TestMotionsAndObjects(t *testing.T) {
+	tests := []struct {
+		name, in, keys, want string
+	}{
+		{"f", "|a,b,c", "f,", "a|,b,c"},
+		{"2f", "|a,b,c", "2f,", "a,b|,c"},
+		{"f fails", "|abc", "fx", "|abc"},
+		{"F", "a,b,|c", "F,", "a,b|,c"},
+		{"t adjacent stays", "|a,b,c", "t,", "|a,b,c"},
+		{"t from distance", "|ab,c", "t,", "a|b,c"},
+		{"T", "a,bc|d", "T,", "a,|bcd"},
+		{"; repeats", "|a,b,c", "f,;", "a,b|,c"},
+		{", reverses", "|a,b,c", "f,;,", "a|,b,c"},
+		{"t; skips adjacent", "|a,b,c", "t,;", "a,|b,c"},
+		{"df", "|a,b,c", "df,", "|b,c"},
+		{"dt", "|a,b,c", "dt,", "|,b,c"},
+		{"dF", "a,b|,c", "dF,", "a|,c"},
+		{"% forward", "|(a [b] c)", "%", "(a [b] c|)"},
+		{"% back", "(a [b] c|)", "%", "|(a [b] c)"},
+		{"% next on line", "|x = f(a)", "%", "x = f(a|)"},
+		{"% multiline", "|{\n  a\n}", "%", "{\n  a\n|}"},
+		{"d%", "x|(a)y", "d%", "x|y"},
+		{"}", "|a\nb\n\nc\n\nd", "}", "a\nb\n|\nc\n\nd"},
+		{"2}", "|a\n\nb\n\nc", "2}", "a\n\nb\n|\nc"},
+		{"} at end", "a\n\n|b", "}", "a\n\n|b"},
+		{"{", "a\n\nb\n|c", "{", "a\n|\nb\nc"},
+		{"di\"", `x = "a|bc" y`, `di"`, `x = "|" y`},
+		{"da\"", `x = "a|bc" y`, `da"`, `x = |y`},
+		{"ci\" before quotes", `|x = "abc"`, `ci"z<Esc>`, `x = "|z"`},
+		{"di' escaped", `'a\'|b'`, "di'", `'|'`},
+		{"di(", "f(a, |b)", "di(", "f(|)"},
+		{"dib", "f(a, |b)", "dib", "f(|)"},
+		{"da(", "f(a, |b)", "da(", "|f"},
+		{"di( on paren", "f|(a)", "di(", "f(|)"},
+		{"di( nested", "(a (b|) c)", "di(", "(a (|) c)"},
+		{"2di(", "(a (b|) c)", "2di(", "(|)"},
+		{"di{ multiline", "f {\n  a|\n  b\n}", "di{", "f {\n|}"},
+		{"ci{ empty", "{|}", "ci{x<Esc>", "{|x}"},
+		{"di<", "<a|b>", "di<", "<|>"},
+		{"di[", "[a|b]", "di]", "[|]"},
+		{"dip", "a\n|b\n\nc", "dip", "|\nc"},
+		{"dap", "a\n|b\n\nc", "dap", "|c"},
+		{"dap last paragraph", "a\n\n|b", "dap", "|a"},
+		{"yip p", "|a\nb\n\nc", "yipGp", "a\nb\n\nc\n|a\nb"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEditor(t, tt.in)
+			typeKeys(t, e, tt.keys)
+			if got := formatState(e); got != tt.want {
+				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+			}
+		})
+	}
+}

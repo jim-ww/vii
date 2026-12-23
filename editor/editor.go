@@ -70,6 +70,8 @@ type Editor struct {
 	macroDepth int
 	lastMacro  rune
 	failed     bool // a command failed; stops macro playback
+
+	lastFind find // for ; and ,
 }
 
 // New returns an editor showing b, with the standard modes and keys.
@@ -302,6 +304,9 @@ func (e *Editor) dispatch(b Binding) {
 		var ranges []Range
 		for _, s := range e.win.Selections() {
 			if r, ok := b.Fn(c, s, max(e.totalCount(), 1)); ok {
+				if b.Linewise {
+					r = lineRange(c.Text(), r.Start, r.End)
+				}
 				ranges = append(ranges, r)
 			}
 		}
