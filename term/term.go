@@ -35,6 +35,7 @@ func Run(e *editor.Editor) error {
 	for !e.Quitting() {
 		if e.TakeSuspend() {
 			suspend(s)
+			r.prev = nil
 		}
 		if in := e.TakeInteractive(); in != nil {
 			var err error
@@ -44,6 +45,7 @@ func Run(e *editor.Editor) error {
 				s.Sync()
 			}
 			e.InteractiveDone(in, err)
+			r.prev = nil
 			continue
 		}
 		r.draw()
@@ -78,6 +80,9 @@ type runner struct {
 	s     tcell.Screen
 	e     *editor.Editor
 	grid  *editor.Grid
+	prev  *editor.Grid // what the screen shows; nil after a resize or sync
+	// styles caches converted styles: building tcell styles is slow.
+	styles map[editor.Style]tcell.Style
 	paste *strings.Builder // non-nil inside a bracketed paste
 }
 
@@ -85,6 +90,7 @@ func (r *runner) handle(ev tcell.Event) {
 	switch ev := ev.(type) {
 	case *tcell.EventResize:
 		r.s.Sync()
+		r.prev = nil
 		w, h := ev.Size()
 		r.e.Handle(editor.Resize{Width: w, Height: h})
 	case *tcell.EventFocus:
@@ -188,19 +194,29 @@ func translateKey(ev *tcell.EventKey) (editor.Key, bool) {
 func (r *runner) draw() {
 	w, h := r.s.Size()
 	if r.grid == nil || r.grid.W != w || r.grid.H != h {
-		r.grid = editor.NewGrid(w, h)
+		r.grid, r.prev = editor.NewGrid(w, h), nil
+	}
+	if r.styles == nil || len(r.styles) > 4096 {
+		r.styles = map[editor.Style]tcell.Style{}
 	}
 	g := r.grid
 	r.e.Render(g)
-	for y := range h {
-		for x := range w {
-			c := g.Cell(x, y)
-			if c.Width == 0 {
-				continue
-			}
-			r.s.Put(x, y, c.Str, style(c.Style))
+	// Only cells that changed since the last frame go to tcell.
+	for i, c := range g.Cells {
+		if c.Width == 0 || r.prev != nil && r.prev.Cells[i] == c {
+			continue
 		}
+		st, ok := r.styles[c.Style]
+		if !ok {
+			st = style(c.Style)
+			r.styles[c.Style] = st
+		}
+		r.s.Put(i%w, i/w, c.Str, st)
 	}
+	if r.prev == nil {
+		r.prev = editor.NewGrid(w, h)
+	}
+	copy(r.prev.Cells, g.Cells)
 	if g.CursorX >= 0 {
 		r.s.ShowCursor(g.CursorX, g.CursorY)
 	} else {
