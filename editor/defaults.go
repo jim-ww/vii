@@ -59,15 +59,17 @@ var (
 		}
 		return Pos{prevCluster(t, end), endCol}, true
 	}}
-	MotionWordStart     = wordStart("word-start", class)
-	MotionBigWordStart  = wordStart("WORD-start", bigClass)
-	MotionWordBack      = wordBack("word-back", class)
-	MotionBigWordBack   = wordBack("WORD-back", bigClass)
-	MotionWordEnd       = wordEnd("word-end", class)
-	MotionBigWordEnd    = wordEnd("WORD-end", bigClass)
-	MotionFirstLine     = gotoLine("first-line", func(t text.Text) int64 { return 0 })
-	MotionLastLine      = gotoLine("last-line", lastLine)
-	TextObjectInnerWord = &TextObject{Name: "inner-word", Fn: func(c *Context, s Selection, _ int) (Range, bool) {
+	MotionWordStart      = wordStart("word-start", class)
+	MotionBigWordStart   = wordStart("WORD-start", bigClass)
+	MotionWordBack       = wordBack("word-back", class)
+	MotionBigWordBack    = wordBack("WORD-back", bigClass)
+	MotionWordEnd        = wordEnd("word-end", class)
+	MotionBigWordEnd     = wordEnd("WORD-end", bigClass)
+	MotionWordEndBack    = wordEndBack("word-end-back", class)
+	MotionBigWordEndBack = wordEndBack("WORD-end-back", bigClass)
+	MotionFirstLine      = gotoLine("first-line", func(t text.Text) int64 { return 0 })
+	MotionLastLine       = gotoLine("last-line", lastLine)
+	TextObjectInnerWord  = &TextObject{Name: "inner-word", Fn: func(c *Context, s Selection, _ int) (Range, bool) {
 		return wordObject(c.Text(), s.Head, false), true
 	}}
 	TextObjectAWord = &TextObject{Name: "a-word", Fn: func(c *Context, s Selection, _ int) (Range, bool) {
@@ -116,6 +118,41 @@ func bigClass(r rune) charClass {
 		return classSpace
 	}
 	return classWord
+}
+
+// wordEndBack moves to the end of the previous word (ge, gE); an empty
+// line counts as a word.
+func wordEndBack(name string, cls func(rune) charClass) *Motion {
+	return &Motion{Name: name, Inclusive: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		for range n {
+			if off == 0 {
+				break
+			}
+			// Leave the current word.
+			if r, _ := runeAt(t, off); cls(r) != classSpace {
+				k := cls(r)
+				for off > 0 {
+					r, _ := runeBefore(t, off)
+					if cls(r) != k || r == '\n' {
+						break
+					}
+					off = prevCluster(t, off)
+				}
+			}
+			// Back over blanks to the previous word's last character,
+			// stopping on an empty line.
+			for off > 0 {
+				off = prevCluster(t, off)
+				r, _ := runeAt(t, off)
+				if isEmptyLine(t, off) || cls(r) != classSpace && r != '\n' && r != '\r' {
+					break
+				}
+			}
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
 }
 
 func isEmptyLine(t text.Text, off int64) bool {
@@ -766,7 +803,7 @@ func installDefaults(e *Editor) {
 		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
-		"e": MotionWordEnd, "E": MotionBigWordEnd, "gg": MotionFirstLine, "G": MotionLastLine,
+		"e": MotionWordEnd, "E": MotionBigWordEnd, "ge": MotionWordEndBack, "gE": MotionBigWordEndBack, "gg": MotionFirstLine, "G": MotionLastLine,
 		"f": MotionFindForward, "F": MotionFindBackward, "t": MotionTillForward, "T": MotionTillBackward,
 		";": MotionRepeatFind, ",": MotionReverseFind, "%": MotionMatchBracket,
 		"}": MotionParagraphForward, "{": MotionParagraphBackward,

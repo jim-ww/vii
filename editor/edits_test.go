@@ -84,3 +84,29 @@ func TestChangeOnEmptyLine(t *testing.T) {
 		}
 	}
 }
+
+func TestWordEndBack(t *testing.T) {
+	for _, tt := range []struct {
+		in, keys string
+		want     int64
+	}{
+		{"bb|}x\n", "ge", 1},
+		{"foo ba|r\n", "ge", 2},
+		{"foo b|ar\n", "ge", 2},
+		{"a\n\n|b\n", "ge", 2},
+		{"}|}a\n", "ge", 0},
+		{"foo.bar b|az\n", "gE", 6},
+		{"one two |three\n", "2ge", 2},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if h := e.Window().Selections()[0].Head; h != tt.want {
+			t.Errorf("%q %s: %d, want %d", tt.in, tt.keys, h, tt.want)
+		}
+	}
+	e := newEditor(t, "foo b|ar\n")
+	typeKeys(t, e, "dge")
+	if got := e.Window().Buffer().Text().String(); got != "for\n" {
+		t.Errorf("dge: %q", got)
+	}
+}
