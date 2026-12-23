@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,6 +115,13 @@ func (e *Editor) SetLayout(l Layout) error {
 	if len(ws) == 0 {
 		return errors.New("layout has no windows")
 	}
+	// Windows left out stay open, off screen.
+	for _, w := range e.layout.Windows() {
+		if !l.Contains(w) && !slices.Contains(e.offscreen, w) {
+			e.offscreen = append(e.offscreen, w)
+		}
+	}
+	e.offscreen = slices.DeleteFunc(e.offscreen, l.Contains)
 	e.layout = l
 	if !l.Contains(e.win) {
 		e.Focus(ws[0])
@@ -238,20 +246,46 @@ func (e *Editor) Show(w *Window, b *Buffer) {
 // SplitWindow opens a window on b next to the current one and focuses it.
 // A window on the same buffer starts at the same position.
 func (e *Editor) SplitWindow(dir Dir, b *Buffer) *Window {
-	nw := NewWindow(b)
-	if b == e.win.buf {
-		nw.SetSelections(e.win.Selections(), e.win.primary)
-		nw.top, nw.left = e.win.top, e.win.left
-	}
+	nw := e.newWindow(b)
 	e.layout = e.layout.Split(e.win, nw, dir)
 	e.emit(WindowOpened{nw})
 	e.Focus(nw)
 	return nw
 }
 
-// CloseWindow removes w from the layout. The last window cannot be
-// closed; its buffer stays open either way.
+// OpenWindow returns a window on b outside the layout, for a package to
+// place with SetLayout (a new tab). A window on the current buffer starts
+// at the same position.
+func (e *Editor) OpenWindow(b *Buffer) *Window {
+	nw := e.newWindow(b)
+	e.offscreen = append(e.offscreen, nw)
+	e.emit(WindowOpened{nw})
+	return nw
+}
+
+func (e *Editor) newWindow(b *Buffer) *Window {
+	nw := NewWindow(b)
+	if b == e.win.buf {
+		nw.SetSelections(e.win.Selections(), e.win.primary)
+		nw.top, nw.left = e.win.top, e.win.left
+	}
+	return nw
+}
+
+// CloseWindow removes w from the layout, or closes it if it isn't shown
+// (a package kept it out of the layout). The layout's last window cannot
+// be closed; its buffer stays open either way.
 func (e *Editor) CloseWindow(w *Window) error {
+	if !e.layout.Contains(w) {
+		// A window kept out of the layout (another tab's).
+		if !slices.Contains(e.offscreen, w) {
+			return errors.New("window not open")
+		}
+		e.offscreen = slices.DeleteFunc(e.offscreen, func(x *Window) bool { return x == w })
+		w.Close()
+		e.emit(WindowClosed{w})
+		return nil
+	}
 	ws := e.layout.Windows()
 	if len(ws) <= 1 {
 		return errors.New("cannot close the last window")
@@ -314,7 +348,9 @@ func (e *Editor) CloseBuffer(b *Buffer, force bool) error {
 
 // allWindows returns the current layout's windows. Windows a package
 // keeps outside the layout are its responsibility.
-func (e *Editor) allWindows() []*Window { return e.layout.Windows() }
+// allWindows returns the open windows: the layout's, then those off
+// screen.
+func (e *Editor) allWindows() []*Window { return append(e.layout.Windows(), e.offscreen...) }
 
 // DisplayName returns the buffer's path, or "[No Name]".
 func (b *Buffer) DisplayName() string {
@@ -342,6 +378,9 @@ func (e *Editor) modifiedBuffer() *Buffer {
 func (e *Editor) quitWindow(force bool) error {
 	if len(e.layout.Windows()) > 1 {
 		return e.CloseWindow(e.win)
+	}
+	if e.CloseLastWindow != nil && e.CloseLastWindow(e.ctx()) {
+		return nil
 	}
 	return e.quitAll(force)
 }

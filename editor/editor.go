@@ -85,6 +85,10 @@ type Editor struct {
 	DiagnosticStyle DiagnosticStyle
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
+	// CloseLastWindow, if set, is called when :q closes the layout's
+	// last window; returning true keeps the editor running (a tabs
+	// package shows another layout).
+	CloseLastWindow func(c *Context) bool
 	// StatusLine draws each window's status line; nil means
 	// DefaultStatusLine.
 	StatusLine Bar
@@ -162,6 +166,7 @@ type Editor struct {
 	readCommand   func(c *Context, cmd string) error // :r !cmd
 	replaceOnType *typeOver
 	askKey        *keyQuestion
+	offscreen     []*Window // open windows left out of the layout (other tabs)
 	quickfix      []ListItem
 	qfIndex       int
 	// area is the windows' screen area at the last render.
