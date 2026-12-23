@@ -225,3 +225,11 @@ func TestWordCompletion(t *testing.T) {
 		t.Fatalf("no words: %q", e2.Message())
 	}
 }
+
+func TestMenuOnTinyScreen(t *testing.T) {
+	e := newEditor(t, "a1 a2 a3 a4 a5 a6 a7 a8\n|\n")
+	typeKeys(t, e, "ia<C-n>")
+	for h := 1; h < 8; h++ {
+		render(e, 20, h)
+	}
+}

@@ -429,10 +429,21 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		w = max(w, uniseg.StringWidth(it.Text)+uniseg.StringWidth(it.Detail)+3)
 	}
 	w = min(max(w, 12), area.W)
-	// Below the cursor if it fits, else above.
+	// Below the cursor if it fits, else above, else on the larger side
+	// with fewer rows.
+	below, above := area.Y+area.H-(cy+1), cy-area.Y
 	y := cy + 1
-	if y+n > area.Y+area.H {
-		y = max(cy-n, area.Y)
+	switch {
+	case n <= below:
+	case n <= above:
+		y = cy - n
+	case below >= above:
+		n = below
+	default:
+		n, y = above, area.Y
+	}
+	if n <= 0 || w <= 0 {
+		return
 	}
 	x := min(cx, area.X+area.W-w)
 	first := max(0, ms.sel-n+1)
