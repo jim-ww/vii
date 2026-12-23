@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/text"
 )
 
 // Server describes a language server.
@@ -411,24 +412,51 @@ func firstLine(s string) string {
 
 // bufferFor returns the open buffer for a URI, opening the file if
 // needed (for edits and jumps into files not open yet).
-func (l *LSP) bufferFor(uri string) (*editor.Buffer, error) {
+// textFor returns the text of uri for reading: an open buffer's, else
+// the file read from disk, without opening a buffer (previews, listings).
+func (l *LSP) textFor(uri string) (text.Text, error) {
+	if b := l.openBuffer(uri); b != nil {
+		return b.Text(), nil
+	}
+	path := uriToPath(uri)
+	if fi, err := os.Stat(path); err != nil {
+		return text.Text{}, err
+	} else if fi.Size() > 16<<20 {
+		return text.Text{}, fmt.Errorf("%s: too large to preview", filepath.Base(path))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return text.Text{}, err
+	}
+	return text.FromBytes(data), nil
+}
+
+// openBuffer returns the buffer showing uri, if one is open.
+func (l *LSP) openBuffer(uri string) *editor.Buffer {
 	path := uriToPath(uri)
 	if rel, err := filepath.Rel(mustWd(), path); err == nil && !strings.HasPrefix(rel, "..") {
 		if b := l.e.FindBuffer(rel); b != nil {
-			return b, nil
+			return b
 		}
 	}
 	if b := l.e.FindBuffer(path); b != nil {
-		return b, nil
+		return b
 	}
 	for _, b := range l.e.Buffers() {
 		if b.Path != "" {
 			if abs, err := filepath.Abs(b.Path); err == nil && abs == path {
-				return b, nil
+				return b
 			}
 		}
 	}
-	return l.e.OpenFile(path)
+	return nil
+}
+
+func (l *LSP) bufferFor(uri string) (*editor.Buffer, error) {
+	if b := l.openBuffer(uri); b != nil {
+		return b, nil
+	}
+	return l.e.OpenFile(uriToPath(uri))
 }
 
 func mustWd() string {

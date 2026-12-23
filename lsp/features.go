@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/text"
 )
 
 // cursorParams returns textDocument/position params for the primary
@@ -100,20 +101,38 @@ func (l *LSP) jumpLocation(c *editor.Context, cl *client, loc Location) {
 
 func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs []Location) {
 	items := make([]editor.ListItem, 0, len(locs))
-	for _, loc := range locs {
+	texts := map[string]text.Text{}
+	textFor := func(uri string) (text.Text, error) {
+		if t, ok := texts[uri]; ok {
+			return t, nil
+		}
+		t, err := l.textFor(uri)
+		if err == nil {
+			texts[uri] = t
+		}
+		return t, err
+	}
+	for i, loc := range locs {
 		path := relPath(uriToPath(loc.URI))
-		items = append(items, editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc})
+		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc}
+		// The line's text, for the first few hundred locations.
+		if t, err := textFor(loc.URI); err == nil && i < 500 {
+			if lines, _ := editor.FilePreview(t, int64(loc.Range.Start.Line), 0); len(lines) > 0 {
+				it.Detail = strings.TrimSpace(lines[0])
+			}
+		}
+		items = append(items, it)
 	}
 	c.Pick(&editor.Picker{
 		Title: title,
 		Items: items,
 		Preview: func(it editor.ListItem) ([]string, int) {
 			loc := it.Value.(Location)
-			b, err := l.bufferFor(loc.URI)
+			t, err := textFor(loc.URI)
 			if err != nil {
 				return []string{err.Error()}, -1
 			}
-			return editor.FilePreview(b.Text(), int64(loc.Range.Start.Line), 20)
+			return editor.FilePreview(t, int64(loc.Range.Start.Line), 20)
 		},
 		Accept: func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
 	})
