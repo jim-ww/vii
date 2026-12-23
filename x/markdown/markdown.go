@@ -37,15 +37,27 @@ func Bundle() editor.Package { return Defaults().Bundle() }
 
 type fences struct {
 	version uint64
-	lines   map[int64]bool // fence lines
-	inside  map[int64]bool // lines inside fenced code
+	kinds   []uint8 // per line: fenceLine, insideFence or 0
 	tables  map[int64]*table
 }
 
 // table is a pipe table; rows start with |.
+const (
+	fenceLine = 1 + iota
+	insideFence
+)
+
+// kind returns a line's kind.
+func (f *fences) kind(line int64) uint8 {
+	if line < int64(len(f.kinds)) {
+		return f.kinds[line]
+	}
+	return 0
+}
+
 type table struct {
-	widths []int // shown width of each column's widest cell
-	header int64 // the header line; the delimiter row follows it
+	header, last int64 // the header line (the delimiter row follows) and the last row
+	widths       []int // shown width of each column's widest cell; measured when first drawn
 }
 
 // Bundle installs this configuration.
@@ -94,11 +106,31 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-var fenceRe = regexp.MustCompile("^\\s{0,3}(```+|~~~+)\\s*([\\w+-]*)")
+// fence parses a fence line: up to three spaces, three or more backticks
+// or tildes, and an optional language word.
+func fence(s string) (marker, info string, ok bool) {
+	t := strings.TrimLeft(s, " ")
+	if len(s)-len(t) > 3 || len(t) < 3 || t[0] != '`' && t[0] != '~' {
+		return "", "", false
+	}
+	n := 0
+	for n < len(t) && t[n] == t[0] {
+		n++
+	}
+	if n < 3 {
+		return "", "", false
+	}
+	rest := strings.TrimLeft(t[n:], " \t")
+	i := 0
+	for i < len(rest) && (rest[i] == '_' || rest[i] == '+' || rest[i] == '-' || rest[i] >= '0' && rest[i] <= '9' || rest[i]|0x20 >= 'a' && rest[i]|0x20 <= 'z') {
+		i++
+	}
+	return t[:n], rest[:i], true
+}
 
 // scanFences finds fence lines and the lines between them.
 func scanFences(t text.Text, version uint64) *fences {
-	f := &fences{version: version, lines: map[int64]bool{}, inside: map[int64]bool{}, tables: map[int64]*table{}}
+	f := &fences{version: version, tables: map[int64]*table{}}
 	src, err := t.Bytes(0, t.Size())
 	if err != nil {
 		return f
@@ -112,33 +144,49 @@ func scanFences(t text.Text, version uint64) *fences {
 			row := strings.TrimRight(l, "\r\n")
 			switch {
 			case tb != nil && isRow(row):
-				f.tables[line] = tb
-				tb.measure(row)
-			case isRow(prev) && delimRe.MatchString(row) && !f.inside[line-1]:
-				tb = &table{header: line - 1}
+				f.tables[line], tb.last = tb, line
+			case isRow(prev) && isDelim(row):
+				tb = &table{header: line - 1, last: line}
 				f.tables[line-1], f.tables[line] = tb, tb
-				tb.measure(prev)
 			default:
 				tb = nil
 			}
 			prev = row
+		} else {
+			prev, tb = "", nil
 		}
-		if m := fenceRe.FindStringSubmatch(l); m != nil && (open == "" || strings.HasPrefix(m[1], open[:1]) && len(m[1]) >= len(open)) {
-			f.lines[line] = true
+		marker, _, isFence := fence(l)
+		if !isFence {
+			if open != "" {
+				f.kinds = append(f.kinds, insideFence)
+			} else {
+				f.kinds = append(f.kinds, 0)
+			}
+			line++
+			continue
+		}
+		if open == "" || marker[0] == open[0] && len(marker) >= len(open) {
+			f.kinds = append(f.kinds, fenceLine)
 			if open == "" {
-				open = m[1]
+				open = marker
 			} else {
 				open = ""
 			}
 		} else if open != "" {
-			f.inside[line] = true
+			f.kinds = append(f.kinds, insideFence)
+		} else {
+			f.kinds = append(f.kinds, 0)
 		}
 		line++
 	}
 	return f
 }
 
-var delimRe = regexp.MustCompile(`^\s*\|(\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$`)
+// isDelim reports whether s is a table's delimiter row: pipes, dashes,
+// colons and blanks, starting with a pipe.
+func isDelim(s string) bool {
+	return isRow(s) && strings.Contains(s, "-") && strings.Trim(s, "|-: \t") == ""
+}
 
 func isRow(s string) bool { return strings.HasPrefix(strings.TrimLeft(s, " "), "|") }
 
@@ -181,6 +229,9 @@ func shown(s string) string {
 		a, b int
 		text string
 	}
+	if !strings.ContainsAny(s, "`*_~[") {
+		return s
+	}
 	var cuts []cut
 	inline(s, 0, 0, func(string) editor.Style { return editor.Style{} },
 		func(a, b int64, t string, _ editor.Style) { cuts = append(cuts, cut{int(a), int(b), t}) },
@@ -203,8 +254,24 @@ func shown(s string) string {
 	return out.String()
 }
 
-func (tb *table) measure(row string) {
-	if delimRe.MatchString(row) {
+// measure finds the column widths, once.
+func (tb *table) measure(t text.Text) {
+	if tb.widths != nil {
+		return
+	}
+	tb.widths = []int{}
+	for line := tb.header; line <= tb.last; line++ {
+		ls, err := t.LineStart(line)
+		if err != nil {
+			return
+		}
+		b, _ := t.Bytes(ls, min(editor.LineEnd(t, ls)-ls, 4096))
+		tb.measureRow(string(b))
+	}
+}
+
+func (tb *table) measureRow(row string) {
+	if isDelim(row) {
 		return
 	}
 	rs, _ := cells(row)
@@ -223,7 +290,7 @@ func (tb *table) measure(row string) {
 func renderRow(s string, ls, le int64, line int64, tb *table, style func(string) editor.Style,
 	conceal func(int64, int64, string, editor.Style), high func(int64, int64, editor.Style)) {
 	border := style("comment")
-	if delimRe.MatchString(s) {
+	if isDelim(s) {
 		var out strings.Builder
 		out.WriteString(s[:strings.IndexByte(s, '|')])
 		for i, w := range tb.widths {
@@ -305,18 +372,19 @@ func render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width i
 		b, _ := t.Bytes(ls, le-ls)
 		s := string(b)
 		switch {
-		case f.lines[line]:
-			m := fenceRe.FindStringSubmatch(s)
+		case f.kind(line) == fenceLine:
+			_, info, _ := fence(s)
 			label := "──"
-			if len(m) > 2 && m[2] != "" {
-				label += " " + m[2] + " "
+			if info != "" {
+				label += " " + info + " "
 			}
 			fill := max(width-1-utf8.RuneCountInString(label), 0)
 			conceal(ls, le, label+strings.Repeat("─", fill), style("comment"))
 			continue
-		case f.inside[line]:
+		case f.kind(line) == insideFence:
 			continue
 		case f.tables[line] != nil && isRow(s):
+			f.tables[line].measure(t)
 			renderRow(s, ls, le, line, f.tables[line], style, conceal, high)
 			continue
 		case ruleRe.MatchString(s):
