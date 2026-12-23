@@ -542,8 +542,8 @@ var (
 	ActionDeleteCharBack = action("delete-char-back", func(c *Context, _ int) { c.Operate(OpDelete, MotionLeft) })
 	ActionDeleteToEnd    = action("delete-to-end", func(c *Context, _ int) { c.Operate(OpDelete, MotionLineEnd) })
 	ActionChangeToEnd    = action("change-to-end", func(c *Context, _ int) { c.Operate(OpChange, MotionLineEnd) })
-	ActionInsert         = action("insert", func(c *Context, _ int) { c.SetMode(c.e.Insert) })
-	ActionAppend         = action("append", func(c *Context, _ int) {
+	ActionInsert         = action("insert", func(c *Context, n int) { c.e.startInsert(c, n, false) })
+	ActionAppend         = action("append", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := s.Head
 			if p < lineEnd(t, p) {
@@ -551,32 +551,32 @@ var (
 			}
 			return edit{R: Range{p, p}, Cursor: p}
 		})
-		c.SetMode(c.e.Insert)
+		c.e.startInsert(c, n, false)
 	})
-	ActionInsertLineStart = action("insert-line-start", func(c *Context, _ int) {
+	ActionInsertLineStart = action("insert-line-start", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := firstNonBlank(t, s.Head)
 			return edit{R: Range{p, p}, Cursor: p}
 		})
-		c.SetMode(c.e.Insert)
+		c.e.startInsert(c, n, false)
 	})
-	ActionAppendLineEnd = action("append-line-end", func(c *Context, _ int) {
+	ActionAppendLineEnd = action("append-line-end", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := lineEnd(t, s.Head)
 			return edit{R: Range{p, p}, Cursor: p}
 		})
-		c.SetMode(c.e.Insert)
+		c.e.startInsert(c, n, false)
 	})
-	ActionOpenBelow = action("open-below", func(c *Context, _ int) {
+	ActionOpenBelow = action("open-below", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			end := lineEnd(t, s.Head)
 			ins := append(lineBreak(t, end), c.e.autoIndent(t, s.Head, false)...)
 			return edit{R: Range{end, end}, Ins: ins, Cursor: end + int64(len(ins))}
 		})
 		c.e.markAutoIndent(c)
-		c.SetMode(c.e.Insert)
+		c.e.startInsert(c, n, true)
 	})
-	ActionOpenAbove = action("open-above", func(c *Context, _ int) {
+	ActionOpenAbove = action("open-above", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			start := lineStart(t, s.Head)
 			ind := c.e.autoIndent(t, s.Head, true)
@@ -584,7 +584,7 @@ var (
 			return edit{R: Range{start, start}, Ins: ins, Cursor: start + int64(len(ind))}
 		})
 		c.e.markAutoIndent(c)
-		c.SetMode(c.e.Insert)
+		c.e.startInsert(c, n, true)
 	})
 	ActionUndo      = historyAction("undo", (*Buffer).Undo, "already at oldest change")
 	ActionRedo      = historyAction("redo", (*Buffer).Redo, "already at newest change")
@@ -598,6 +598,7 @@ var (
 
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
 		c.e.dropUnusedIndent(c)
+		c.e.repeatInsert(c)
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := s.Head
 			if p > lineStart(t, p) {
@@ -896,4 +897,63 @@ func (e *Editor) dropUnusedIndent(c *Context) {
 	if len(cs) > 0 {
 		b.ReplaceMany(cs)
 	}
+}
+
+// startInsert enters insert mode remembering where each cursor starts
+// inserting, so a count repeats the text typed (3ix, 3ofoo).
+func (e *Editor) startInsert(c *Context, count int, line bool) {
+	e.clearInsertStart()
+	if count > 1 {
+		b := c.Buffer()
+		e.insBuf, e.insCount, e.insLine = b, count, line
+		t := b.Text()
+		for _, s := range c.Window().Selections() {
+			start := s.Head
+			if line {
+				start = lineStart(t, s.Head)
+			}
+			e.insMarks = append(e.insMarks, b.Marks().Add(start, text.Left))
+		}
+	}
+	c.SetMode(e.Insert)
+}
+
+func (e *Editor) clearInsertStart() {
+	if e.insBuf != nil {
+		for _, m := range e.insMarks {
+			e.insBuf.Marks().Remove(m)
+		}
+	}
+	e.insBuf, e.insMarks, e.insCount, e.insLine = nil, nil, 0, false
+}
+
+// repeatInsert inserts what each cursor typed count-1 more times.
+func (e *Editor) repeatInsert(c *Context) {
+	defer e.clearInsertStart()
+	b := c.Buffer()
+	sels := c.Window().Selections()
+	if e.insBuf != b || e.insCount < 2 || len(e.insMarks) != len(sels) {
+		return
+	}
+	t := b.Text()
+	edits := make([]edit, len(sels))
+	for i, s := range sels {
+		start, ok := b.Marks().Get(e.insMarks[i])
+		if !ok || start > s.Head {
+			return
+		}
+		typed, err := t.Bytes(start, s.Head-start)
+		if err != nil {
+			return
+		}
+		unit := typed
+		at := s.Head
+		if e.insLine {
+			unit = append(lineBreak(t, lineEnd(t, s.Head)), typed...)
+			at = lineEnd(t, s.Head)
+		}
+		ins := bytes.Repeat(unit, e.insCount-1)
+		edits[i] = edit{R: Range{at, at}, Ins: ins, Cursor: at + int64(len(ins))}
+	}
+	applyEdits(c, edits)
 }

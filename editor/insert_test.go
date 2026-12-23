@@ -57,3 +57,18 @@ func TestUnusedIndentDropped(t *testing.T) {
 		}
 	}
 }
+
+func TestCountedInsert(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|a\n", "3ix<Esc>", "xxxa\n"},
+		{"|a\n", "2Ab<Esc>", "abb\n"},
+		{"|a\n", "3oz<Esc>", "a\nz\nz\nz\n"},
+		{"|a\n", "2Oz<Esc>", "z\nz\na\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+}

@@ -153,6 +153,11 @@ type Editor struct {
 	// session (dropUnusedIndent).
 	aiBuf   *Buffer
 	aiMarks []text.Mark
+	// Where a counted insert started (startInsert).
+	insBuf   *Buffer
+	insMarks []text.Mark
+	insCount int
+	insLine  bool
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
