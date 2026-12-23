@@ -11,6 +11,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -25,7 +26,17 @@ import (
 
 // Run starts the editor with packages and the command line arguments,
 // and exits the program when it quits (with status 1 on an error).
+//
+// With --check-config it only installs the packages and reports
+// configuration errors.
 func Run(pkgs ...editor.Package) {
+	if len(os.Args) == 2 && os.Args[1] == "--check-config" {
+		if err := Check(pkgs...); err != nil {
+			fmt.Fprintln(os.Stderr, "vii:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	e, err := New(os.Args[1:], pkgs...)
 	if err == nil {
 		err = Main(e)
@@ -43,6 +54,9 @@ const usage = "usage: vii [+line] [file ...]"
 // one at line N — with the real file system and clipboard, and installs
 // pkgs.
 func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
+	if err := errors.Join(configErrors...); err != nil {
+		return nil, err
+	}
 	var files []string
 	line := 0
 	for i, a := range args {
@@ -92,6 +106,15 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 		e.Execute(strconv.Itoa(line))
 	}
 	return e, nil
+}
+
+// Check reports settings errors (Configure) and installs pkgs in an
+// editor without files, reporting conflicts.
+func Check(pkgs ...editor.Package) error {
+	if err := errors.Join(configErrors...); err != nil {
+		return err
+	}
+	return editor.New(editor.NewBuffer("", text.FromBytes(nil))).Use(pkgs...)
 }
 
 // Main runs e in the terminal until it quits, then closes it.
