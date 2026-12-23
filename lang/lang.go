@@ -49,7 +49,30 @@ func All() []*editor.Language {
 	}
 }
 
-// Bundle installs the language definitions.
+// Get returns the definition of a language by name, or nil.
+func Get(name string) *editor.Language {
+	for _, l := range All() {
+		if l.Name == name {
+			return l
+		}
+	}
+	return nil
+}
+
+// Add registers the named languages with the editor (language packages
+// call it for the languages they serve).
+func Add(e *editor.Editor, names ...string) {
+	for _, n := range names {
+		if e.Language(n) != nil {
+			continue
+		}
+		if l := Get(n); l != nil {
+			e.AddLanguage(l)
+		}
+	}
+}
+
+// Bundle installs every language definition.
 func Bundle() editor.Package {
 	return editor.PackageFunc("lang", func(e *editor.Editor) error {
 		for _, l := range All() {
