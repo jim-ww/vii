@@ -83,9 +83,17 @@ func (g *Grid) Clear() {
 // Cell returns the cell at x, y.
 func (g *Grid) Cell(x, y int) *Cell { return &g.Cells[y*g.W+x] }
 
-// set writes one already segmented cell of width w at x, y.
+// set writes one already segmented cell of width w at x, y. ASCII
+// expansions (a tab's spaces, ^X, <xx>) become one cell per character:
+// a terminal paints only a cell's first character.
 func (g *Grid) set(x, y int, s string, w int, st Style) {
 	i := y*g.W + x
+	if w > 1 && len(s) == w && s[0] < utf8.RuneSelf {
+		for j := 0; j < w; j++ {
+			g.Cells[i+j] = Cell{asciiStrings[s[j]&0x7f], 1, st}
+		}
+		return
+	}
 	g.Cells[i] = Cell{s, w, st}
 	for j := 1; j < w; j++ {
 		g.Cells[i+j] = Cell{Width: 0, Style: st}

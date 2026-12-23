@@ -82,3 +82,16 @@ func TestRenderInsertCursor(t *testing.T) {
 		t.Fatalf("cursor %v at %d", g.Cursor, g.CursorX)
 	}
 }
+
+// Every cell of a tab or a ^X must be its own grid cell, or the terminal
+// keeps stale content in the others.
+func TestExpansionsFillCells(t *testing.T) {
+	e := newEditor(t, "|\tx\x01")
+	g := render(e, 20, 4)
+	for x := 0; x < 11; x++ {
+		c := g.Cell(x, 0)
+		if c.Width != 1 || c.Str == "" {
+			t.Fatalf("cell %d = %+v", x, c)
+		}
+	}
+}
