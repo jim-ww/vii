@@ -117,33 +117,69 @@ func (b *Buffer) resolve(s storedDecoration) Decoration {
 }
 
 // visibleDecorations collects pushed and pulled decorations overlapping
-// r, sorted by start then priority.
+// r, sorted by start then priority (then source order).
 func (e *Editor) visibleDecorations(w *Window, r Range) []Decoration {
-	var out []Decoration
-	for name, src := range w.buf.decor {
-		for _, s := range src {
+	var lists [][]Decoration
+	total := 0
+	add := func(ds []Decoration) {
+		if len(ds) == 0 {
+			return
+		}
+		if !slices.IsSortedFunc(ds, cmpDecoration) {
+			slices.SortStableFunc(ds, cmpDecoration)
+		}
+		lists = append(lists, ds)
+		total += len(ds)
+	}
+	names := make([]string, 0, len(w.buf.decor))
+	for name := range w.buf.decor {
+		names = append(names, name)
+	}
+	slices.Sort(names) // a fixed order for ties
+	for _, name := range names {
+		var ds []Decoration
+		for _, s := range w.buf.decor[name] {
 			d := w.buf.resolve(s)
 			if d.Range.Start <= r.End && d.Range.End >= r.Start {
 				d.Source = name
-				out = append(out, d)
+				ds = append(ds, d)
 			}
 		}
+		add(ds)
 	}
 	c := e.ctx()
 	for _, nd := range e.decorators {
-		n := len(out)
-		out = append(out, nd.fn(c, w, r)...)
-		for i := n; i < len(out); i++ {
-			out[i].Source = nd.name
+		ds := nd.fn(c, w, r)
+		for i := range ds {
+			ds[i].Source = nd.name
 		}
+		add(ds)
 	}
-	slices.SortStableFunc(out, func(a, b Decoration) int {
-		if n := cmp.Compare(a.Range.Start, b.Range.Start); n != 0 {
-			return n
+	if len(lists) == 1 {
+		return lists[0]
+	}
+	// Merge the sorted lists; ties go to the earlier list, as a stable
+	// sort of their concatenation would.
+	out := make([]Decoration, 0, total)
+	pos := make([]int, len(lists))
+	for len(out) < total {
+		best := -1
+		for i, l := range lists {
+			if pos[i] < len(l) && (best < 0 || cmpDecoration(l[pos[i]], lists[best][pos[best]]) < 0) {
+				best = i
+			}
 		}
-		return cmp.Compare(a.Priority, b.Priority)
-	})
+		out = append(out, lists[best][pos[best]])
+		pos[best]++
+	}
 	return out
+}
+
+func cmpDecoration(a, b Decoration) int {
+	if n := cmp.Compare(a.Range.Start, b.Range.Start); n != 0 {
+		return n
+	}
+	return cmp.Compare(a.Priority, b.Priority)
 }
 
 // SearchHighlight is a decorator highlighting matches of the last search
