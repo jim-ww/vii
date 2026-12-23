@@ -594,6 +594,9 @@ func substitute(c *Context) error {
 		return nil
 	}
 	if strings.Contains(flags, "c") {
+		if c.e.askKey != nil {
+			return errors.New("the c flag asks one match at a time; not with :g or :cdo")
+		}
 		confirmEdits(c, edits, string(rep))
 		return nil
 	}

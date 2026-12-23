@@ -316,3 +316,16 @@ func TestSubstituteConfirm(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstituteConfirmInGlobal(t *testing.T) {
+	e := newEditor(t, "|a\na\n")
+	typeKeys(t, e, ":g/a/s/a/X/c<CR>")
+	typeKeys(t, e, "y")
+	if e.Asking() {
+		t.Fatal("still asking")
+	}
+	typeKeys(t, e, "ix<Esc>u")
+	if got := e.Window().Buffer().Text().String(); got != "X\na\n" {
+		t.Fatalf("undo after :g with c: %q", got)
+	}
+}
