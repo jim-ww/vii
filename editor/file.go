@@ -17,6 +17,109 @@ type FS interface {
 	Save(path string, write func(io.Writer) error) error
 }
 
+// StatFS is an FS that can report a file's size and modification time,
+// so buffers notice changes made by other programs.
+type StatFS interface {
+	FS
+	Stat(path string) (fs.FileInfo, error)
+}
+
+// diskState identifies a version of a file on disk.
+type diskState struct {
+	size  int64
+	mtime int64
+	ok    bool
+}
+
+func statOf(fsys FS, path string) diskState {
+	sfs, ok := fsys.(StatFS)
+	if !ok {
+		return diskState{}
+	}
+	fi, err := sfs.Stat(path)
+	if err != nil {
+		return diskState{}
+	}
+	return diskState{fi.Size(), fi.ModTime().UnixNano(), true}
+}
+
+// ChangedOnDisk reports whether the file was changed (or created) by
+// something else since the buffer last read or wrote it. It needs an
+// FS implementing StatFS.
+func (b *Buffer) ChangedOnDisk(fsys FS) bool {
+	if b.Path == "" {
+		return false
+	}
+	now := statOf(fsys, b.Path)
+	return now.ok && now != b.disk
+}
+
+// Reload replaces the text with the file's current contents as one
+// undoable edit covering only what differs, so marks and cursors outside
+// the change keep their places.
+func (b *Buffer) Reload(fsys FS) error {
+	f, err := fsys.Open(b.Path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	state := statOf(fsys, b.Path)
+	nt := text.New(f, 0)
+	ot := b.Text()
+	pre := commonPrefix(ot, nt)
+	suf := commonSuffix(ot, nt, pre)
+	ins, err := nt.Bytes(pre, nt.Size()-suf-pre)
+	if err != nil {
+		return err
+	}
+	if del := ot.Size() - suf - pre; del > 0 || len(ins) > 0 {
+		b.Replace(pre, del, ins)
+		b.Commit()
+	}
+	b.newFile = false
+	b.MarkSaved()
+	b.disk = state
+	return nil
+}
+
+func commonPrefix(a, b text.Text) int64 {
+	var ba, bb [32 << 10]byte
+	n := min(a.Size(), b.Size())
+	var off int64
+	for off < n {
+		k := min(int64(len(ba)), n-off)
+		a.ReadAt(ba[:k], off)
+		b.ReadAt(bb[:k], off)
+		for i := int64(0); i < k; i++ {
+			if ba[i] != bb[i] {
+				return off + i
+			}
+		}
+		off += k
+	}
+	return n
+}
+
+// commonSuffix returns the length of the common suffix not overlapping
+// the first pre bytes.
+func commonSuffix(a, b text.Text, pre int64) int64 {
+	var ba, bb [32 << 10]byte
+	n := min(a.Size(), b.Size()) - pre
+	var done int64
+	for done < n {
+		k := min(int64(len(ba)), n-done)
+		a.ReadAt(ba[:k], a.Size()-done-k)
+		b.ReadAt(bb[:k], b.Size()-done-k)
+		for i := k - 1; i >= 0; i-- {
+			if ba[i] != bb[i] {
+				return done + (k - 1 - i)
+			}
+		}
+		done += k
+	}
+	return n
+}
+
 // File is an open file. It must keep serving the bytes it had when
 // opened, even after the file is replaced on disk (an open handle to the
 // old file does this).
@@ -39,6 +142,7 @@ func OpenBuffer(fsys FS, path string) (*Buffer, error) {
 	}
 	b := NewBuffer(path, text.New(f, 0))
 	b.files = append(b.files, f)
+	b.disk = statOf(fsys, path)
 	return b, nil
 }
 
@@ -57,6 +161,7 @@ func (b *Buffer) Save(fsys FS) error {
 	}
 	b.newFile = false
 	b.MarkSaved()
+	b.disk = statOf(fsys, b.Path)
 	return nil
 }
 
