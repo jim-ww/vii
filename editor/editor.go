@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -48,6 +49,11 @@ type Editor struct {
 	Wrap bool
 	// Gutter is the columns left of the text, in order.
 	Gutter []GutterColumn
+	// TaskTimeout bounds background tasks that set no timeout.
+	TaskTimeout time.Duration
+	// CallbackBudget is how long a main-loop callback may take before
+	// the watchdog reports it.
+	CallbackBudget time.Duration
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// StatusLine draws each window's status line; nil means
@@ -108,6 +114,7 @@ type Editor struct {
 	layout      Layout
 	subscribers []func(*Context, Event)
 	decorators  []namedDecorator
+	loop        loop
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -132,6 +139,9 @@ func New(b *Buffer) *Editor {
 	e.Indent = "\t"
 	e.AutoIndent = CopyIndent
 	e.Wrap = true
+	e.TaskTimeout = 30 * time.Second
+	e.CallbackBudget = 50 * time.Millisecond
+	e.loop.init()
 	e.win = NewWindow(b)
 	e.layout = Leaf(e.win)
 	e.AddBuffer(b)
@@ -214,8 +224,13 @@ func (e *Editor) visual() bool {
 // none.
 func (e *Editor) Recording() rune { return e.macroReg }
 
-// Handle processes one input event.
+// Handle processes one input event. While a BlockEdits task runs, input
+// is held back and handled when it is done.
 func (e *Editor) Handle(ev Input) {
+	if e.blocked() {
+		e.loop.held = append(e.loop.held, ev)
+		return
+	}
 	if e.macroReg != 0 && e.macroDepth == 0 {
 		switch ev := ev.(type) {
 		case Key:

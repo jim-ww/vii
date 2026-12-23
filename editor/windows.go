@@ -213,6 +213,7 @@ func (e *Editor) CloseBuffer(b *Buffer, force bool) error {
 		e.Show(w, next)
 		w.alt = nil
 	}
+	e.cancelBufferTasks(b)
 	b.dropView()
 	b.Close()
 	e.emit(BufferClosed{b})

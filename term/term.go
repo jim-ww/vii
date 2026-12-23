@@ -37,12 +37,16 @@ func Run(e *editor.Editor) error {
 			suspend(s)
 		}
 		r.draw()
-		ev, ok := <-q
-		if !ok {
-			return nil
+		select {
+		case ev, ok := <-q:
+			if !ok {
+				return nil
+			}
+			r.handle(ev)
+		case <-e.Wake():
 		}
-		r.handle(ev)
-		// Handle everything already queued before drawing again.
+		// Input first: everything already queued, then background
+		// results, then one redraw.
 	drain:
 		for !e.Quitting() {
 			select {
@@ -55,6 +59,7 @@ func Run(e *editor.Editor) error {
 				break drain
 			}
 		}
+		e.RunPosted()
 	}
 	return nil
 }
