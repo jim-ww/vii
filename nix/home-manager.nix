@@ -93,6 +93,7 @@ let
     statusline = spec "x/statusline" "statusline" "statusline.Defaults()" [ ] "a status line with servers, diagnostic counts and position";
     readline = spec "x/readline" "readline" null [ ] "readline word keys in insert mode";
     run = spec "x/run" "run" "run.Defaults()" [ ] "keys running interactive programs (shell, file manager)";
+    delve = spec "x/delve" "delve" "delve.Defaults()" [ pkgs.delve ] "Go breakpoints, delve and go test keys";
   };
 
   settingsType = lib.types.attrsOf lib.types.anything;
