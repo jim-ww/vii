@@ -11,7 +11,13 @@ import "github.com/jim-ww/vii/text"
 // them as one undo state. An insert session or a normal-mode command is
 // one group.
 type Buffer struct {
-	Name string
+	// Path is the file the buffer is saved to; empty for scratch buffers.
+	Path string
+
+	// files stay open while any undo state may read from them; a saved
+	// file replaced on disk keeps serving its old bytes.
+	files   []File
+	newFile bool
 
 	text    text.Text
 	hist    *text.History
@@ -20,10 +26,14 @@ type Buffer struct {
 	version uint64
 }
 
-// NewBuffer returns a buffer holding t.
-func NewBuffer(name string, t text.Text) *Buffer {
-	return &Buffer{Name: name, text: t, hist: text.NewHistory(t)}
+// NewBuffer returns a buffer holding t, saved to path.
+func NewBuffer(path string, t text.Text) *Buffer {
+	return &Buffer{Path: path, text: t, hist: text.NewHistory(t)}
 }
+
+// NewFile reports whether the buffer's file did not exist when opened
+// and has not been saved yet.
+func (b *Buffer) NewFile() bool { return b.newFile }
 
 // Text returns the current content, including uncommitted edits.
 func (b *Buffer) Text() text.Text { return b.text }
