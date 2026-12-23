@@ -75,3 +75,16 @@ func TestVisualLineEndIncludesBreak(t *testing.T) {
 		t.Fatalf("v$y on the last line: %q", r.Joined())
 	}
 }
+
+func TestVisualReplace(t *testing.T) {
+	e := newEditor(t, "|ab日\ncd\n")
+	typeKeys(t, e, "vjrx")
+	if got := e.Window().Buffer().Text().String(); got != "xxx\nxd\n" {
+		t.Fatalf("vjrx: %q", got)
+	}
+	e = newEditor(t, "|ab\ncd\nef\n")
+	typeKeys(t, e, "Vjr-")
+	if got := e.Window().Buffer().Text().String(); got != "--\n--\nef\n" {
+		t.Fatalf("Vjr-: %q", got)
+	}
+}

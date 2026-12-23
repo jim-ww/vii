@@ -90,6 +90,34 @@ func (e *Editor) leaveVisualKeepHead() {
 var (
 	ActionVisual     = enterVisual(func(e *Editor) *Mode { return e.Visual })
 	ActionVisualLine = enterVisual(func(e *Editor) *Mode { return e.VisualLine })
+	// ActionVisualReplace replaces every character of the selections
+	// (not line breaks) with the typed one.
+	ActionVisualReplace = &Action{Name: "visual-replace", Arg: true, Fn: func(c *Context, _ int) {
+		e := c.e
+		ranges, _ := e.selectionRanges()
+		e.leaveVisual()
+		ch := []byte(string(c.Arg()))
+		t := c.Text()
+		var cs []Change
+		for _, r := range mergeRanges(ranges) {
+			b, err := t.Bytes(r.Start, r.End-r.Start)
+			if err != nil {
+				return
+			}
+			var out []byte
+			for len(b) > 0 {
+				cl, rest, _ := firstCluster(b, -1)
+				if cl[0] == '\n' || cl[0] == '\r' {
+					out = append(out, cl...)
+				} else {
+					out = append(out, ch...)
+				}
+				b = rest
+			}
+			cs = append(cs, Change{Off: r.Start, Del: r.End - r.Start, Ins: out})
+		}
+		c.Buffer().ReplaceMany(cs)
+	}}
 	ActionVisualExit = &Action{Name: "visual-exit", NoRepeat: true, Fn: func(c *Context, _ int) {
 		c.e.leaveVisualKeepHead()
 	}}
@@ -173,7 +201,7 @@ func installVisual(e *Editor, must func(error)) {
 			"<Esc>": ActionVisualExit, "v": ActionVisual, "V": ActionVisualLine, "o": ActionVisualSwap,
 			"x": OpDelete, "<Del>": OpDelete, "s": OpChange, "u": OpLower, "U": OpUpper, "~": OpToggleCase,
 			"J": ActionJoin, "gJ": ActionJoinRaw, "I": ActionVisualInsert, "A": ActionVisualAppend,
-			"p": ActionVisualPut, "P": ActionVisualPut,
+			"p": ActionVisualPut, "P": ActionVisualPut, "r": ActionVisualReplace,
 		} {
 			must(m.Keys.Bind(keys, b))
 		}
