@@ -152,6 +152,7 @@ func fakeServer() {
 				"textDocumentSync": 1, "hoverProvider": true, "definitionProvider": true,
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "renameProvider": true, "positionEncoding": "utf-8",
+				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"("}},
 			}})
 		case "textDocument/didOpen":
 			td := p["textDocument"].(map[string]any)
@@ -161,6 +162,8 @@ func fakeServer() {
 			changes := p["contentChanges"].([]any)
 			docs[uriOf()] = changes[len(changes)-1].(map[string]any)["text"].(string)
 			publish(uriOf())
+		case "textDocument/signatureHelp":
+			reply(map[string]any{"signatures": []map[string]any{{"label": "hello(a int, b string)", "parameters": []map[string]any{{"label": []int{6, 11}}, {"label": "b string"}}}}, "activeParameter": 1})
 		case "textDocument/hover":
 			reply(map[string]any{"contents": map[string]any{"kind": "markdown", "value": "```go\nfunc hello()\n```"}})
 		case "textDocument/definition":
@@ -291,6 +294,11 @@ func TestFakeServer(t *testing.T) {
 		t.Fatalf("cursor on %q, want the placeholder a", c)
 	}
 	press(t, e, "<Esc>")
+
+	// Signature help after (.
+	press(t, e, "ohello(")
+	wait(t, e, "signature help", func() bool { return e.Message() == "hello(a int, ‹b string›)" })
+	press(t, e, "<Esc>u")
 
 	// Rename through a workspace edit.
 	press(t, e, "gg")

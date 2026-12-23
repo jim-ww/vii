@@ -70,6 +70,16 @@ func has(raw json.RawMessage) bool {
 	return s != "" && s != "false" && s != "null"
 }
 
+// signatureTriggers returns the characters that request signature help.
+func (c capabilities) signatureTriggers() []string {
+	var p struct {
+		TriggerCharacters   []string `json:"triggerCharacters"`
+		RetriggerCharacters []string `json:"retriggerCharacters"`
+	}
+	json.Unmarshal(c.SignatureHelp, &p)
+	return append(p.TriggerCharacters, p.RetriggerCharacters...)
+}
+
 // triggerCharacters returns the completion trigger characters.
 func (c capabilities) triggerCharacters() []string {
 	var p struct {

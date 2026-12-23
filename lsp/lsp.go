@@ -54,6 +54,9 @@ type Server struct {
 type Keys struct {
 	Hover, Definition, Declaration, TypeDefinition, Implementation, References string
 	Rename, CodeAction, Symbols, Format, Complete, ToggleHints                 string
+	// Signature shows signature help in insert mode; it also appears
+	// after the server's trigger characters (( and , usually).
+	Signature string
 }
 
 // Config configures the client. Servers are added with Add, usually by
@@ -78,7 +81,7 @@ func Defaults() Config {
 		Keys: Keys{
 			Hover: "K", Definition: "gd", Declaration: "gD", TypeDefinition: "grt", Implementation: "gri",
 			References: "grr", Rename: "grn", CodeAction: "gra", Symbols: "gO", Format: "<Space>f", Complete: "<C-Space>",
-			ToggleHints: "<Space>ih",
+			ToggleHints: "<Space>ih", Signature: "<C-s>",
 		},
 		AutoComplete:   true,
 		CompleteDelay:  30 * time.Millisecond,

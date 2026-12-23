@@ -441,6 +441,16 @@ func (l *LSP) changed(ctx *editor.Context, ev editor.BufferChanged) {
 	}
 	typed, _ := ev.New.Bytes(ev.Edits[0].Off, 1)
 	ch := string(typed)
+	for _, cl := range l.byBuf[b] {
+		if slices.Contains(cl.caps.signatureTriggers(), ch) {
+			ctx.Debounce("lsp-signature", 50*time.Millisecond, func(c *editor.Context) {
+				if c.InInsert() && c.Buffer() == b {
+					l.signature(c, true)
+				}
+			})
+			break
+		}
+	}
 	trigger := false
 	for _, cl := range l.byBuf[b] {
 		if slices.Contains(cl.caps.triggerCharacters(), ch) {
@@ -476,34 +486,44 @@ func (l *LSP) toggleHints(c *editor.Context) {
 
 func (l *LSP) bind(e *editor.Editor) error {
 	k := l.cfg.Keys
-	normal := map[string]func(c *editor.Context){
-		k.Hover: l.hover,
-		k.Definition: func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/definition", func(c capabilities) json.RawMessage { return c.Definition }, "definition")
-		},
-		k.Declaration: func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/declaration", func(c capabilities) json.RawMessage { return c.Declaration }, "declaration")
-		},
-		k.TypeDefinition: func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/typeDefinition", func(c capabilities) json.RawMessage { return c.TypeDefinition }, "type definition")
-		},
-		k.Implementation: func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/implementation", func(c capabilities) json.RawMessage { return c.Implementation }, "implementation")
-		},
-		k.References: func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
-		},
-		k.Rename:      l.rename,
-		k.CodeAction:  l.codeActions,
-		k.Symbols:     l.symbols,
-		k.Format:      func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
-		k.ToggleHints: l.toggleHints,
+	type named struct {
+		name string
+		fn   func(c *editor.Context)
 	}
-	for keys, fn := range normal {
+	normal := map[string]named{
+		k.Hover: {"lsp-hover", l.hover},
+		k.Definition: {"lsp-definition", func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/definition", func(c capabilities) json.RawMessage { return c.Definition }, "definition")
+		}},
+		k.Declaration: {"lsp-declaration", func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/declaration", func(c capabilities) json.RawMessage { return c.Declaration }, "declaration")
+		}},
+		k.TypeDefinition: {"lsp-type-definition", func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/typeDefinition", func(c capabilities) json.RawMessage { return c.TypeDefinition }, "type definition")
+		}},
+		k.Implementation: {"lsp-implementation", func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/implementation", func(c capabilities) json.RawMessage { return c.Implementation }, "implementation")
+		}},
+		k.References: {"lsp-references", func(c *editor.Context) {
+			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
+		}},
+		k.Rename:      {"lsp-rename", l.rename},
+		k.CodeAction:  {"lsp-code-action", l.codeActions},
+		k.Symbols:     {"lsp-symbols", l.symbols},
+		k.Format:      {"lsp-format", func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) }},
+		k.ToggleHints: {"lsp-toggle-hints", l.toggleHints},
+	}
+	for keys, n := range normal {
 		if keys == "" {
 			continue
 		}
-		if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: "lsp", NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
+		fn := n.fn
+		if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: n.name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
+			return err
+		}
+	}
+	if k.Signature != "" {
+		if err := e.Insert.Keys.Bind(k.Signature, &editor.Action{Name: "lsp-signature", Fn: func(c *editor.Context, _ int) { l.signature(c, false) }}); err != nil {
 			return err
 		}
 	}
@@ -560,4 +580,84 @@ func (l *LSP) restart(c *editor.Context) {
 		l.forget(c, cl)
 	}
 	c.Editor().Reattach(b)
+}
+
+// signature shows the signature of the call at the cursor in the
+// message line, the active parameter between ‹ and ›. auto stays quiet
+// when there is none.
+func (l *LSP) signature(c *editor.Context, auto bool) {
+	cs := l.clientsFor(c.Buffer(), func(c capabilities) json.RawMessage { return c.SignatureHelp })
+	if len(cs) == 0 {
+		if !auto {
+			c.Message("no language server for signature help")
+		}
+		return
+	}
+	cl := cs[0]
+	cl.call("textDocument/signatureHelp", cursorParams(c, cl), func(ctx *editor.Context, res json.RawMessage, err error) {
+		var sh struct {
+			Signatures []struct {
+				Label           string `json:"label"`
+				ActiveParameter *int   `json:"activeParameter"`
+				Parameters      []struct {
+					Label json.RawMessage `json:"label"`
+				} `json:"parameters"`
+			} `json:"signatures"`
+			ActiveSignature int `json:"activeSignature"`
+			ActiveParameter int `json:"activeParameter"`
+		}
+		if err != nil || json.Unmarshal(res, &sh) != nil || len(sh.Signatures) == 0 {
+			if !auto {
+				ctx.Message("no signature help")
+			}
+			return
+		}
+		sig := sh.Signatures[min(max(sh.ActiveSignature, 0), len(sh.Signatures)-1)]
+		active := sh.ActiveParameter
+		if sig.ActiveParameter != nil {
+			active = *sig.ActiveParameter
+		}
+		label := sig.Label
+		if active >= 0 && active < len(sig.Parameters) {
+			if start, end, ok := paramRange(label, sig.Parameters[active].Label, cl.enc); ok {
+				label = label[:start] + "‹" + label[start:end] + "›" + label[end:]
+			}
+		}
+		ctx.Message("%s", label)
+	})
+}
+
+// paramRange finds a parameter in a signature label: a string to look
+// for, or [start, end) offsets in the position encoding's units.
+func paramRange(label string, raw json.RawMessage, enc encoding) (int, int, bool) {
+	var name string
+	if json.Unmarshal(raw, &name) == nil {
+		i := strings.Index(label, name)
+		return i, i + len(name), i >= 0 && name != ""
+	}
+	var r [2]int
+	if json.Unmarshal(raw, &r) != nil || r[0] > r[1] {
+		return 0, 0, false
+	}
+	start, end := unitsToByte(label, r[0], enc), unitsToByte(label, r[1], enc)
+	return start, end, start >= 0 && end >= start && end <= len(label)
+}
+
+// unitsToByte converts an offset in enc's units within s to bytes.
+func unitsToByte(s string, units int, enc encoding) int {
+	if enc == utf8enc {
+		return min(units, len(s))
+	}
+	n := 0
+	for i, r := range s {
+		if n >= units {
+			return i
+		}
+		if enc == utf16 && r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return len(s)
 }
