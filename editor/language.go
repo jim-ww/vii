@@ -149,12 +149,16 @@ func (b *Buffer) Attached() []string { return b.attached }
 func (e *Editor) detect(b *Buffer) {
 	head, _ := b.Text().Bytes(0, min(b.Text().Size(), 256))
 	lang := e.DetectLanguage(b.Path, head)
-	if lang != b.lang || b.attached == nil {
+	changed := lang != b.lang
+	if changed || b.attached == nil {
 		b.lang = lang
 		b.attached = []string{}
 		b.attachedSet = map[*contribution]bool{}
 	}
 	e.attach(b)
+	if changed {
+		e.emit(LanguageChanged{b})
+	}
 }
 
 // Reattach runs b's contributions again (after a server restart).

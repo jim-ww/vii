@@ -39,6 +39,10 @@ type (
 	LayoutChanged struct{}
 	// Closing: the editor is shutting down (Editor.Close).
 	Closing struct{}
+	// LanguageChanged: a buffer's language was detected or changed
+	// (a language registered after the buffer was opened, a renamed
+	// file).
+	LanguageChanged struct{ Buffer *Buffer }
 	// FocusGained: the terminal got focus back, or an interactive
 	// program (Context.RunInteractive) returned; files may have changed.
 	FocusGained struct{}
@@ -50,17 +54,18 @@ type (
 	}
 )
 
-func (BufferOpened) editorEvent()  {}
-func (BufferClosed) editorEvent()  {}
-func (BufferShown) editorEvent()   {}
-func (BufferSaved) editorEvent()   {}
-func (WindowOpened) editorEvent()  {}
-func (WindowClosed) editorEvent()  {}
-func (FocusChanged) editorEvent()  {}
-func (LayoutChanged) editorEvent() {}
-func (Closing) editorEvent()       {}
-func (FocusGained) editorEvent()   {}
-func (Yanked) editorEvent()        {}
+func (BufferOpened) editorEvent()    {}
+func (BufferClosed) editorEvent()    {}
+func (BufferShown) editorEvent()     {}
+func (BufferSaved) editorEvent()     {}
+func (WindowOpened) editorEvent()    {}
+func (WindowClosed) editorEvent()    {}
+func (FocusChanged) editorEvent()    {}
+func (LayoutChanged) editorEvent()   {}
+func (Closing) editorEvent()         {}
+func (FocusGained) editorEvent()     {}
+func (LanguageChanged) editorEvent() {}
+func (Yanked) editorEvent()          {}
 
 // Close tells packages the editor is shutting down (they save state and
 // stop servers) and releases the buffers' files. Call it once, after the

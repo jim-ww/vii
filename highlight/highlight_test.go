@@ -70,3 +70,29 @@ func TestChroma(t *testing.T) {
 	chroma.Engine{}.Highlight(context.Background(), "go", []byte("package x"))
 	testEngine(t, chroma.Engine{})
 }
+
+// Highlighting installed before the buffer's language is known starts
+// once a later package registers the language.
+func TestLanguageAddedLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct{ path, src string }{
+			{"flake.nix", "{ x = \"s\"; # c\n}\n"}, // chroma
+			{"main.go", "// c\npackage main\n"},  // tree-sitter
+		} {
+			e := editor.New(editor.NewBuffer(tc.path, text.FromBytes([]byte(tc.src))))
+			if err := e.Use(highlight.Bundle(treesitter.New(), chroma.Engine{}), lang.Bundle()); err != nil {
+				t.Fatal(err)
+			}
+			run(e)
+			g := editor.NewGrid(40, 6)
+			e.Render(g)
+			styled := false
+			for _, c := range g.Cells {
+				styled = styled || c.Style.Fg != 0
+			}
+			if !styled {
+				t.Errorf("%s: not highlighted", tc.path)
+			}
+		}
+	})
+}

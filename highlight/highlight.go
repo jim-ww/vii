@@ -264,6 +264,12 @@ func (h *highlighter) event(c *editor.Context, ev editor.Event) {
 	switch ev := ev.(type) {
 	case editor.BufferOpened:
 		h.start(c.Editor(), ev.Buffer)
+	case editor.LanguageChanged:
+		if st := h.states[ev.Buffer]; st != nil && st.session != nil && !st.running {
+			st.session.Close()
+		}
+		delete(h.states, ev.Buffer)
+		h.start(c.Editor(), ev.Buffer)
 	case editor.BufferClosed:
 		if st := h.states[ev.Buffer]; st != nil && st.session != nil && !st.running {
 			st.session.Close()
