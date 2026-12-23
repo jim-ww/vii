@@ -1,0 +1,157 @@
+package text
+
+import (
+	"bytes"
+	"math/rand/v2"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestTransform(t *testing.T) {
+	tests := []struct {
+		off  int64
+		g    Gravity
+		e    Edit
+		want int64
+	}{
+		{5, Left, Edit{8, 2, 0}, 5},  // before the edit
+		{5, Left, Edit{5, 0, 3}, 5},  // insert at mark, left
+		{5, Right, Edit{5, 0, 3}, 8}, // insert at mark, right
+		{5, Left, Edit{3, 4, 0}, 3},  // inside deletion
+		{5, Right, Edit{3, 4, 2}, 5}, // inside replacement, right: end of new text
+		{5, Left, Edit{3, 2, 0}, 3},  // just after deletion
+		{9, Left, Edit{3, 2, 5}, 12}, // after replacement
+	}
+	for _, tt := range tests {
+		if got := Transform(tt.off, tt.g, tt.e); got != tt.want {
+			t.Errorf("Transform(%d, %v, %+v) = %d, want %d", tt.off, tt.g, tt.e, got, tt.want)
+		}
+	}
+}
+
+// TestHistoryRandom commits random edits that never touch a sentinel
+// byte, moves around the tree at random, and checks that the text matches
+// the recorded state and that a mark on the sentinel still points to it.
+func TestHistoryRandom(t *testing.T) {
+	for seed := range uint64(20) {
+		r := rand.New(rand.NewPCG(seed, 3))
+		tx := FromBytes([]byte("abc\nZdef\n"))
+		h := NewHistory(tx)
+		var marks Marks
+		m := marks.Add(4, Right)
+		seen := map[*state]string{h.cur: tx.String()}
+		for range 300 {
+			var edits []Edit
+			switch r.IntN(6) {
+			case 0, 1:
+				cur := h.Text()
+				z, _ := marks.Get(m)
+				var group []Edit
+				for range r.IntN(3) + 1 {
+					var e Edit
+					if r.IntN(2) == 0 {
+						off := r.Int64N(cur.Size() + 1)
+						p := []byte("xy\n")[:r.IntN(3)+1]
+						cur = cur.Insert(off, p)
+						e = Edit{off, 0, int64(len(p))}
+					} else {
+						off := r.Int64N(cur.Size())
+						n := r.Int64N(cur.Size()-off) + 1
+						if off <= z && z < off+n {
+							continue
+						}
+						cur = cur.Delete(off, n)
+						e = Edit{off, n, 0}
+					}
+					group = append(group, e)
+					marks.Apply(e)
+					z, _ = marks.Get(m)
+				}
+				h.Commit(cur, group)
+				seen[h.cur] = cur.String()
+			case 2:
+				edits, _ = h.Undo()
+			case 3:
+				edits, _ = h.Redo()
+			case 4:
+				edits, _ = h.Back()
+			case 5:
+				edits, _ = h.Forward()
+			}
+			marks.Apply(edits...)
+			if got := h.Text().String(); got != seen[h.cur] {
+				t.Fatalf("seed %d: text %q, want %q", seed, got, seen[h.cur])
+			}
+			z, _ := marks.Get(m)
+			if b, _ := h.Text().Bytes(z, 1); !bytes.Equal(b, []byte("Z")) {
+				t.Fatalf("seed %d: mark at %d points to %q in %q", seed, z, b, h.Text())
+			}
+		}
+	}
+}
+
+func TestRedoFollowsLastBranch(t *testing.T) {
+	h := NewHistory(FromBytes(nil))
+	a := h.Text().Insert(0, []byte("a"))
+	h.Commit(a, []Edit{{0, 0, 1}})
+	h.Undo()
+	b := h.Text().Insert(0, []byte("b"))
+	h.Commit(b, []Edit{{0, 0, 1}})
+	h.Undo()
+	h.Redo()
+	if got := h.Text().String(); got != "b" {
+		t.Fatalf("redo went to %q, want b", got)
+	}
+	h.Back() // to "a", across branches
+	if got := h.Text().String(); got != "a" {
+		t.Fatalf("back went to %q, want a", got)
+	}
+	h.Undo()
+	h.Redo()
+	if got := h.Text().String(); got != "a" {
+		t.Fatalf("redo after visiting a went to %q, want a", got)
+	}
+}
+
+func TestEarlierLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHistory(FromBytes(nil))
+		for _, c := range "abc" {
+			time.Sleep(10 * time.Second)
+			tx := h.Text().Insert(h.Text().Size(), []byte(string(c)))
+			h.Commit(tx, []Edit{{tx.Size() - 1, 0, 1}})
+		}
+		h.Earlier(15 * time.Second)
+		if got := h.Text().String(); got != "a" {
+			t.Fatalf("earlier 15s: %q, want a", got)
+		}
+		h.Later(10 * time.Second)
+		if got := h.Text().String(); got != "ab" {
+			t.Fatalf("later 10s: %q, want ab", got)
+		}
+		h.Earlier(time.Hour)
+		if got := h.Text().String(); got != "" {
+			t.Fatalf("earlier 1h: %q, want empty", got)
+		}
+		h.Later(time.Hour)
+		if got := h.Text().String(); got != "abc" {
+			t.Fatalf("later 1h: %q, want abc", got)
+		}
+	})
+}
+
+func TestModified(t *testing.T) {
+	h := NewHistory(FromBytes([]byte("x")))
+	if h.Modified() {
+		t.Fatal("fresh history modified")
+	}
+	h.Commit(h.Text().Delete(0, 1), []Edit{{0, 1, 0}})
+	if !h.Modified() {
+		t.Fatal("not modified after commit")
+	}
+	h.Undo()
+	if h.Modified() {
+		t.Fatal("modified after undo to saved state")
+	}
+}
