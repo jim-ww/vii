@@ -125,13 +125,12 @@ func (l *LSP) start(ctx *editor.Context, cfg *Server, root string) (*client, err
 
 // logFile returns where a server's stderr goes.
 func logFile(name string) io.Writer {
-	dir, err := os.UserCacheDir()
-	if err != nil {
+	path := logPath(name)
+	if path == "" {
 		return io.Discard
 	}
-	dir = filepath.Join(dir, "vii")
-	os.MkdirAll(dir, 0o755)
-	f, err := os.OpenFile(filepath.Join(dir, "lsp-"+name+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return io.Discard
 	}
@@ -274,7 +273,7 @@ func (c *client) exited(ctx *editor.Context, err error) {
 	c.out.close()
 	c.l.forget(ctx, c)
 	if !c.l.quitting {
-		ctx.Message("%s: %v", c.cfg.Name, c.dead)
+		ctx.Message("%s: %v (log: %s)", c.cfg.Name, c.dead, logPath(c.cfg.Name))
 	}
 }
 
@@ -368,6 +367,22 @@ func syncKind(raw json.RawMessage) int {
 	return 1
 }
 
+// syncSave reads whether textDocumentSync asks for didSave, and with the
+// text.
+func syncSave(raw json.RawMessage) (save, text bool) {
+	var o struct {
+		Save json.RawMessage `json:"save"`
+	}
+	if json.Unmarshal(raw, &o) != nil || !has(o.Save) {
+		return false, false
+	}
+	var opts struct {
+		IncludeText bool `json:"includeText"`
+	}
+	json.Unmarshal(o.Save, &opts)
+	return true, opts.IncludeText
+}
+
 // shutdown asks the server to exit.
 func (c *client) shutdown() {
 	if c.dead != nil {
@@ -376,4 +391,13 @@ func (c *client) shutdown() {
 	c.call("shutdown", nil, func(*editor.Context, json.RawMessage, error) {
 		c.notify("exit", nil)
 	})
+}
+
+// logPath is the file a server's stderr goes to.
+func logPath(name string) string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "vii", "lsp-"+name+".log")
 }

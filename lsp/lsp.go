@@ -278,8 +278,15 @@ func (l *LSP) event(ctx *editor.Context, ev editor.Event) {
 		l.Shutdown()
 	case editor.BufferSaved:
 		for _, c := range l.byBuf[ev.Buffer] {
-			if d := c.docs[ev.Buffer]; d != nil {
-				c.notify("textDocument/didSave", map[string]any{"textDocument": map[string]any{"uri": d.uri}})
+			// Only servers asking for it: some treat an unexpected
+			// didSave as fatal.
+			save, withText := syncSave(c.caps.Sync)
+			if d := c.docs[ev.Buffer]; d != nil && save {
+				params := map[string]any{"textDocument": map[string]any{"uri": d.uri}}
+				if withText {
+					params["text"] = ev.Buffer.Text().String()
+				}
+				c.notify("textDocument/didSave", params)
 			}
 		}
 	case editor.BufferClosed:
