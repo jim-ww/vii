@@ -168,10 +168,10 @@ func run(ctx context.Context, fm Formatter, path string, src []byte) ([]byte, er
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if msg := toolout.Summary(stderr.String()); msg != "" {
+		if msg := toolout.Summary(stderr.String(), path); msg != "" {
 			return nil, errors.New(msg)
 		}
-		return nil, err
+		return nil, fmt.Errorf("could not format (%v)", err)
 	}
 	if len(out) == 0 && len(src) > 0 {
 		return nil, fmt.Errorf("no output")
