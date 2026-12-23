@@ -44,6 +44,7 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 			b.Marks().Remove(m)
 		}
 	}()
+	defer b.holdCommits()()
 	e.mode = e.Normal
 	esc := Key{Code: KeyEsc}
 	for _, m := range marks {

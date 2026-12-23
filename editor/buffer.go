@@ -17,6 +17,7 @@ type Buffer struct {
 	// files stay open while any undo state may read from them; a saved
 	// file replaced on disk keeps serving its old bytes.
 	files   []File
+	hold    int // while positive, Commit waits (one undo state for :g, :normal)
 	newFile bool
 
 	text    text.Text
@@ -153,6 +154,9 @@ func (b *Buffer) Delete(off, n int64) { b.Replace(off, n, nil) }
 
 // Commit records the pending edits as one undo state.
 func (b *Buffer) Commit() {
+	if b.hold > 0 {
+		return
+	}
 	b.hist.Commit(b.text, b.pending)
 	b.pending = nil
 }
@@ -170,8 +174,15 @@ func (b *Buffer) Back() ([]text.Edit, bool) { return b.move(b.hist.Back) }
 // Forward moves to the next state in time, across branches (g+).
 func (b *Buffer) Forward() ([]text.Edit, bool) { return b.move(b.hist.Forward) }
 
+// holdCommits makes the edits until the returned release one undo state.
+func (b *Buffer) holdCommits() (release func()) {
+	b.hold++
+	return func() { b.hold-- }
+}
+
 func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
-	b.Commit()
+	b.hist.Commit(b.text, b.pending) // an undo inside a held group ends it
+	b.pending = nil
 	old := b.text
 	edits, ok := f()
 	if ok {

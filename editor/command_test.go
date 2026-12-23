@@ -213,3 +213,24 @@ func TestReadFile(t *testing.T) {
 		t.Fatalf(":r: %q (%s)", got, e.Message())
 	}
 }
+
+func TestGlobalEx(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|a1\nb\na2\n", ":g/a/norm A;<CR>", "a1;\nb\na2;\n"},
+		{"|a1\nb\na2\n", ":g/a/s/\\d/X/<CR>", "aX\nb\naX\n"},
+		{"|a\nb\nc\n", ":g/^/m0<CR>", "c\nb\na\n"},
+		{"|a\nb\na\n", ":v/a/norm dd<CR>", "a\na\n"},
+		{"|a\na\nb\n", ":g/a/norm dd<CR>", "b\n"},
+		{"|a\nb\na\n", ":g/a/d<CR>", "b\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
+		}
+		typeKeys(t, e, "u")
+		if got := e.Window().Buffer().Text().String(); got != strings.ReplaceAll(tt.in, "|", "") {
+			t.Errorf("%s: undo gave %q", tt.cmd, got)
+		}
+	}
+}

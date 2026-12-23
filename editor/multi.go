@@ -175,13 +175,21 @@ func (e *Editor) addCursorVertical(n int) {
 // From visual mode the ranges are the selections. Otherwise x and y start
 // from the whole text, and g and v from its lines (so :g/re/d deletes
 // matching lines, as in vim). Without a final c, i, a or d the resulting
-// ranges become selections.
+// ranges become selections. Anything else after g/re/ or v/re/ is an ex
+// command run on each line (:g/re/norm A;, :g/re/s/a/b/, :g/^/m0).
 
 type structural struct {
 	op   byte
 	arg  string
 	re   *pattern
 	next *structural
+	ex   string // after g or v: a command line run on each line (vim)
+}
+
+// startsStructural reports whether s begins a structural command rather
+// than an ex command (:g/re/s/a/b/, :g/re/norm A;).
+func startsStructural(s string) bool {
+	return strings.IndexByte("xygvciad", s[0]) >= 0 && (len(s) == 1 || !isAlnum(s[1]))
 }
 
 func parseStructural(op byte, s string) (*structural, error) {
@@ -215,6 +223,10 @@ func parseStructural(op byte, s string) (*structural, error) {
 	}
 	if op == 'c' || op == 'i' || op == 'a' || op == 'd' {
 		return nil, fmt.Errorf("unexpected %q after %c", s, op)
+	}
+	if (op == 'g' || op == 'v') && !startsStructural(s) {
+		st.ex = s
+		return st, nil
 	}
 	next, err := parseStructural(s[0], s[1:])
 	if err != nil {
@@ -367,11 +379,58 @@ func structuralCommand(op byte) *Action {
 			if len(ranges) == 0 {
 				return errors.New("no matches")
 			}
+			if st.ex != "" {
+				return exOnLines(c, ranges, st.ex)
+			}
 		}
 		e.selectRanges(mergeRanges(ranges), 0)
 		e.keepVisual = true
 		return nil
 	})
+}
+
+// exOnLines runs an ex command line with the cursor at the start of the
+// line of each range, in order; lines deleted meanwhile are skipped.
+func exOnLines(c *Context, ranges []Range, line string) error {
+	e := c.e
+	b := c.Buffer()
+	// Each line is held by marks at its start and past its end: a deleted
+	// line's marks meet.
+	type lineMarks struct{ start, end text.Mark }
+	marks := make([]lineMarks, 0, len(ranges))
+	t := b.Text()
+	for _, r := range ranges {
+		l, _ := t.LineOf(r.Start)
+		start, _ := t.LineStart(l)
+		end := t.Size()
+		if next, err := t.LineStart(l + 1); err == nil {
+			end = next
+		}
+		marks = append(marks, lineMarks{b.Marks().Add(start, text.Right), b.Marks().Add(end, text.Left)})
+	}
+	defer b.holdCommits()()
+	defer func() {
+		for _, m := range marks {
+			b.Marks().Remove(m.start)
+			b.Marks().Remove(m.end)
+		}
+	}()
+	for _, m := range marks {
+		off, ok1 := b.Marks().Get(m.start)
+		end, ok2 := b.Marks().Get(m.end)
+		t := b.Text()
+		if !ok1 || !ok2 || off > t.Size() || end <= off && off < t.Size() {
+			continue
+		}
+		c.Window().SetSelections([]Selection{Cursor(off)}, 0)
+		if err := e.execute(c, line); err != nil {
+			return err
+		}
+		if e.win.buf != b {
+			return errors.New("the command left the buffer")
+		}
+	}
+	return nil
 }
 
 // structuralEdit applies a final c, i, a or d to ranges. Edits of lines
