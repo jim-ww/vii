@@ -96,6 +96,7 @@ let
     delve = spec "x/delve" "delve" "delve.Defaults()" [ pkgs.delve ] "Go breakpoints, delve and go test keys";
     markdown = spec "x/markdown" "markdown" "markdown.Defaults()" [ ] "markdown rendered in place";
     filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "filtering text through shell commands (!motion, :range!cmd, :!cmd)";
+    tabs = spec "x/tabs" "tabs" "tabs.Defaults()" [ ] "tab pages (:tabnew, gt, gT)";
   };
 
   settingsType = lib.types.attrsOf lib.types.anything;
