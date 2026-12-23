@@ -475,3 +475,14 @@ func TestIncrementalSync(t *testing.T) {
 	}
 	t.Logf("%d comparisons", checks)
 }
+
+func TestMaxSize(t *testing.T) {
+	e, l := harness(t, "package main\n// "+strings.Repeat("x", 100)+"\n", func(c *Config) { c.MaxSize = 50 })
+	b := e.Window().Buffer()
+	if n := len(l.Servers(b)); n != 0 {
+		t.Fatalf("%d servers for a file over MaxSize", n)
+	}
+	if !strings.Contains(e.Message(), "too large") {
+		t.Fatalf("message %q", e.Message())
+	}
+}

@@ -72,6 +72,10 @@ type Config struct {
 	CompleteDelay time.Duration
 	// MaxCompletions caps the merged completion list.
 	MaxCompletions int
+	// MaxSize is the largest file sent to language servers: they get the
+	// whole text on open, and on every change if they don't sync
+	// incrementally.
+	MaxSize int64
 	// InlayHints shows inlay hints (toggled with Keys.ToggleHints).
 	InlayHints bool
 	HintStyle  editor.Style
@@ -88,6 +92,7 @@ func Defaults() Config {
 		AutoComplete:   true,
 		CompleteDelay:  30 * time.Millisecond,
 		MaxCompletions: 200,
+		MaxSize:        8 << 20,
 	}
 }
 
@@ -204,6 +209,10 @@ func FileContains(root, name, s string) bool {
 
 // attach starts (or reuses) the server for b's root and opens b in it.
 func (l *LSP) attach(ctx *editor.Context, s *Server, b *editor.Buffer) {
+	if size := b.Text().Size(); l.cfg.MaxSize > 0 && size > l.cfg.MaxSize {
+		ctx.Message("%s: %dMB is too large for %s (lsp MaxSize)", b.DisplayName(), size>>20, s.Name)
+		return
+	}
 	root := findRoot(b.Path, s.Roots)
 	key := s.Name + "\x00" + root
 	c := l.clients[key]
