@@ -2,6 +2,7 @@ package editor
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -18,6 +19,8 @@ type Mode struct {
 	// Fallback receives keys that match no binding. Without one they
 	// are reported as unknown.
 	Fallback func(c *Context, k Key)
+	// Cursor is the terminal cursor's shape in this mode.
+	Cursor CursorShape
 }
 
 // Editor is the editor state. It is owned by one goroutine; all methods
@@ -26,6 +29,9 @@ type Editor struct {
 	Normal  *Mode
 	Insert  *Mode
 	Pending *Mode // keys after an operator: motions and text objects
+
+	// FS is used to read and write files; nil means no file access.
+	FS FS
 
 	mode *Mode
 	win  *Window
@@ -44,7 +50,7 @@ type Editor struct {
 func New(b *Buffer) *Editor {
 	e := &Editor{
 		Normal:  &Mode{Name: "NORMAL", Grammar: true},
-		Insert:  &Mode{Name: "INSERT", Fallback: insertKey},
+		Insert:  &Mode{Name: "INSERT", Fallback: insertKey, Cursor: CursorBar},
 		Pending: &Mode{Name: "PENDING", Grammar: true},
 	}
 	e.mode = e.Normal
@@ -403,6 +409,14 @@ func (c *Context) Editor() *Editor { return c.e }
 // Message shows a message in the status line.
 func (c *Context) Message(format string, args ...any) {
 	c.e.msg = fmt.Sprintf(format, args...)
+}
+
+// Save writes the current buffer to its file.
+func (c *Context) Save() error {
+	if c.e.FS == nil {
+		return errors.New("no file access")
+	}
+	return c.Buffer().Save(c.e.FS)
 }
 
 // Quit asks the editor to quit.

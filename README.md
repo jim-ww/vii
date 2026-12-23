@@ -2,6 +2,15 @@
 
 A modal terminal editor written in Go. The editor is a library; your configuration is a Go program that imports it.
 
+## Usage
+
+```sh
+go run . file.txt                       # in the repo
+go install github.com/jim-ww/vii@latest # minimal default editor
+```
+
+The root `main.go` is the minimal default. For your own setup, write a `main.go` that imports the editor packages and wires what you want.
+
 ## License
 
 Copyright (C) 2026 jim-ww

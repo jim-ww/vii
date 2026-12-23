@@ -31,6 +31,9 @@ type Window struct {
 	sels    []selMarks
 	cols    []int // per selection: column kept by vertical motions, -1 if none
 	primary int
+
+	top  int64 // first visible line
+	left int   // first visible display column
 }
 
 type selMarks struct {

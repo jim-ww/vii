@@ -441,11 +441,20 @@ var (
 		})
 		c.SetMode(c.e.Insert)
 	})
-	ActionUndo    = historyAction("undo", (*Buffer).Undo, "already at oldest change")
-	ActionRedo    = historyAction("redo", (*Buffer).Redo, "already at newest change")
-	ActionBack    = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
-	ActionForward = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
-	ActionQuit    = action("quit", func(c *Context, _ int) { c.Quit() })
+	ActionUndo      = historyAction("undo", (*Buffer).Undo, "already at oldest change")
+	ActionRedo      = historyAction("redo", (*Buffer).Redo, "already at newest change")
+	ActionBack      = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
+	ActionForward   = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
+	ActionQuit      = action("quit", func(c *Context, _ int) { c.Quit() })
+	ActionWriteQuit = action("write-quit", func(c *Context, _ int) {
+		if b := c.Buffer(); b.Modified() || b.NewFile() {
+			if err := c.Save(); err != nil {
+				c.Message("%v", err)
+				return
+			}
+		}
+		c.Quit()
+	})
 
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
@@ -539,7 +548,7 @@ func installDefaults(e *Editor) {
 		"i": ActionInsert, "a": ActionAppend, "I": ActionInsertLineStart, "A": ActionAppendLineEnd,
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
-		"ZQ": ActionQuit,
+		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))
 	}

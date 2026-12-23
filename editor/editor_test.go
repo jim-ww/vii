@@ -14,12 +14,12 @@ func parseState(t *testing.T, s string) (string, []Selection) {
 	t.Helper()
 	var sels []Selection
 	var b strings.Builder
-	for _, r := range s {
-		if r == '|' {
+	for i := range len(s) {
+		if s[i] == '|' {
 			sels = append(sels, Cursor(int64(b.Len())))
 			continue
 		}
-		b.WriteRune(r)
+		b.WriteByte(s[i])
 	}
 	if len(sels) == 0 {
 		t.Fatalf("state %q has no cursor", s)
