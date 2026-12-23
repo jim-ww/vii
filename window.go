@@ -1,0 +1,120 @@
+package vii
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/jim-ww/vii/text"
+)
+
+// Selection is a range between two positions. Head is where the cursor
+// is; Anchor is the fixed end. Both are byte offsets of characters, and
+// the selection covers both of them (in normal mode Anchor == Head and
+// the selection is the character under the cursor).
+type Selection struct {
+	Anchor, Head int64
+}
+
+// Cursor returns a selection of the single position off.
+func Cursor(off int64) Selection { return Selection{off, off} }
+
+// Start returns the lower end.
+func (s Selection) Start() int64 { return min(s.Anchor, s.Head) }
+
+// End returns the higher end.
+func (s Selection) End() int64 { return max(s.Anchor, s.Head) }
+
+// Window shows a buffer and holds a set of selections in it. The set is
+// never empty; one selection is primary.
+type Window struct {
+	buf     *Buffer
+	sels    []selMarks
+	primary int
+}
+
+type selMarks struct {
+	anchor, head text.Mark
+}
+
+// NewWindow returns a window on b with a cursor at the start.
+func NewWindow(b *Buffer) *Window {
+	w := &Window{buf: b}
+	w.SetSelections([]Selection{Cursor(0)}, 0)
+	return w
+}
+
+// Buffer returns the buffer shown.
+func (w *Window) Buffer() *Buffer { return w.buf }
+
+// Selections returns the selections in buffer order.
+func (w *Window) Selections() []Selection {
+	out := make([]Selection, len(w.sels))
+	for i, m := range w.sels {
+		a, _ := w.buf.marks.Get(m.anchor)
+		h, _ := w.buf.marks.Get(m.head)
+		out[i] = Selection{a, h}
+	}
+	return out
+}
+
+// Primary returns the index of the primary selection.
+func (w *Window) Primary() int { return w.primary }
+
+// SetSelections replaces the selection set. Selections are sorted and
+// overlapping ones merged; primary indexes s and follows its selection.
+// An empty s is ignored.
+func (w *Window) SetSelections(s []Selection, primary int) {
+	if len(s) == 0 {
+		return
+	}
+	type indexed struct {
+		Selection
+		primary bool
+	}
+	xs := make([]indexed, len(s))
+	for i, sel := range s {
+		xs[i] = indexed{sel, i == primary}
+	}
+	slices.SortStableFunc(xs, func(a, b indexed) int {
+		return cmp.Compare(a.Start(), b.Start())
+	})
+	merged := xs[:1]
+	for _, x := range xs[1:] {
+		last := &merged[len(merged)-1]
+		if x.Start() > last.End() {
+			merged = append(merged, x)
+			continue
+		}
+		// Overlap: extend the earlier selection, keeping its direction.
+		if x.End() > last.End() {
+			if last.Head >= last.Anchor {
+				last.Head = x.End()
+			} else {
+				last.Anchor = x.End()
+			}
+		}
+		last.primary = last.primary || x.primary
+	}
+	w.release()
+	w.primary = 0
+	for i, x := range merged {
+		w.sels = append(w.sels, selMarks{
+			anchor: w.buf.marks.Add(x.Anchor, text.Right),
+			head:   w.buf.marks.Add(x.Head, text.Right),
+		})
+		if x.primary {
+			w.primary = i
+		}
+	}
+}
+
+// Close releases the window's marks in its buffer.
+func (w *Window) Close() { w.release() }
+
+func (w *Window) release() {
+	for _, m := range w.sels {
+		w.buf.marks.Remove(m.anchor)
+		w.buf.marks.Remove(m.head)
+	}
+	w.sels = w.sels[:0]
+}

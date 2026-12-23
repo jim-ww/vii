@@ -1,0 +1,99 @@
+// Package vii is the core of the vii editor: buffers, windows,
+// selections, modes and commands. It performs no I/O; the outside world
+// is reached through interfaces implemented by other packages.
+package vii
+
+import "github.com/jim-ww/vii/text"
+
+// Buffer is an open text with its undo history and marks.
+//
+// Edits apply immediately and are grouped until Commit, which records
+// them as one undo state. An insert session or a normal-mode command is
+// one group.
+type Buffer struct {
+	Name string
+
+	text    text.Text
+	hist    *text.History
+	pending []text.Edit
+	marks   text.Marks
+	version uint64
+}
+
+// NewBuffer returns a buffer holding t.
+func NewBuffer(name string, t text.Text) *Buffer {
+	return &Buffer{Name: name, text: t, hist: text.NewHistory(t)}
+}
+
+// Text returns the current content, including uncommitted edits.
+func (b *Buffer) Text() text.Text { return b.text }
+
+// Version increases with every change, including undo and redo. Results
+// computed from an older version are stale.
+func (b *Buffer) Version() uint64 { return b.version }
+
+// Marks returns the buffer's marks, which follow every change.
+func (b *Buffer) Marks() *text.Marks { return &b.marks }
+
+// Replace replaces n bytes at off with p.
+func (b *Buffer) Replace(off, n int64, p []byte) {
+	if n == 0 && len(p) == 0 {
+		return
+	}
+	t := b.text
+	if n > 0 {
+		t = t.Delete(off, n)
+	}
+	b.text = t.Insert(off, p)
+	b.changed(text.Edit{Off: off, Del: n, Ins: int64(len(p))})
+	b.pending = append(b.pending, text.Edit{Off: off, Del: n, Ins: int64(len(p))})
+}
+
+// Insert inserts p at off.
+func (b *Buffer) Insert(off int64, p []byte) { b.Replace(off, 0, p) }
+
+// Delete removes n bytes at off.
+func (b *Buffer) Delete(off, n int64) { b.Replace(off, n, nil) }
+
+// Commit records the pending edits as one undo state.
+func (b *Buffer) Commit() {
+	b.hist.Commit(b.text, b.pending)
+	b.pending = nil
+}
+
+// Undo commits pending edits, then moves to the previous state. It
+// returns the edits applied, or false if there is nothing to undo.
+func (b *Buffer) Undo() ([]text.Edit, bool) { return b.move(b.hist.Undo) }
+
+// Redo moves to the next state on the current branch.
+func (b *Buffer) Redo() ([]text.Edit, bool) { return b.move(b.hist.Redo) }
+
+// Back moves to the previous state in time, across branches (g-).
+func (b *Buffer) Back() ([]text.Edit, bool) { return b.move(b.hist.Back) }
+
+// Forward moves to the next state in time, across branches (g+).
+func (b *Buffer) Forward() ([]text.Edit, bool) { return b.move(b.hist.Forward) }
+
+func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
+	b.Commit()
+	edits, ok := f()
+	if ok {
+		b.text = b.hist.Text()
+		b.changed(edits...)
+	}
+	return edits, ok
+}
+
+// Modified reports whether the content differs from the saved state.
+func (b *Buffer) Modified() bool { return len(b.pending) > 0 || b.hist.Modified() }
+
+// MarkSaved records the current content as saved.
+func (b *Buffer) MarkSaved() {
+	b.Commit()
+	b.hist.MarkSaved()
+}
+
+func (b *Buffer) changed(edits ...text.Edit) {
+	b.marks.Apply(edits...)
+	b.version++
+}
