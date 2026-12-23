@@ -931,6 +931,7 @@ func installDefaults(e *Editor) {
 	installQuickfix(e, must)
 	installExCommands(e, must)
 	installInspect(e, must)
+	installWordComplete(e, must)
 	installPrompt(e, must)
 	installCommands(e, must)
 	installMulti(e, must)

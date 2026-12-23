@@ -202,3 +202,26 @@ func TestQuickfixDo(t *testing.T) {
 		t.Fatalf("b.txt: %q", got)
 	}
 }
+
+func TestWordCompletion(t *testing.T) {
+	e := newEditor(t, "foobar fooqux\n|\nfoozed\n")
+	typeKeys(t, e, "ifo<C-n>")
+	if !e.Context().MenuOpen() {
+		t.Fatalf("no menu (%q)", e.Message())
+	}
+	typeKeys(t, e, "<C-y>")
+	if got := e.Window().Buffer().Text().String(); got != "foobar fooqux\nfoozed\nfoozed\n" {
+		t.Fatalf("<C-n> took %q", got)
+	}
+	typeKeys(t, e, "<Esc>u")
+	typeKeys(t, e, "ifoo<C-p><C-y>")
+	if got := e.Window().Buffer().Text().String(); !strings.Contains(got, "\nfooqux\n") {
+		t.Fatalf("<C-p> took %q", got)
+	}
+	typeKeys(t, e, "<Esc>")
+	e2 := newEditor(t, "|\n")
+	typeKeys(t, e2, "izz<C-n>")
+	if e2.Message() != "no completions" || e2.Context().MenuOpen() {
+		t.Fatalf("no words: %q", e2.Message())
+	}
+}
