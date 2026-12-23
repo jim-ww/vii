@@ -1,0 +1,255 @@
+package text
+
+import (
+	"bytes"
+	"errors"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// memSource is a Source over a byte slice that can be truncated.
+type memSource struct {
+	mu    sync.Mutex
+	b     []byte
+	reads int
+}
+
+func (s *memSource) ReadAt(p []byte, off int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads++
+	if off >= int64(len(s.b)) {
+		return 0, nil
+	}
+	return copy(p, s.b[off:]), nil
+}
+
+func (s *memSource) Size() int64 { return int64(len(s.b)) }
+
+func (s *memSource) truncate(n int) {
+	s.mu.Lock()
+	s.b = s.b[:n]
+	s.mu.Unlock()
+}
+
+// checkModel compares every query on t with the model.
+func checkModel(t *testing.T, tx Text, model []byte) {
+	t.Helper()
+	if got := tx.Size(); got != int64(len(model)) {
+		t.Fatalf("size = %d, want %d", got, len(model))
+	}
+	if got := tx.String(); got != string(model) {
+		t.Fatalf("content = %q, want %q", got, model)
+	}
+	lines, err := tx.Lines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(bytes.Count(model, nl)) + 1; lines != want {
+		t.Fatalf("lines = %d, want %d", lines, want)
+	}
+	start := int64(0)
+	for line := int64(0); line < lines; line++ {
+		got, err := tx.LineStart(line)
+		if err != nil || got != start {
+			t.Fatalf("LineStart(%d) = %d, %v; want %d", line, got, err, start)
+		}
+		if i := bytes.IndexByte(model[start:], '\n'); i >= 0 {
+			start += int64(i) + 1
+		}
+	}
+	if _, err := tx.LineStart(lines); err == nil {
+		t.Fatalf("LineStart(%d) past end: no error", lines)
+	}
+	for off := int64(0); off <= int64(len(model)); off++ {
+		got, err := tx.LineOf(off)
+		want := int64(bytes.Count(model[:off], nl))
+		if err != nil || got != want {
+			t.Fatalf("LineOf(%d) = %d, %v; want %d", off, got, err, want)
+		}
+	}
+}
+
+func randomEdits(t *testing.T, r *rand.Rand, tx Text, model []byte, steps int) (Text, []byte) {
+	t.Helper()
+	alphabet := []byte("ab\n\ncdé")
+	for range steps {
+		size := len(model)
+		if size == 0 || r.IntN(3) > 0 {
+			off := r.IntN(size + 1)
+			p := make([]byte, r.IntN(8)+1)
+			for i := range p {
+				p[i] = alphabet[r.IntN(len(alphabet))]
+			}
+			// Sometimes type right after the previous insert to exercise
+			// in-place extension of the last piece.
+			tx = tx.Insert(int64(off), p)
+			model = append(model[:off:off], append(p, model[off:]...)...)
+		} else {
+			off := r.IntN(size)
+			n := r.IntN(size - off + 1)
+			tx = tx.Delete(int64(off), int64(n))
+			model = append(model[:off:off], model[off+n:]...)
+		}
+		checkModel(t, tx, model)
+	}
+	return tx, model
+}
+
+func TestRandomEdits(t *testing.T) {
+	for seed := range uint64(20) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		orig := []byte(strings.Repeat("line one\nline two é\n\n", 5))
+		src := &memSource{b: bytes.Clone(orig)}
+		tx := New(src, int64(r.IntN(16)+1))
+		checkModel(t, tx, orig)
+		randomEdits(t, r, tx, bytes.Clone(orig), 200)
+	}
+}
+
+func TestSnapshotsUnchanged(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 7))
+	tx := FromBytes([]byte("hello\nworld\n"))
+	type snap struct {
+		tx    Text
+		model []byte
+	}
+	var snaps []snap
+	model := []byte(tx.String())
+	for range 50 {
+		snaps = append(snaps, snap{tx, bytes.Clone(model)})
+		tx, model = randomEdits(t, r, tx, model, 5)
+	}
+	for _, s := range snaps {
+		checkModel(t, s.tx, s.model)
+	}
+	// Editing an old snapshot (an undo branch) must not disturb others.
+	for i, s := range snaps {
+		b := s.tx.Insert(0, []byte("x"))
+		checkModel(t, b, append([]byte("x"), s.model...))
+		for _, o := range snaps[i:] {
+			checkModel(t, o.tx, o.model)
+		}
+	}
+}
+
+func TestTypingCoalesces(t *testing.T) {
+	tx := FromBytes([]byte("ab"))
+	off := int64(1)
+	for _, c := range []byte("hello") {
+		tx = tx.Insert(off, []byte{c})
+		off++
+	}
+	if got := tx.String(); got != "ahellob" {
+		t.Fatalf("got %q", got)
+	}
+	if n := count(tx.root); n != 3 {
+		t.Fatalf("pieces = %d, want 3 (a, hello, b)", n)
+	}
+}
+
+func count(n *node) int {
+	if n == nil {
+		return 0
+	}
+	return count(n.left) + 1 + count(n.right)
+}
+
+func TestLazy(t *testing.T) {
+	src := &memSource{b: bytes.Repeat([]byte("0123456789abcde\n"), 1<<12)}
+	tx := New(src, 1024)
+	if src.reads != 0 {
+		t.Fatalf("New read the source %d times", src.reads)
+	}
+	if off, err := tx.LineStart(3); err != nil || off != 48 {
+		t.Fatalf("LineStart(3) = %d, %v", off, err)
+	}
+	if src.reads > 2 {
+		t.Fatalf("LineStart near the start read %d times", src.reads)
+	}
+	// Line counts are memoized and shared with derived texts.
+	if _, err := tx.Lines(); err != nil {
+		t.Fatal(err)
+	}
+	reads := src.reads
+	tx2 := tx.Insert(5, []byte("x"))
+	if n, err := tx2.Lines(); err != nil || n != 1<<12+1 {
+		t.Fatalf("Lines = %d, %v", n, err)
+	}
+	if src.reads-reads > 2 {
+		t.Fatalf("Lines after edit reread the source (%d reads)", src.reads-reads)
+	}
+}
+
+func TestSourceChanged(t *testing.T) {
+	src := &memSource{b: bytes.Repeat([]byte("x\n"), 100)}
+	tx := New(src, 16)
+	src.truncate(50)
+	if _, err := tx.Bytes(0, tx.Size()); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("Bytes err = %v, want ErrSourceChanged", err)
+	}
+	if _, err := tx.Lines(); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("Lines err = %v, want ErrSourceChanged", err)
+	}
+	if b, err := tx.Bytes(0, 10); err != nil || string(b) != "x\nx\nx\nx\nx\n" {
+		t.Fatalf("intact prefix: %q, %v", b, err)
+	}
+}
+
+// TestConcurrentReaders checks with -race that snapshots can be read in
+// the background while the owner keeps editing.
+func TestConcurrentReaders(t *testing.T) {
+	src := &memSource{b: bytes.Repeat([]byte("abc\n"), 1000)}
+	tx := New(src, 64)
+	var wg sync.WaitGroup
+	for i := range 4 {
+		snap := tx
+		want := snap.String()
+		wg.Go(func() {
+			for range 50 {
+				if snap.String() != want {
+					t.Errorf("reader %d: snapshot changed", i)
+					return
+				}
+				if _, err := snap.Lines(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		for j := range 200 {
+			tx = tx.Insert(int64(j), []byte("y"))
+		}
+	}
+	wg.Wait()
+}
+
+func FuzzEdits(f *testing.F) {
+	f.Add(uint64(1), uint8(3))
+	f.Fuzz(func(t *testing.T, seed uint64, chunk uint8) {
+		r := rand.New(rand.NewPCG(seed, 2))
+		orig := []byte("a\nbc\n\ndef\n")
+		tx := New(&memSource{b: bytes.Clone(orig)}, int64(chunk%8)+1)
+		randomEdits(t, r, tx, bytes.Clone(orig), 50)
+	})
+}
+
+func BenchmarkTyping(b *testing.B) {
+	src := &memSource{b: bytes.Repeat([]byte("some text in a line\n"), 1<<16)}
+	tx := New(src, 0)
+	off := tx.Size() / 2
+	for b.Loop() {
+		tx = tx.Insert(off, []byte("x"))
+		off++
+	}
+}
+
+func BenchmarkScatteredEdits(b *testing.B) {
+	src := &memSource{b: bytes.Repeat([]byte("some text in a line\n"), 1<<16)}
+	tx := New(src, 0)
+	r := rand.New(rand.NewPCG(1, 1))
+	for b.Loop() {
+		tx = tx.Insert(r.Int64N(tx.Size()), []byte("x"))
+	}
+}
