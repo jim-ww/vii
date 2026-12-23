@@ -312,3 +312,30 @@ func TestLineIndex(t *testing.T) {
 		}
 	}
 }
+
+func depth(n *node) int {
+	if n == nil {
+		return 0
+	}
+	return 1 + max(depth(n.left), depth(n.right))
+}
+
+// TestBalancedAfterEditingManyPlaces types and deletes a character at
+// many places at once (several cursors), repeatedly; the tree must stay
+// shallow.
+func TestBalancedAfterEditingManyPlaces(t *testing.T) {
+	model := bytes.Repeat([]byte("0123456789\n"), 10000)
+	tx := FromBytes(model)
+	for range 30 {
+		for i := 999; i >= 0; i-- {
+			tx = tx.Insert(int64(i*100+5), []byte("x"))
+		}
+		for i := 999; i >= 0; i-- {
+			tx = tx.Delete(int64(i*101+5), 1)
+		}
+	}
+	if d := depth(tx.root); d > 80 {
+		t.Fatalf("depth %d with %d pieces", d, count(tx.root))
+	}
+	checkModel(t, tx, model)
+}

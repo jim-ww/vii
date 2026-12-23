@@ -270,10 +270,11 @@ func split(t *node, off int64) (*node, *node) {
 		a, b := split(t.right, off-ls-t.p.n)
 		return t.with(t.left, a), b
 	default:
-		// Both halves keep t's priority, which preserves the heap order.
+		// The halves get fresh priorities: reusing t's in both would
+		// leave equal priorities that chain up as pieces are split and
+		// extended again (typing and deleting at the same place).
 		k := off - ls
-		return build(t.left, t.p.sub(0, k), nil, t.prio, -1),
-			build(nil, t.p.sub(k, t.p.n-k), t.right, t.prio, -1)
+		return merge(t.left, newNode(t.p.sub(0, k))), merge(newNode(t.p.sub(k, t.p.n-k)), t.right)
 	}
 }
 
