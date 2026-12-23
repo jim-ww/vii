@@ -3,6 +3,7 @@ package text
 import (
 	"bytes"
 	"errors"
+	"math/bits"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -37,6 +38,11 @@ func (s *memSource) truncate(n int) {
 // checkModel compares every query on t with the model.
 func checkModel(t *testing.T, tx Text, model []byte) {
 	t.Helper()
+	// A treap is about 2-3 times log2(pieces) deep; far more means
+	// priorities stopped being random.
+	if n, d := count(tx.root), depth(tx.root); d > 4*bits.Len(uint(n))+10 {
+		t.Fatalf("depth %d with %d pieces", d, n)
+	}
 	if got := tx.Size(); got != int64(len(model)) {
 		t.Fatalf("size = %d, want %d", got, len(model))
 	}
