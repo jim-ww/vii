@@ -172,7 +172,7 @@ func installVisual(e *Editor, must func(error)) {
 		for keys, b := range map[string]Binding{
 			"<Esc>": ActionVisualExit, "v": ActionVisual, "V": ActionVisualLine, "o": ActionVisualSwap,
 			"x": OpDelete, "<Del>": OpDelete, "s": OpChange, "u": OpLower, "U": OpUpper, "~": OpToggleCase,
-			"J": ActionJoin, "I": ActionVisualInsert, "A": ActionVisualAppend,
+			"J": ActionJoin, "gJ": ActionJoinRaw, "I": ActionVisualInsert, "A": ActionVisualAppend,
 			"p": ActionVisualPut, "P": ActionVisualPut,
 		} {
 			must(m.Keys.Bind(keys, b))

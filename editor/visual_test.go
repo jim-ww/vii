@@ -62,3 +62,16 @@ func TestVisualRender(t *testing.T) {
 		t.Error("unselected line highlighted")
 	}
 }
+
+func TestVisualLineEndIncludesBreak(t *testing.T) {
+	e := newEditor(t, "|ab\ncd\n")
+	typeKeys(t, e, "v$d")
+	if got := e.Window().Buffer().Text().String(); got != "cd\n" {
+		t.Fatalf("v$d: %q", got)
+	}
+	e = newEditor(t, "a|b\n")
+	typeKeys(t, e, "v$y")
+	if r, _ := e.Registers.Get('"'); string(r.Joined()) != "b" {
+		t.Fatalf("v$y on the last line: %q", r.Joined())
+	}
+}

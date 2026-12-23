@@ -164,56 +164,63 @@ var (
 		})
 	})
 
-	// ActionJoin joins count lines (at least two) with single spaces,
-	// dropping the joined lines' indentation.
-	ActionJoin = action("join", func(c *Context, n int) {
-		joins := max(n-1, 1)
-		var edits []edit
-		var last []int // per cursor: index of its last join
-		t := c.Text()
-		for _, s := range c.Window().Selections() {
-			pos := s.Head
-			if len(edits) > 0 {
-				last = append(last, len(edits)-1)
-			}
-			for range joins {
-				end := lineEnd(t, pos)
-				if end >= t.Size() {
-					break
-				}
-				next := nextCluster(t, end)
-				if n := len(edits); n > 0 && edits[n-1].R.End > end {
-					break // overlaps the previous cursor's joins
-				}
-				stop := next
-				for isBlank(byteAt(t, stop)) {
-					stop++
-				}
-				// Trailing blanks of the joined line go too.
-				start := end
-				for start > lineStart(t, end) && isBlank(byteAt(t, start-1)) {
-					start--
-				}
-				var ins []byte
-				if b := byteAt(t, stop); start > lineStart(t, end) && b != ')' && b != '\n' && b != '\r' && b != -1 {
-					ins = []byte(" ")
-				}
-				edits = append(edits, edit{R: Range{start, stop}, Ins: ins, Cursor: start})
-				pos = next
-			}
-		}
-		if len(edits) == 0 {
-			return
-		}
-		last = append(last, len(edits)-1)
-		pos := applyEdits(c, edits)
-		var sels []Selection
-		for _, i := range last {
-			sels = append(sels, Cursor(pos[i]))
-		}
-		c.Window().SetSelections(sels, 0)
-	})
+	// ActionJoin joins count lines (at least two) as vim's J: the joined
+	// lines lose their indentation and are separated by one space, unless
+	// the line already ends with a blank or the next starts with ")".
+	ActionJoin = action("join", func(c *Context, n int) { join(c, n, true) })
+	// ActionJoinRaw joins lines as they are (vim's gJ).
+	ActionJoinRaw = action("join-raw", func(c *Context, n int) { join(c, n, false) })
 
 	ActionSubstitute     = action("substitute", func(c *Context, _ int) { c.Operate(OpChange, MotionRight) })
 	ActionSubstituteLine = action("substitute-line", func(c *Context, _ int) { c.Operate(OpChange, motionLines) })
 )
+
+func join(c *Context, n int, spaces bool) {
+	joins := max(n-1, 1)
+	var edits []edit
+	var last []int // per cursor: index of its last join
+	t := c.Text()
+	for _, s := range c.Window().Selections() {
+		pos := s.Head
+		if len(edits) > 0 {
+			last = append(last, len(edits)-1)
+		}
+		for range joins {
+			end := lineEnd(t, pos)
+			if end >= t.Size() {
+				break
+			}
+			next := nextCluster(t, end)
+			if next >= t.Size() {
+				break // the final line break ends the last line; nothing follows
+			}
+			if n := len(edits); n > 0 && edits[n-1].R.End > end {
+				break // overlaps the previous cursor's joins
+			}
+			stop := next
+			var ins []byte
+			if spaces {
+				for isBlank(byteAt(t, stop)) {
+					stop++
+				}
+				ls := lineStart(t, end)
+				prev := byteAt(t, end-1)
+				if b := byteAt(t, stop); end > ls && !isBlank(prev) && b != ')' && b != '\n' && b != '\r' && b != -1 {
+					ins = []byte(" ")
+				}
+			}
+			edits = append(edits, edit{R: Range{end, stop}, Ins: ins, Cursor: end})
+			pos = next
+		}
+	}
+	if len(edits) == 0 {
+		return
+	}
+	last = append(last, len(edits)-1)
+	pos := applyEdits(c, edits)
+	var sels []Selection
+	for _, i := range last {
+		sels = append(sels, Cursor(pos[i]))
+	}
+	c.Window().SetSelections(sels, 0)
+}

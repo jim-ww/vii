@@ -54,6 +54,9 @@ var (
 		if start == end {
 			return Pos{end, endCol}, n > 1
 		}
+		if c.e.visual() && c.e.op == nil && end < t.Size() {
+			return Pos{end, endCol}, true // the line break too, as vim's v$
+		}
 		return Pos{prevCluster(t, end), endCol}, true
 	}}
 	MotionWordStart     = wordStart("word-start", class)
@@ -797,7 +800,7 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
-		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin,
+		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin, "gJ": ActionJoinRaw,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,

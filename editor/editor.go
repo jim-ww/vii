@@ -782,7 +782,10 @@ func (e *Editor) clampCursors() {
 	for i, s := range sels {
 		p := normalPos(t, s.Head)
 		if e.visual() {
-			if a := normalPos(t, s.Anchor); p != s.Head || a != s.Anchor {
+			// In visual mode the head may sit on a line break ($
+			// selects it, as in vim).
+			p = visualPos(t, s.Head)
+			if a := visualPos(t, s.Anchor); p != s.Head || a != s.Anchor {
 				sels[i] = Selection{a, p}
 				changed = true
 			}
@@ -800,6 +803,19 @@ func (e *Editor) clampCursors() {
 			e.win.setCols(cols)
 		}
 	}
+}
+
+// visualPos keeps a visual-mode position inside the text; the final
+// line break counts as the last line's end only when the line is empty.
+func visualPos(t text.Text, p int64) int64 {
+	if t.Size() == 0 {
+		return 0
+	}
+	p = min(max(p, 0), t.Size()-1)
+	if p == t.Size()-1 && byteAt(t, p) == '\n' && p > 0 && byteAt(t, p-1) != '\n' {
+		return normalPos(t, p)
+	}
+	return p
 }
 
 func normalPos(t text.Text, p int64) int64 {
