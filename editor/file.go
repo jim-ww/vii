@@ -17,6 +17,16 @@ type FS interface {
 	Save(path string, write func(io.Writer) error) error
 }
 
+// ErrReadOnly is returned by FS.Save for a file the user may not write;
+// :w! saves anyway through a ForceFS.
+var ErrReadOnly = errors.New("file is read-only (add ! to override)")
+
+// ForceFS is an FS that can replace read-only files (for :w!).
+type ForceFS interface {
+	FS
+	SaveForce(path string, write func(io.Writer) error) error
+}
+
 // StatFS is an FS that can report a file's size and modification time,
 // so buffers notice changes made by other programs.
 type StatFS interface {
@@ -147,15 +157,23 @@ func OpenBuffer(fsys FS, path string) (*Buffer, error) {
 }
 
 // Save writes the buffer to its path through fsys.
-func (b *Buffer) Save(fsys FS) error {
+func (b *Buffer) Save(fsys FS) error { return b.save(fsys, false) }
+
+func (b *Buffer) save(fsys FS, force bool) error {
 	if b.Path == "" {
 		return errors.New("no file name")
 	}
 	t := b.Text()
-	err := fsys.Save(b.Path, func(w io.Writer) error {
+	write := func(w io.Writer) error {
 		_, err := io.Copy(w, io.NewSectionReader(t, 0, t.Size()))
 		return err
-	})
+	}
+	var err error
+	if ffs, ok := fsys.(ForceFS); ok && force {
+		err = ffs.SaveForce(b.Path, write)
+	} else {
+		err = fsys.Save(b.Path, write)
+	}
 	if err != nil {
 		return err
 	}

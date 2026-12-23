@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -71,7 +72,13 @@ func (FS) Stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
 // is followed and its target replaced. An existing file's permissions are
 // kept (and its owner, where allowed); a new file gets 0666 minus umask.
 // Hard links to the old file keep the old content.
-func (FS) Save(path string, write func(io.Writer) error) (err error) {
+func (FS) Save(path string, write func(io.Writer) error) error { return save(path, write, false) }
+
+// SaveForce is Save that also replaces files the user may not write (the
+// directory must allow it), for :w!.
+func (FS) SaveForce(path string, write func(io.Writer) error) error { return save(path, write, true) }
+
+func save(path string, write func(io.Writer) error, force bool) (err error) {
 	target, err := resolve(path)
 	if err != nil {
 		return err
@@ -80,10 +87,16 @@ func (FS) Save(path string, write func(io.Writer) error) (err error) {
 	st, statErr := os.Stat(target)
 	if statErr == nil {
 		perm = st.Mode().Perm()
+		if !force && !writable(target) {
+			return editor.ErrReadOnly
+		}
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return statErr
 	}
 	dir := filepath.Dir(target)
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return fmt.Errorf("can't write %s: no directory %s", path, filepath.Dir(path))
+	}
 	tmp, err := createTemp(dir, filepath.Base(target), perm)
 	if err != nil {
 		return err

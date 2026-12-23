@@ -28,8 +28,8 @@ type Mode struct {
 // Editor is the editor state. It is owned by one goroutine; all methods
 // must be called from it.
 type Editor struct {
-	Normal  *Mode
-	Insert  *Mode
+	Normal *Mode
+	Insert *Mode
 	// Replace overwrites text as you type (R); it counts as insert mode
 	// for dot-repeat and the like.
 	Replace *Mode
@@ -155,6 +155,8 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	// forceSave makes the next save replace a read-only file (:w!).
+	forceSave bool
 	// lastSubstitute is the last :s command (for & and g&).
 	lastSubstitute string
 	// lastVisual is the visual mode last left (gv).
@@ -1100,7 +1102,12 @@ func (e *Editor) AddSaveHook(name string, h SaveHook) {
 // saveBuffer runs the save hooks for b one after another, then writes it
 // and calls then with the result. Input is held meanwhile.
 func (e *Editor) saveBuffer(b *Buffer, then func(c *Context, err error)) {
+	force := e.forceSave
+	e.forceSave = false
 	report := func(err error) {
+		if err == nil && e.msg == "" { // a hook's message (a formatter error) stays
+			e.msg = writtenMessage(b)
+		}
 		if then != nil {
 			then(e.ctx(), err)
 		} else if err != nil {
@@ -1120,7 +1127,7 @@ func (e *Editor) saveBuffer(b *Buffer, then func(c *Context, err error)) {
 		finished = true
 		e.saving--
 		b.Commit()
-		err := b.Save(e.FS)
+		err := b.save(e.FS, force)
 		if err == nil {
 			e.emit(BufferSaved{b})
 		}
@@ -1179,3 +1186,17 @@ func (c *Context) Execute(line string) {
 
 // Quit quits the editor at once, discarding unsaved changes.
 func (c *Context) Quit() { c.e.quit = true }
+
+// writtenMessage reports a write as vim does: name, lines and bytes. The
+// line count is left out for huge files, where counting reads it all.
+func writtenMessage(b *Buffer) string {
+	t := b.Text()
+	if t.Size() > 64<<20 {
+		return fmt.Sprintf("%q %dB written", b.DisplayName(), t.Size())
+	}
+	lines := lastLine(t) + 1
+	if t.Size() == 0 {
+		lines = 0
+	}
+	return fmt.Sprintf("%q %dL, %dB written", b.DisplayName(), lines, t.Size())
+}

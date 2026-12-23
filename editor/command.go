@@ -439,6 +439,7 @@ func (c *Context) writeTo(path string, after func(c *Context) error) error {
 		}
 	}
 	if path == "" || path == b.Path {
+		c.e.forceSave = c.Bang()
 		c.Save(then)
 		return nil
 	}
