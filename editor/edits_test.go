@@ -219,3 +219,23 @@ func TestHugeCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceOnType(t *testing.T) {
+	e := newEditor(t, "|f(arg)\n")
+	typeKeys(t, e, "f(a")
+	e.Context().ReplaceOnType(Range{Start: 2, End: 5})
+	typeKeys(t, e, "xy<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "f(xy)\n" {
+		t.Fatalf("type over: %q", got)
+	}
+	typeKeys(t, e, "u")
+	if got := e.Window().Buffer().Text().String(); got != "f(arg)\n" {
+		t.Fatalf("undo: %q", got)
+	}
+	typeKeys(t, e, "0f(a")
+	e.Context().ReplaceOnType(Range{Start: 2, End: 5})
+	typeKeys(t, e, "<Right>z<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "f(azrg)\n" {
+		t.Fatalf("moving cancels: %q", got)
+	}
+}
