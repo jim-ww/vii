@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jim-ww/vii/diff"
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 )
@@ -221,7 +222,7 @@ func Diff(old, new []byte) []editor.Change {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	ops := myers(a[pre:len(a)-suf], b[pre:len(b)-suf])
+	ops := diff.Ops(a[pre:len(a)-suf], b[pre:len(b)-suf])
 	// Offsets of old lines.
 	offs := make([]int64, len(a)+1)
 	for i, l := range a {
@@ -259,86 +260,4 @@ func splitLines(s []byte) []string {
 		out = append(out, string(line))
 	}
 	return out
-}
-
-// myers returns an edit script: 'e' keep, 'd' delete from a, 'i' insert
-// from b. Beyond maxD differences it gives up on minimality and replaces
-// the rest, bounding the cost. Each step keeps only the diagonals it
-// reached, so memory grows with the square of the differences, not with
-// the file size.
-func myers(a, b []string) []byte {
-	n, m := len(a), len(b)
-	if n == 0 && m == 0 {
-		return nil
-	}
-	const maxD = 4096
-	limit := min(n+m, maxD)
-	off := limit + 1
-	v := make([]int, 2*limit+3)
-	var trace [][]int // trace[d] holds v[off-d-1 : off+d+2] before step d
-	for d := 0; d <= limit; d++ {
-		trace = append(trace, slices.Clone(v[off-d-1:off+d+2]))
-		for k := -d; k <= d; k += 2 {
-			var x int
-			if k == -d || k != d && v[off+k-1] < v[off+k+1] {
-				x = v[off+k+1]
-			} else {
-				x = v[off+k-1] + 1
-			}
-			y := x - k
-			for x < n && y < m && a[x] == b[y] {
-				x++
-				y++
-			}
-			v[off+k] = x
-			if x >= n && y >= m {
-				return backtrack(trace, n, m, d)
-			}
-		}
-	}
-	// Too different: delete all, insert all.
-	out := make([]byte, 0, n+m)
-	for range n {
-		out = append(out, 'd')
-	}
-	for range m {
-		out = append(out, 'i')
-	}
-	return out
-}
-
-func backtrack(trace [][]int, n, m, d int) []byte {
-	x, y := n, m
-	var rev []byte
-	for ; d > 0; d-- {
-		saved := trace[d] // diagonal k is at index k+d+1
-		at := func(k int) int { return saved[k+d+1] }
-		k := x - y
-		var pk int
-		if k == -d || k != d && at(k-1) < at(k+1) {
-			pk = k + 1
-		} else {
-			pk = k - 1
-		}
-		px := at(pk)
-		py := px - pk
-		for x > px && y > py {
-			rev = append(rev, 'e')
-			x--
-			y--
-		}
-		if x == px {
-			rev = append(rev, 'i')
-		} else {
-			rev = append(rev, 'd')
-		}
-		x, y = px, py
-	}
-	for x > 0 && y > 0 {
-		rev = append(rev, 'e')
-		x--
-		y--
-	}
-	slices.Reverse(rev)
-	return rev
 }
