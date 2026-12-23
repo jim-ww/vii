@@ -40,7 +40,7 @@ func (c *Context) PromptText(prefix, initial string, submit func(c *Context, tex
 }
 
 // InInsert reports whether insert mode is active.
-func (c *Context) InInsert() bool { return c.e.mode == c.e.Insert }
+func (c *Context) InInsert() bool { return c.e.inserting() }
 
 // PromptFrom returns the mode the current prompt was opened from.
 func (c *Context) PromptFrom() *Mode {

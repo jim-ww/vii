@@ -14,7 +14,7 @@ import (
 // fuzzTokens are key sequences the fuzzer combines: motions, operators,
 // text objects, modes, multi-cursor, registers, undo, typing.
 var fuzzTokens = strings.Fields(`h j k l w b e W B E 0 ^ $ gg G H M L % f( t) F" T, ; , n N * # } { ( )
-	x X dd yy p P D C J u <C-r> . ~ r a i A I o O <Esc> <Esc> <BS> <CR> <Tab> v V <C-v> gv
+	x X dd yy p P D C J u <C-r> . ~ r a i A I o O R gi gp g_ ge <Esc> <Esc> <BS> <CR> <Tab> v V <C-v> gv
 	d c y > < = gU gu iw aw i( a( i" a" ip ap 2 3 iX ab <Del>
 	<C-n> <C-x> <C-p> <C-j> <C-k> "a "+ "- qa q @a @@ m a 'a \x60a <C-o> <C-i> <C-d> <C-u> <C-e> <C-y> zz zt
 	/x<CR> ?a<CR> :s/a/b/g<CR> :%s/x/yy/g<CR> :2<CR> :x/a/<CR> :undo<CR> é 日 \t`)

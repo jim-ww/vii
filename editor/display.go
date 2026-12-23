@@ -510,7 +510,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	}
 	decs := e.visibleDecorations(w, Range{visStart, visEnd})
 	cursorLines := map[int64]bool{}
-	if current && e.mode != e.Insert {
+	if current && !e.inserting() {
 		for _, s := range sels {
 			l, _ := t.LineOf(s.Head)
 			cursorLines[l] = true

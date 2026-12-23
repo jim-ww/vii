@@ -30,6 +30,9 @@ type Mode struct {
 type Editor struct {
 	Normal  *Mode
 	Insert  *Mode
+	// Replace overwrites text as you type (R); it counts as insert mode
+	// for dot-repeat and the like.
+	Replace *Mode
 	Pending *Mode // keys after an operator: motions and text objects
 	// Visual and VisualLine select text: motions move each selection's
 	// head, operators act on the selections.
@@ -153,6 +156,8 @@ type Editor struct {
 	lastSubstitute string
 	// lastVisual is the visual mode last left (gv).
 	lastVisual *Mode
+	// replaceUndo holds, per cursor, what replace mode overwrote.
+	replaceUndo [][]replaced
 	// Lines holding indentation the editor inserted in this insert
 	// session (dropUnusedIndent).
 	aiBuf   *Buffer
@@ -177,6 +182,7 @@ func New(b *Buffer) *Editor {
 	e := &Editor{
 		Normal:     &Mode{Name: "NORMAL", Grammar: true},
 		Insert:     &Mode{Name: "INSERT", Fallback: insertKey, Cursor: CursorBar},
+		Replace:    &Mode{Name: "REPLACE", Fallback: replaceKey, Cursor: CursorUnderline},
 		Pending:    &Mode{Name: "PENDING", Grammar: true},
 		Visual:     &Mode{Name: "VISUAL", Grammar: true},
 		VisualLine: &Mode{Name: "VISUAL LINE", Grammar: true},
@@ -380,7 +386,7 @@ func (e *Editor) Context() *Context { return e.ctx() }
 func (e *Editor) handleKey(k Key) {
 	e.msg = ""
 	e.info = nil // any key closes an info box
-	if e.menu != nil && e.mode == e.Insert && len(e.seq) == 0 {
+	if e.menu != nil && e.inserting() && len(e.seq) == 0 {
 		if b, _ := e.MenuKeys.lookup([]Key{k}); b != nil {
 			e.record(k)
 			e.dispatch(b)
@@ -677,7 +683,7 @@ func (e *Editor) reset() {
 // cancel abandons the command being typed.
 func (e *Editor) cancel() {
 	e.reset()
-	if e.mode != e.Insert {
+	if !e.inserting() {
 		e.rec = nil
 	}
 }
@@ -695,7 +701,7 @@ func (e *Editor) fail() {
 func (e *Editor) finish() {
 	prefix := e.prefix
 	e.reset()
-	if e.mode == e.Insert {
+	if e.inserting() {
 		e.recPrefix = max(e.recPrefix, prefix)
 		return
 	}
@@ -854,11 +860,11 @@ func normalPos(t text.Text, p int64) int64 {
 }
 
 func (e *Editor) paste(s string) {
-	if e.mode != e.Insert {
+	if !e.inserting() {
 		e.reset()
 	}
 	e.insertAtCursors([]byte(s))
-	if e.mode != e.Insert {
+	if !e.inserting() {
 		// Like p: the cursor ends on the last pasted character.
 		sels := e.win.Selections()
 		t := e.win.buf.Text()
@@ -880,6 +886,9 @@ func (e *Editor) insertAtCursors(p []byte) {
 	}
 	e.win.buf.ReplaceMany(cs)
 }
+
+// inserting reports whether typing inserts text: insert or replace mode.
+func (e *Editor) inserting() bool { return e.mode == e.Insert || e.mode == e.Replace }
 
 func insertKey(c *Context, k Key) {
 	if k.Code != KeyRune || k.Mods&^ModShift != 0 {

@@ -900,6 +900,7 @@ func installDefaults(e *Editor) {
 		must(e.Operator(keys, op))
 	}
 	installVisual(e, must)
+	installReplace(e, must)
 	installPrompt(e, must)
 	installCommands(e, must)
 	installMulti(e, must)

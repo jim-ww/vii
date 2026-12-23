@@ -186,7 +186,7 @@ func (e *Editor) refreshMenu() {
 	if ms == nil {
 		return
 	}
-	if e.mode != e.Insert {
+	if !e.inserting() {
 		e.menu = nil
 		return
 	}

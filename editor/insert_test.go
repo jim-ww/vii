@@ -72,3 +72,29 @@ func TestCountedInsert(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceMode(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|abc\n", "Rxy<Esc>", "xyc\n"},
+		{"|ab\n", "Rxyz<Esc>", "xyz\n"},
+		{"|abc\n", "Rxy<BS><BS>z<Esc>", "zbc\n"},
+		{"|ab\n", "Rxyz<BS><Esc>", "xy\n"},
+		{"|abc\n", "Rx<Esc>j.", "xbc\n"},
+		{"|abcd\n", "Rx<Esc>l.", "xxcd\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+	e := newEditor(t, "|abc\n")
+	typeKeys(t, e, "R")
+	if e.Mode() != e.Replace {
+		t.Fatal("R: not in replace mode")
+	}
+	typeKeys(t, e, "xy<Esc>u")
+	if got := e.Window().Buffer().Text().String(); got != "abc\n" {
+		t.Fatalf("undo replace: %q", got)
+	}
+}

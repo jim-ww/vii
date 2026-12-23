@@ -152,7 +152,7 @@ func (e *Editor) runCallback(name, source string, fn func(c *Context)) {
 // join it.
 func (e *Editor) afterCallback() {
 	for _, b := range e.buffers {
-		if b == e.win.buf && e.mode == e.Insert {
+		if b == e.win.buf && e.inserting() {
 			continue
 		}
 		b.Commit()

@@ -128,7 +128,7 @@ func (e *Editor) Focus(w *Window) {
 		return
 	}
 	e.reset()
-	if e.mode != e.Normal && e.mode != e.Insert {
+	if e.mode != e.Normal && !e.inserting() {
 		e.mode = e.Normal
 	}
 	e.win = w
@@ -516,7 +516,7 @@ func (c *Context) Jump(b *Buffer, off int64) {
 	e.Show(w, b)
 	off = min(max(off, 0), b.Text().Size())
 	w.SetSelections([]Selection{Cursor(off)}, 0)
-	if e.mode != e.Insert {
+	if !e.inserting() {
 		e.clampCursors()
 	}
 }
