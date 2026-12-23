@@ -537,7 +537,7 @@ var (
 	ActionOpenBelow = action("open-below", func(c *Context, _ int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			end := lineEnd(t, s.Head)
-			ins := append(lineBreak(t, end), indent(t, s.Head)...)
+			ins := append(lineBreak(t, end), c.e.autoIndent(t, s.Head, false)...)
 			return edit{R: Range{end, end}, Ins: ins, Cursor: end + int64(len(ins))}
 		})
 		c.SetMode(c.e.Insert)
@@ -545,7 +545,7 @@ var (
 	ActionOpenAbove = action("open-above", func(c *Context, _ int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			start := lineStart(t, s.Head)
-			ind := indent(t, s.Head)
+			ind := c.e.autoIndent(t, s.Head, true)
 			ins := append(ind, lineBreak(t, lineEnd(t, s.Head))...)
 			return edit{R: Range{start, start}, Ins: ins, Cursor: start + int64(len(ind))}
 		})
@@ -592,10 +592,71 @@ var (
 	})
 	ActionInsertNewline = action("insert-newline", func(c *Context, _ int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
-			ins := lineBreak(t, lineEnd(t, s.Head))
-			return edit{R: Range{s.Head, s.Head}, Ins: ins, Cursor: s.Head + int64(len(ins))}
+			ins := append(lineBreak(t, lineEnd(t, s.Head)), c.e.autoIndent(t, s.Head, false)...)
+			// If only blanks precede the cursor, they would be left
+			// trailing; the indentation moves to the new line instead.
+			start := s.Head
+			if firstNonBlank(t, s.Head) >= s.Head {
+				start = lineStart(t, s.Head)
+			}
+			return edit{R: Range{start, s.Head}, Ins: ins, Cursor: start + int64(len(ins))}
 		})
 	})
+	// ActionInsertDeleteWord deletes the word before each cursor (<C-w>);
+	// at a line start it joins with the previous line.
+	ActionInsertDeleteWord = action("insert-delete-word", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			start, ls := s.Head, lineStart(t, s.Head)
+			if start == ls {
+				p := prevCluster(t, start)
+				return edit{R: Range{p, start}, Cursor: p}
+			}
+			for start > ls && isBlank(byteAt(t, start-1)) {
+				start--
+			}
+			if start > ls {
+				r, _ := runeBefore(t, start)
+				k := class(r)
+				for start > ls {
+					r, sz := runeBefore(t, start)
+					if class(r) != k {
+						break
+					}
+					start -= int64(sz)
+				}
+			}
+			return edit{R: Range{start, s.Head}, Cursor: start}
+		})
+	})
+	// ActionInsertDeleteLine deletes from each cursor back to the
+	// indentation, or to the line start if already there (<C-u>).
+	ActionInsertDeleteLine = action("insert-delete-line", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			start := firstNonBlank(t, s.Head)
+			if start >= s.Head {
+				start = lineStart(t, s.Head)
+			}
+			return edit{R: Range{start, s.Head}, Cursor: start}
+		})
+	})
+	// ActionInsertRegister inserts a register's content at each cursor
+	// (<C-r>x).
+	ActionInsertRegister = &Action{Name: "insert-register", Arg: true, Fn: func(c *Context, _ int) {
+		r, err := c.GetRegister(c.Arg())
+		if err != nil {
+			c.Message("%v", err)
+			return
+		}
+		n := len(c.Window().Selections())
+		eachSelection(c, func(t text.Text, i int, s Selection) edit {
+			v := r.Joined()
+			if len(r.Values) == n {
+				v = r.Values[i]
+			}
+			return edit{R: Range{s.Head, s.Head}, Ins: v, Cursor: s.Head + int64(len(v))}
+		})
+	}}
+	ActionSuspend   = &Action{Name: "suspend", NoRepeat: true, Fn: func(c *Context, _ int) { c.e.suspend = true }}
 	ActionInsertTab = action("insert-tab", func(c *Context, _ int) { c.e.insertAtCursors([]byte{'\t'}) })
 )
 
@@ -651,6 +712,17 @@ func indent(t text.Text, off int64) []byte {
 	start := lineStart(t, off)
 	b, _ := t.Bytes(start, firstNonBlank(t, off)-start)
 	return b
+}
+
+// CopyIndent is the default AutoIndent: a new line gets the indentation
+// of the line it is opened from.
+func CopyIndent(t text.Text, off int64, _ bool) []byte { return indent(t, off) }
+
+func (e *Editor) autoIndent(t text.Text, off int64, above bool) []byte {
+	if e.AutoIndent == nil {
+		return nil
+	}
+	return e.AutoIndent(t, off, above)
 }
 
 func installDefaults(e *Editor) {
@@ -721,13 +793,14 @@ func installDefaults(e *Editor) {
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
-		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
+		"ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))
 	}
 	for keys, a := range map[string]*Action{
 		"<Esc>": ActionNormalMode, "<BS>": ActionInsertBackspace, "<Del>": ActionInsertDelete,
 		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
+		"<C-w>": ActionInsertDeleteWord, "<C-u>": ActionInsertDeleteLine, "<C-r>": ActionInsertRegister,
 	} {
 		must(e.Insert.Keys.Bind(keys, a))
 	}

@@ -44,6 +44,9 @@ type Editor struct {
 	Registers Registers
 	// Indent is one level of indentation for > and <.
 	Indent string
+	// AutoIndent returns the indentation for a new line opened after (or,
+	// with above, before) the line containing off. nil disables it.
+	AutoIndent func(t text.Text, off int64, above bool) []byte
 
 	mode *Mode
 	win  *Window
@@ -89,6 +92,15 @@ type Editor struct {
 	lastPattern   string
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
+	suspend       bool
+}
+
+// TakeSuspend reports whether the user asked to suspend the editor
+// (<C-z>), clearing the request. The terminal shell handles it.
+func (e *Editor) TakeSuspend() bool {
+	s := e.suspend
+	e.suspend = false
+	return s
 }
 
 // New returns an editor showing b, with the standard modes and keys.
@@ -103,6 +115,7 @@ func New(b *Buffer) *Editor {
 	}
 	e.mode = e.Normal
 	e.Indent = "\t"
+	e.AutoIndent = CopyIndent
 	e.win = NewWindow(b)
 	installDefaults(e)
 	return e

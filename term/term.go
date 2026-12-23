@@ -33,6 +33,9 @@ func Run(e *editor.Editor) error {
 	r := runner{s: s, e: e}
 	q := s.EventQ()
 	for !e.Quitting() {
+		if e.TakeSuspend() {
+			suspend(s)
+		}
 		r.draw()
 		ev, ok := <-q
 		if !ok {
