@@ -604,6 +604,9 @@ func (e *Editor) operateLines() {
 	for _, s := range e.win.Selections() {
 		line, _ := t.LineOf(s.Head)
 		last := lastLineBefore(t, line+n-1)
+		if n > 1 && last == line {
+			continue // no lines below to take, as in vim (2dd on the last line)
+		}
 		end, err := t.LineStart(last)
 		if err != nil {
 			end = s.Head

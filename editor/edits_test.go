@@ -45,3 +45,16 @@ func TestSmallEdits(t *testing.T) {
 		})
 	}
 }
+
+func TestCountedLinesOnLastLine(t *testing.T) {
+	e := newEditor(t, "a\n|b\n")
+	typeKeys(t, e, "2dd")
+	if got := e.Window().Buffer().Text().String(); got != "a\nb\n" {
+		t.Fatalf("2dd on the last line: %q", got)
+	}
+	e = newEditor(t, "|a\nb\n")
+	typeKeys(t, e, "5dd")
+	if got := e.Window().Buffer().Text().String(); got != "" {
+		t.Fatalf("5dd with two lines: %q", got)
+	}
+}
