@@ -2,9 +2,6 @@ package editor
 
 import (
 	"fmt"
-	"strings"
-
-	"github.com/jim-ww/vii/text"
 )
 
 // The quickfix list: places collected from a picker (grep results,
@@ -134,68 +131,9 @@ func errorf(format string, args ...any) error { return fmt.Errorf(format, args..
 
 func installQuickfix(e *Editor, must func(error)) {
 	must(e.Command(CmdQuickfixDo, "cdo"))
-	must(e.Command(CmdNormal, "normal", "norm"))
 	must(e.Normal.Keys.Bind("]q", ActionQuickfixNext))
 	must(e.Normal.Keys.Bind("[q", ActionQuickfixPrev))
 	must(e.Command(ActionQuickfixList, "copen", "cope", "clist", "cl"))
 	must(e.Command(ActionQuickfixNext, "cnext", "cn"))
 	must(e.Command(ActionQuickfixPrev, "cprev", "cp", "cprevious"))
 }
-
-// CmdNormal runs keys as typed in normal mode on every line of the range,
-// or the cursor line (:normal A;). Keys use vim notation; insert or
-// visual mode is left after each line.
-var CmdNormal = cmd("normal", func(c *Context) error {
-	keys, err := ParseKeys(strings.TrimPrefix(c.cmd.raw, " ")) // the separating space only
-	if err != nil {
-		return err
-	}
-	if len(keys) == 0 {
-		return errorf("usage: normal keys")
-	}
-	e := c.e
-	t := c.Text()
-	var first, last int64
-	if r, ok := c.Lines(); ok {
-		first, last = r.First, r.Last
-	} else {
-		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
-		first, last = l, l
-	}
-	// Marks keep each line's start as earlier lines change.
-	b := c.Buffer()
-	var marks []text.Mark
-	for l := first; l <= last; l++ {
-		start, err := b.Text().LineStart(l)
-		if err != nil {
-			break
-		}
-		marks = append(marks, b.Marks().Add(start, text.Left))
-	}
-	defer func() {
-		for _, m := range marks {
-			b.Marks().Remove(m)
-		}
-	}()
-	e.mode = e.Normal
-	esc := Key{Code: KeyEsc}
-	for _, m := range marks {
-		off, ok := b.Marks().Get(m)
-		if !ok {
-			continue
-		}
-		c.Window().SetSelections([]Selection{Cursor(off)}, 0)
-		e.reset() // no state left from the command line
-		for _, k := range keys {
-			e.handleInput(k)
-		}
-		for e.mode != e.Normal {
-			before := e.mode
-			e.handleInput(esc)
-			if e.mode == before {
-				break
-			}
-		}
-	}
-	return nil
-})

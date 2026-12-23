@@ -171,3 +171,19 @@ func TestNormalCommand(t *testing.T) {
 		t.Fatalf("undo :norm: %q", got)
 	}
 }
+
+func TestSortCommand(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|c\nb\na\n", ":sort<CR>", "a\nb\nc\n"},
+		{"|c\nb\na\n", ":sort!<CR>", "c\nb\na\n"},
+		{"|x10\nx9\nx100\n", ":sort n<CR>", "x9\nx10\nx100\n"},
+		{"|b\nA\na\nB\n", ":sort iu<CR>", "A\nb\n"},
+		{"|z\nc\nb\na\n", ":2,3sort<CR>", "z\nb\nc\na\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q", tt.in, tt.cmd, got, tt.want)
+		}
+	}
+}
