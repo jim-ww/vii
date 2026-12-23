@@ -155,6 +155,8 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	// area is the windows' screen area at the last render.
+	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).
 	forceSave bool
 	// lastSubstitute is the last :s command (for & and g&).

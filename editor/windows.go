@@ -643,6 +643,46 @@ var (
 	})
 )
 
+// resizeWindow grows (or shrinks) the current window by count cells.
+func resizeWindow(name string, dir Dir, sign int) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, n int) {
+		e := c.e
+		total := e.area.H
+		if dir == Columns {
+			total = e.area.W
+		}
+		e.layout = e.layout.Resize(e.win, dir, sign*max(n, 1), total)
+		e.emit(LayoutChanged{})
+	}}
+}
+
+// maximizeWindow gives the current window as much room as possible in
+// one direction.
+func maximizeWindow(name string, dir Dir) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
+		e := c.e
+		total := e.area.H
+		if dir == Columns {
+			total = e.area.W
+		}
+		e.layout = e.layout.Resize(e.win, dir, total*100, total)
+		e.emit(LayoutChanged{})
+	}}
+}
+
+var (
+	ActionWindowTaller   = resizeWindow("window-taller", Rows, 1)
+	ActionWindowShorter  = resizeWindow("window-shorter", Rows, -1)
+	ActionWindowWider    = resizeWindow("window-wider", Columns, 1)
+	ActionWindowNarrower = resizeWindow("window-narrower", Columns, -1)
+	ActionWindowMaxHigh  = maximizeWindow("window-maximize-height", Rows)
+	ActionWindowMaxWide  = maximizeWindow("window-maximize-width", Columns)
+	ActionWindowEqualize = &Action{Name: "window-equalize", NoRepeat: true, Fn: func(c *Context, _ int) {
+		c.e.layout = c.e.layout.Equalize()
+		c.e.emit(LayoutChanged{})
+	}}
+)
+
 func installWindows(e *Editor, must func(error)) {
 	for keys, a := range map[string]*Action{
 		"s": ActionSplit, "S": ActionSplit, "<C-s>": ActionSplit,
@@ -655,6 +695,8 @@ func installWindows(e *Editor, must func(error)) {
 		"k": ActionWindowUp, "<C-k>": ActionWindowUp, "<Up>": ActionWindowUp,
 		"l": ActionWindowRight, "<C-l>": ActionWindowRight, "<Right>": ActionWindowRight,
 		"w": ActionWindowNext, "<C-w>": ActionWindowNext, "W": ActionWindowPrev, "p": ActionWindowPrev,
+		"+": ActionWindowTaller, "-": ActionWindowShorter, ">": ActionWindowWider, "<lt>": ActionWindowNarrower,
+		"_": ActionWindowMaxHigh, "|": ActionWindowMaxWide, "=": ActionWindowEqualize,
 	} {
 		must(e.Normal.Keys.Bind("<C-w>"+keys, a))
 	}

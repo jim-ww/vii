@@ -216,3 +216,33 @@ func TestTopBar(t *testing.T) {
 		t.Fatalf("rows %q", rows[:2])
 	}
 }
+
+func TestWindowResize(t *testing.T) {
+	e := newEditor(t, "|a\n")
+	typeKeys(t, e, "<C-w>s")
+	g := render(e, 40, 21)
+	top := e.Windows()[0].Rect().H
+	typeKeys(t, e, "5<C-w>+")
+	render(e, 40, 21)
+	if h := e.Window().Rect().H; h <= top {
+		t.Fatalf("5<C-w>+ left height %d (was %d)", h, top)
+	}
+	typeKeys(t, e, "<C-w>=")
+	render(e, 40, 21)
+	if a, b := e.Windows()[0].Rect().H, e.Windows()[1].Rect().H; a-b > 1 || b-a > 1 {
+		t.Fatalf("<C-w>= heights %d and %d", a, b)
+	}
+	typeKeys(t, e, "<C-w>_")
+	render(e, 40, 21)
+	if h := e.Window().Rect().H; h < 15 {
+		t.Fatalf("<C-w>_ height %d", h)
+	}
+	for _, w := range e.Windows() {
+		if w.Rect().H < 2 {
+			t.Fatalf("a window got %d rows", w.Rect().H)
+		}
+	}
+	_ = g
+	typeKeys(t, e, "<C-w>v<C-w><lt>")
+	render(e, 40, 21)
+}

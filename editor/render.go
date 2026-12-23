@@ -175,6 +175,7 @@ func (e *Editor) Render(g *Grid) {
 		bottom = 1
 	}
 	area := Rect{0, top, g.W, g.H - top - bottom}
+	e.area = area
 	rects := make(map[*Window]Rect)
 	e.layout.place(area, rects)
 	for _, w := range e.layout.Windows() {

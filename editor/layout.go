@@ -1,5 +1,7 @@
 package editor
 
+import "slices"
+
 // Layout is the arrangement of windows on screen: a window, or a list of
 // layouts stacked in rows or placed side by side in columns. It is a
 // plain value; the editor owns the current one, and packages can keep
@@ -10,6 +12,9 @@ type Layout struct {
 	// Dir arranges Children (when Win is nil).
 	Dir      Dir
 	Children []Layout
+	// Weights are the children's relative sizes; nil or mismatched
+	// means equal.
+	Weights []int
 }
 
 // Dir is the direction of a split.
@@ -59,14 +64,20 @@ func (l Layout) Split(target, nw *Window, dir Dir) Layout {
 		return l
 	}
 	children := make([]Layout, 0, len(l.Children)+1)
-	for _, c := range l.Children {
+	var weights []int
+	ws := l.weights()
+	for i, c := range l.Children {
 		if c.Win == target && l.Dir == dir {
+			// The new window shares the target's space.
+			half := max(ws[i]/2, 1)
 			children = append(children, c, Leaf(nw))
+			weights = append(weights, ws[i]-half, half)
 			continue
 		}
 		children = append(children, c.Split(target, nw, dir))
+		weights = append(weights, ws[i])
 	}
-	return Layout{Dir: l.Dir, Children: children}
+	return Layout{Dir: l.Dir, Children: children, Weights: weights}
 }
 
 // Remove returns the layout without w. A split left with one child is
@@ -79,15 +90,18 @@ func (l Layout) Remove(w *Window) Layout {
 		return l
 	}
 	var children []Layout
-	for _, c := range l.Children {
+	var weights []int
+	ws := l.weights()
+	for i, c := range l.Children {
 		if r := c.Remove(w); r.Win != nil || len(r.Children) > 0 {
 			children = append(children, r)
+			weights = append(weights, ws[i])
 		}
 	}
 	if len(children) == 1 {
 		return children[0]
 	}
-	return Layout{Dir: l.Dir, Children: children}
+	return Layout{Dir: l.Dir, Children: children, Weights: weights}
 }
 
 // Rect is a screen rectangle in cells.
@@ -107,25 +121,151 @@ func (l Layout) place(r Rect, out map[*Window]Rect) {
 		return
 	}
 	if l.Dir == Rows {
+		sizes := l.sizes(r.H, 2) // a text row and a status line at least
 		pos := r.Y
 		for i, c := range l.Children {
-			h := r.H / n
-			if i == n-1 {
-				h = r.Y + r.H - pos
-			}
-			c.place(Rect{r.X, pos, r.W, h}, out)
-			pos += h
+			c.place(Rect{r.X, pos, r.W, sizes[i]}, out)
+			pos += sizes[i]
 		}
 		return
 	}
-	avail := r.W - (n - 1) // separators
+	sizes := l.sizes(r.W-(n-1), 1) // separators between columns
 	pos := r.X
 	for i, c := range l.Children {
-		w := avail / n
-		if i == n-1 {
-			w = r.X + r.W - pos
-		}
-		c.place(Rect{pos, r.Y, w, r.H}, out)
-		pos += w + 1
+		c.place(Rect{pos, r.Y, sizes[i], r.H}, out)
+		pos += sizes[i] + 1
 	}
+}
+
+// weights returns the children's weights, equal ones if unset.
+func (l Layout) weights() []int {
+	if len(l.Weights) == len(l.Children) {
+		return l.Weights
+	}
+	ws := make([]int, len(l.Children))
+	for i := range ws {
+		ws[i] = 100
+	}
+	return ws
+}
+
+// sizes divides total cells between the children by weight, each getting
+// at least least (when there is room); the last takes the rounding.
+func (l Layout) sizes(total, least int) []int {
+	ws := l.weights()
+	sum := 0
+	for _, w := range ws {
+		sum += max(w, 1)
+	}
+	out := make([]int, len(ws))
+	used := 0
+	for i, w := range ws {
+		if i == len(ws)-1 {
+			out[i] = total - used
+			break
+		}
+		out[i] = total * max(w, 1) / sum
+		if total >= least*len(ws) {
+			out[i] = max(out[i], least)
+		}
+		used += out[i]
+	}
+	// The last one keeps its minimum by taking from the largest.
+	if last := len(out) - 1; out[last] < least && total >= least*len(ws) {
+		for out[last] < least {
+			big := 0
+			for i := range out[:last] {
+				if out[i] > out[big] {
+					big = i
+				}
+			}
+			if out[big] <= least {
+				break
+			}
+			out[big]--
+			out[last]++
+		}
+	}
+	return out
+}
+
+// Resize returns the layout with w grown by delta cells in direction dir
+// (Rows: height, Columns: width), taken from or given to its neighbours
+// in the nearest split of that direction. total is that split's size.
+func (l Layout) Resize(w *Window, dir Dir, delta, total int) Layout {
+	path := l.pathTo(w)
+	// The innermost split of the direction containing w.
+	for i := len(path) - 1; i >= 0; i-- {
+		node := path[i].node
+		if node.Dir != dir || len(node.Children) < 2 {
+			continue
+		}
+		ws := slices.Clone(node.weights())
+		sum := 0
+		for _, x := range ws {
+			sum += x
+		}
+		idx := path[i].child
+		// delta cells as weight, at least one unit.
+		unit := max(sum*abs(delta)/max(total, 1), 1)
+		if delta < 0 {
+			unit = -unit
+		}
+		ws[idx] = max(ws[idx]+unit, 1)
+		return l.setWeights(path[:i+1], ws)
+	}
+	return l
+}
+
+// Equalize returns the layout with every split's weights reset.
+func (l Layout) Equalize() Layout {
+	if l.Win != nil {
+		return l
+	}
+	children := make([]Layout, len(l.Children))
+	for i, c := range l.Children {
+		children[i] = c.Equalize()
+	}
+	return Layout{Dir: l.Dir, Children: children}
+}
+
+type step struct {
+	node  Layout
+	child int // index of the child on the way to the window
+}
+
+// pathTo returns the splits from the root to w's leaf.
+func (l Layout) pathTo(w *Window) []step {
+	if l.Win != nil {
+		return nil
+	}
+	for i, c := range l.Children {
+		if c.Win == w {
+			return []step{{l, i}}
+		}
+		if p := c.pathTo(w); p != nil {
+			return append([]step{{l, i}}, p...)
+		}
+	}
+	return nil
+}
+
+// setWeights returns the layout with the split at the end of path given
+// weights ws.
+func (l Layout) setWeights(path []step, ws []int) Layout {
+	if len(path) == 1 {
+		l.Weights = ws
+		return l
+	}
+	children := slices.Clone(l.Children)
+	children[path[0].child] = children[path[0].child].setWeights(path[1:], ws)
+	l.Children = children
+	return l
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
