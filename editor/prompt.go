@@ -129,8 +129,7 @@ var (
 		}
 		r, err := c.GetRegister(c.Arg())
 		if err != nil {
-			c.Message("%v", err)
-			return
+			c.Message("clipboard: %v", err)
 		}
 		c.e.prompt.insert(string(r.Joined()))
 	}}

@@ -118,8 +118,13 @@ var (
 		ranges, linewise := e.selectionRanges()
 		e.leaveVisual()
 		r, err := c.GetRegister(c.Register())
-		if err != nil || len(r.Values) == 0 {
-			c.Message("register is empty")
+		if err != nil {
+			c.Message("clipboard: %v", err)
+		}
+		if len(r.Values) == 0 {
+			if err == nil {
+				c.Message("register is empty")
+			}
 			return
 		}
 		edits := make([]edit, len(ranges))

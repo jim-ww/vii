@@ -79,9 +79,16 @@ func TestClipboard(t *testing.T) {
 		t.Fatalf("x replaced clipboard: %q", clip.data)
 	}
 	clip.err = errors.New("no display")
-	typeKeys(t, e, "p")
+	typeKeys(t, e, "u") // back to before the external paste
+	typeKeys(t, e, "yy")
 	if e.Message() != "clipboard: no display" {
 		t.Fatalf("message %q", e.Message())
+	}
+	// The yank is kept even though the clipboard failed.
+	before := e.Window().Buffer().Text().String()
+	typeKeys(t, e, "p")
+	if got := e.Window().Buffer().Text().String(); got == before {
+		t.Fatalf("put after a failed clipboard write did nothing: %q", got)
 	}
 }
 

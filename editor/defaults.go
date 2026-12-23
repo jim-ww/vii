@@ -417,10 +417,11 @@ func put(c *Context, count int, before bool) {
 	r, err := c.GetRegister(c.Register())
 	if err != nil {
 		c.Message("clipboard: %v", err)
-		return
 	}
 	if len(r.Values) == 0 {
-		c.Message("register is empty")
+		if err == nil {
+			c.Message("register is empty")
+		}
 		return
 	}
 	n := len(c.Window().Selections())
@@ -636,8 +637,7 @@ var (
 	ActionInsertRegister = &Action{Name: "insert-register", Arg: true, Fn: func(c *Context, _ int) {
 		r, err := c.GetRegister(c.Arg())
 		if err != nil {
-			c.Message("%v", err)
-			return
+			c.Message("clipboard: %v", err)
 		}
 		n := len(c.Window().Selections())
 		eachSelection(c, func(t text.Text, i int, s Selection) edit {

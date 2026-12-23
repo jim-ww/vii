@@ -70,7 +70,8 @@ func (rs *Registers) Valid(name rune) bool {
 }
 
 // Get returns a register's content. The unnamed register reads the
-// clipboard when there is one; err reports a clipboard failure.
+// clipboard when there is one. If the clipboard fails, err reports it and
+// the content last written to the unnamed register is returned instead.
 func (rs *Registers) Get(name rune) (Register, error) {
 	if 'A' <= name && name <= 'Z' {
 		name += 'a' - 'A'
@@ -78,7 +79,7 @@ func (rs *Registers) Get(name rune) (Register, error) {
 	if name == '"' && rs.Clipboard != nil {
 		b, err := rs.Clipboard.Read()
 		if err != nil {
-			return Register{}, err
+			return rs.clip, err
 		}
 		if bytes.Equal(b, rs.clip.Joined()) && len(rs.clip.Values) > 0 {
 			return rs.clip, nil
@@ -90,7 +91,8 @@ func (rs *Registers) Get(name rune) (Register, error) {
 
 // Set stores r in a register. Uppercase names append; the black hole
 // discards. Writes to the unnamed register go to the clipboard when there
-// is one.
+// is one; the register keeps its own copy, so a failing clipboard loses
+// nothing.
 func (rs *Registers) Set(name rune, r Register) error {
 	if rs.regs == nil {
 		rs.regs = make(map[rune]Register)
