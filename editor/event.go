@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Event is input delivered to the editor by the terminal shell.
-type Event interface{ event() }
+// Input is input delivered to the editor by the terminal shell.
+type Input interface{ input() }
 
 // Key is a key press. Printable keys have Code KeyRune and the character
 // in Rune; Shift is folded into Rune for them ("A", not Shift+"a").
@@ -26,10 +26,10 @@ type Focus struct{ In bool }
 // Resize reports a new screen size in cells.
 type Resize struct{ Width, Height int }
 
-func (Key) event()    {}
-func (Paste) event()  {}
-func (Focus) event()  {}
-func (Resize) event() {}
+func (Key) input()    {}
+func (Paste) input()  {}
+func (Focus) input()  {}
+func (Resize) input() {}
 
 // KeyCode identifies a key.
 type KeyCode uint16

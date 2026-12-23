@@ -108,26 +108,111 @@ var (
 	styleSelection = Style{Reverse: true}
 	styleSpecial   = Style{Dim: true}
 	styleStatus    = Style{Reverse: true}
+	styleStatusNC  = Style{Reverse: true, Dim: true}
+	styleSeparator = Style{Dim: true}
 )
 
-// Render draws the editor into g: the window, then a status line and a
-// message line at the bottom.
+// Bar draws one row of text: a top bar (window nil) or a window's status
+// line. Spans are drawn left to right; spans marked Right are aligned to
+// the right edge.
+type Bar func(c *Context, w *Window, width int) []Span
+
+// Span is a piece of a bar.
+type Span struct {
+	Text  string
+	Style Style
+	Right bool
+}
+
+// Render draws the editor into g: an optional top bar, the windows of
+// the layout with their status lines, and the message line.
 func (e *Editor) Render(g *Grid) {
 	g.Clear()
 	if g.H < 3 || g.W < 1 {
 		return
 	}
-	textH := g.H - 2
-	w := e.win
-	w.scroll(g.W, textH)
-	e.renderText(g, textH)
-	e.renderStatus(g, textH)
+	top := 0
+	if e.TopBar != nil {
+		e.drawBar(g, Rect{0, 0, g.W, 1}, e.TopBar(e.ctx(), nil, g.W), Style{})
+		top = 1
+	}
+	area := Rect{0, top, g.W, g.H - top - 1}
+	rects := make(map[*Window]Rect)
+	e.layout.place(area, rects)
+	for _, w := range e.layout.Windows() {
+		r := rects[w]
+		w.rect = r
+		e.renderWindow(g, w, r)
+		if x := r.X + r.W; x < area.X+area.W {
+			for y := r.Y; y < r.Y+r.H; y++ {
+				*g.Cell(x, y) = Cell{"│", 1, styleSeparator}
+			}
+		}
+	}
 	g.Cursor = e.Mode().Cursor
 	if p := e.prompt; p != nil {
 		e.renderPrompt(g, p)
 		return
 	}
 	g.put(0, g.H-1, g.W, e.msg, Style{})
+}
+
+// renderWindow draws w's text and status line in r.
+func (e *Editor) renderWindow(g *Grid, w *Window, r Rect) {
+	if r.W < 1 || r.H < 1 {
+		return
+	}
+	textH := max(r.H-1, 1)
+	w.scroll(r.W, textH)
+	e.renderText(g, w, Rect{r.X, r.Y, r.W, textH})
+	if r.H < 2 {
+		return
+	}
+	st := styleStatus
+	if w != e.win {
+		st = styleStatusNC
+	}
+	sl := e.StatusLine
+	if sl == nil {
+		sl = DefaultStatusLine
+	}
+	e.drawBar(g, Rect{r.X, r.Y + r.H - 1, r.W, 1}, sl(e.ctx(), w, r.W), st)
+}
+
+// drawBar fills r's row with base and draws the spans. Right-aligned
+// spans take precedence; left spans are clipped before them.
+func (e *Editor) drawBar(g *Grid, r Rect, spans []Span, base Style) {
+	for x := r.X; x < r.X+r.W; x++ {
+		*g.Cell(x, r.Y) = Cell{" ", 1, base}
+	}
+	end := r.X + r.W
+	rx := end
+	for i := len(spans) - 1; i >= 0; i-- {
+		if s := spans[i]; s.Right {
+			rx = max(rx-uniseg.StringWidth(s.Text), r.X)
+			g.put(rx, r.Y, end, s.Text, mergeStyle(base, s.Style))
+		}
+	}
+	x := r.X
+	for _, s := range spans {
+		if !s.Right {
+			x = g.put(x, r.Y, rx, s.Text, mergeStyle(base, s.Style))
+		}
+	}
+}
+
+// mergeStyle draws s over base: colors and attributes set in s win.
+func mergeStyle(base, s Style) Style {
+	if s.Fg != 0 {
+		base.Fg = s.Fg
+	}
+	if s.Bg != 0 {
+		base.Bg = s.Bg
+	}
+	base.Bold = base.Bold || s.Bold
+	base.Dim = base.Dim || s.Dim
+	base.Reverse = base.Reverse != s.Reverse
+	return base
 }
 
 // renderPrompt draws the prompt on the message line, scrolled so its
@@ -146,7 +231,7 @@ func (e *Editor) renderPrompt(g *Grid, p *prompt) {
 	g.CursorX, g.CursorY = min(uniseg.StringWidth(before[skip:]), g.W-1), g.H-1
 }
 
-// scroll keeps the primary cursor visible in a w×h text area.
+// scroll keeps the primary cursor visible in a width×height text area.
 func (w *Window) scroll(width, height int) {
 	w.rows = height
 	w.followCursor()
@@ -160,45 +245,48 @@ func (w *Window) scroll(width, height int) {
 	}
 }
 
-func (e *Editor) renderText(g *Grid, height int) {
-	w := e.win
+func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	t := w.buf.Text()
 	sels := w.Selections()
 	hl := sels
-	if e.mode == e.VisualLine {
+	if w == e.win && e.mode == e.VisualLine {
 		hl = make([]Selection, len(sels))
 		for i, s := range sels {
 			hl[i] = Selection{lineStart(t, s.Start()), lineEnd(t, s.End())}
 		}
 	}
+	primary := int64(-1) // only the current window shows the cursor
+	if w == e.win {
+		primary = sels[w.primary].Head
+	}
 	last := lastLine(t)
-	for y := range height {
+	for y := range r.H {
 		line := w.top + int64(y)
 		if line > last {
-			g.put(0, y, g.W, "~", styleSpecial)
+			g.put(r.X, r.Y+y, r.X+r.W, "~", styleSpecial)
 			continue
 		}
 		start, err := t.LineStart(line)
 		if err != nil {
-			g.put(0, y, g.W, fmt.Sprintf("<%v>", err), styleSpecial)
+			g.put(r.X, r.Y+y, r.X+r.W, fmt.Sprintf("<%v>", err), styleSpecial)
 			continue
 		}
-		e.renderLine(g, t, y, start, sels[w.primary].Head, hl)
+		e.renderLine(g, w, r, t, r.Y+y, start, primary, hl)
 	}
 }
 
-// renderLine draws the line starting at start, from column w.left, and
-// places the cursor. Only the visible part of the line is read.
-func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, sels []Selection) {
-	w := e.win
+// renderLine draws the line starting at start in row y of r, from column
+// w.left, and places the cursor. Only the visible part is read.
+func (e *Editor) renderLine(g *Grid, w *Window, r Rect, t text.Text, y int, start, primary int64, sels []Selection) {
 	end := lineEnd(t, start)
 	col := 0
 	off := start
 	state := -1
 	back := make([]byte, 4096)
 	var buf []byte
+	limit := r.X + r.W
 	for off <= end {
-		if col >= w.left+g.W {
+		if col >= w.left+r.W {
 			return
 		}
 		x := col - w.left
@@ -206,9 +294,9 @@ func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, s
 			// The line break (or the end of the text): only a cursor
 			// or selection can be shown here.
 			if off == primary {
-				g.CursorX, g.CursorY = max(x, 0), y
+				g.CursorX, g.CursorY = r.X+max(x, 0), y
 			} else if x >= 0 && isSelected(sels, off) {
-				g.put(x, y, g.W, " ", styleSelection)
+				g.put(r.X+x, y, limit, " ", styleSelection)
 			}
 			return
 		}
@@ -216,7 +304,7 @@ func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, s
 			buf = back[:min(int64(len(back)), end-off)]
 			m, err := t.ReadAt(buf, off)
 			if err != nil && m == 0 {
-				g.put(max(x, 0), y, g.W, "<read error>", styleSpecial)
+				g.put(r.X+max(x, 0), y, limit, "<read error>", styleSpecial)
 				return
 			}
 			buf = buf[:m]
@@ -233,9 +321,9 @@ func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, s
 				st = styleSelection
 			}
 			if off == primary {
-				g.CursorX, g.CursorY = max(x, 0), y
+				g.CursorX, g.CursorY = r.X+max(x, 0), y
 			}
-			drawCluster(g, max(x, 0), y, c, cw-max(-x, 0), st)
+			drawCluster(g, r.X+max(x, 0), y, limit, c, cw-max(-x, 0), st)
 		}
 		col += cw
 		off += int64(len(c))
@@ -243,9 +331,9 @@ func (e *Editor) renderLine(g *Grid, t text.Text, y int, start, primary int64, s
 	}
 }
 
-// drawCluster draws one cluster taking w cells: tabs as spaces, control
-// characters as ^X, invalid bytes as <xx>.
-func drawCluster(g *Grid, x, y int, c []byte, w int, st Style) {
+// drawCluster draws one cluster taking w cells, clipped at limit: tabs as
+// spaces, control characters as ^X, invalid bytes as <xx>.
+func drawCluster(g *Grid, x, y, limit int, c []byte, w int, st Style) {
 	s := string(c)
 	switch {
 	case c[0] == '\t':
@@ -260,7 +348,7 @@ func drawCluster(g *Grid, x, y int, c []byte, w int, st Style) {
 		s = "^?"
 		st.Dim = true
 	}
-	limit := min(g.W, x+w)
+	limit = min(limit, x+w)
 	if g.put(x, y, limit, s, st) < limit && st.Reverse {
 		g.put(x, y, limit, strings.Repeat(" ", w), st)
 	}
@@ -275,29 +363,32 @@ func isSelected(sels []Selection, off int64) bool {
 	return false
 }
 
-func (e *Editor) renderStatus(g *Grid, y int) {
-	for x := range g.W {
-		*g.Cell(x, y) = Cell{" ", 1, styleStatus}
-	}
-	b := e.win.buf
-	name := b.Path
-	if name == "" {
-		name = "[No Name]"
-	}
+// DefaultStatusLine shows the mode (in the current window), the file
+// name with a modified flag, macro recording, pending keys, the
+// selection count and the cursor position.
+func DefaultStatusLine(c *Context, w *Window, _ int) []Span {
+	e := c.Editor()
+	b := w.Buffer()
+	name := b.DisplayName()
 	if b.Modified() {
 		name += " [+]"
 	}
-	left := fmt.Sprintf(" %s  %s", e.Mode().Name, name)
-	if e.macroReg != 0 {
-		left += "  recording @" + string(e.macroReg)
+	left := " " + name
+	right := ""
+	if w == e.win {
+		left = " " + e.Mode().Name + "  " + name
+		if e.macroReg != 0 {
+			left += "  recording @" + string(e.macroReg)
+		}
+		right = e.PendingKeys() + "  "
 	}
 	t := b.Text()
-	head := e.win.Selections()[e.win.primary].Head
+	sels := w.Selections()
+	head := sels[w.primary].Head
 	line, _ := t.LineOf(head)
-	right := fmt.Sprintf("%s  %d:%d ", e.PendingKeys(), line+1, column(t, head)+1)
-	if n := len(e.win.sels); n > 1 {
-		right = fmt.Sprintf("%d/%d  %s", e.win.primary+1, n, right)
+	if len(sels) > 1 {
+		right += fmt.Sprintf("%d/%d  ", w.primary+1, len(sels))
 	}
-	g.put(0, y, g.W, left, styleStatus)
-	g.put(max(g.W-uniseg.StringWidth(right), 0), y, g.W, right, styleStatus)
+	right += fmt.Sprintf("%d:%d ", line+1, column(t, head)+1)
+	return []Span{{Text: left}, {Text: right, Right: true}}
 }

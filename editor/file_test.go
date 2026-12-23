@@ -66,12 +66,12 @@ func TestEditCommand(t *testing.T) {
 	fsys := memFS{"a.txt": []byte("a\n"), "b.txt": []byte("b\n")}
 	e := openTest(t, fsys, "a.txt")
 	typeKeys(t, e, "x:e b.txt<CR>")
-	if e.Window().Buffer().Path != "a.txt" {
-		t.Fatal(":e with unsaved changes switched buffers")
-	}
-	typeKeys(t, e, ":e! b.txt<CR>")
 	if b := e.Window().Buffer(); b.Path != "b.txt" || b.Text().String() != "b\n" {
-		t.Fatalf(":e! b.txt: %q %q", b.Path, b.Text())
+		t.Fatalf(":e b.txt: %q %q", b.Path, b.Text())
+	}
+	// The modified buffer stays open, hidden.
+	if a := e.FindBuffer("a.txt"); a == nil || !a.Modified() {
+		t.Fatal("a.txt not kept as a modified hidden buffer")
 	}
 	typeKeys(t, e, "x:e!<CR>")
 	if got := e.Window().Buffer().Text().String(); got != "b\n" {

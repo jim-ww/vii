@@ -1,0 +1,514 @@
+package editor
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/jim-ww/vii/text"
+)
+
+// Buffers, windows and the layout.
+
+// Event is something that happened in the editor, delivered to
+// subscribers on the main loop.
+type Event interface{ editorEvent() }
+
+type (
+	// BufferOpened: a buffer was added to the buffer list.
+	BufferOpened struct{ Buffer *Buffer }
+	// BufferClosed: a buffer was removed from the buffer list.
+	BufferClosed struct{ Buffer *Buffer }
+	// BufferShown: a window now shows a buffer.
+	BufferShown struct {
+		Window *Window
+		Buffer *Buffer
+	}
+	// BufferSaved: a buffer was written to its file.
+	BufferSaved struct{ Buffer *Buffer }
+	// WindowOpened: a window was added to the layout.
+	WindowOpened struct{ Window *Window }
+	// WindowClosed: a window was closed.
+	WindowClosed struct{ Window *Window }
+	// FocusChanged: another window became current.
+	FocusChanged struct{ Window *Window }
+	// LayoutChanged: the layout was replaced or changed.
+	LayoutChanged struct{}
+)
+
+func (BufferOpened) editorEvent()  {}
+func (BufferClosed) editorEvent()  {}
+func (BufferShown) editorEvent()   {}
+func (BufferSaved) editorEvent()   {}
+func (WindowOpened) editorEvent()  {}
+func (WindowClosed) editorEvent()  {}
+func (FocusChanged) editorEvent()  {}
+func (LayoutChanged) editorEvent() {}
+
+// Subscribe registers fn to receive editor events.
+func (e *Editor) Subscribe(fn func(c *Context, ev Event)) {
+	e.subscribers = append(e.subscribers, fn)
+}
+
+func (e *Editor) emit(ev Event) {
+	for _, fn := range e.subscribers {
+		fn(e.ctx(), ev)
+	}
+}
+
+// Buffers returns the buffer list in order of opening.
+func (e *Editor) Buffers() []*Buffer { return e.buffers }
+
+// Windows returns the windows of the current layout.
+func (e *Editor) Windows() []*Window { return e.layout.Windows() }
+
+// Layout returns the current layout.
+func (e *Editor) Layout() Layout { return e.layout }
+
+// SetLayout replaces the layout. Windows left out stay alive (a package
+// may show them again later); if the current window is left out, the
+// layout's first window becomes current.
+func (e *Editor) SetLayout(l Layout) error {
+	ws := l.Windows()
+	if len(ws) == 0 {
+		return errors.New("layout has no windows")
+	}
+	e.layout = l
+	if !l.Contains(e.win) {
+		e.Focus(ws[0])
+	}
+	e.emit(LayoutChanged{})
+	return nil
+}
+
+// Focus makes w the current window.
+func (e *Editor) Focus(w *Window) {
+	if w == e.win {
+		return
+	}
+	e.reset()
+	if e.mode != e.Normal && e.mode != e.Insert {
+		e.mode = e.Normal
+	}
+	e.win = w
+	e.emit(FocusChanged{w})
+}
+
+// AddBuffer adds b to the buffer list.
+func (e *Editor) AddBuffer(b *Buffer) {
+	e.nextBufID++
+	b.id = e.nextBufID
+	e.buffers = append(e.buffers, b)
+	e.emit(BufferOpened{b})
+}
+
+// FindBuffer returns the open buffer for path, if any.
+func (e *Editor) FindBuffer(path string) *Buffer {
+	clean := filepath.Clean(path)
+	for _, b := range e.buffers {
+		if b.Path != "" && filepath.Clean(b.Path) == clean {
+			return b
+		}
+	}
+	return nil
+}
+
+// OpenFile returns the buffer for path, opening it if needed.
+func (e *Editor) OpenFile(path string) (*Buffer, error) {
+	if b := e.FindBuffer(path); b != nil {
+		return b, nil
+	}
+	if e.FS == nil {
+		return nil, errors.New("no file access")
+	}
+	b, err := OpenBuffer(e.FS, path)
+	if err != nil {
+		return nil, err
+	}
+	e.AddBuffer(b)
+	return b, nil
+}
+
+// Show displays b in w.
+func (e *Editor) Show(w *Window, b *Buffer) {
+	if w.buf == b {
+		return
+	}
+	if w == e.win {
+		e.reset()
+	}
+	w.setBuffer(b)
+	e.emit(BufferShown{w, b})
+}
+
+// SplitWindow opens a window on b next to the current one and focuses it.
+// A window on the same buffer starts at the same position.
+func (e *Editor) SplitWindow(dir Dir, b *Buffer) *Window {
+	nw := NewWindow(b)
+	if b == e.win.buf {
+		nw.SetSelections(e.win.Selections(), e.win.primary)
+		nw.top, nw.left = e.win.top, e.win.left
+	}
+	e.layout = e.layout.Split(e.win, nw, dir)
+	e.emit(WindowOpened{nw})
+	e.Focus(nw)
+	return nw
+}
+
+// CloseWindow removes w from the layout. The last window cannot be
+// closed; its buffer stays open either way.
+func (e *Editor) CloseWindow(w *Window) error {
+	ws := e.layout.Windows()
+	if len(ws) <= 1 {
+		return errors.New("cannot close the last window")
+	}
+	i := 0
+	for i < len(ws) && ws[i] != w {
+		i++
+	}
+	e.layout = e.layout.Remove(w)
+	w.Close()
+	e.emit(WindowClosed{w})
+	if e.win == w {
+		rest := e.layout.Windows()
+		e.Focus(rest[max(i-1, 0)])
+	}
+	return nil
+}
+
+// CloseBuffer removes b from the buffer list. A modified buffer is kept
+// unless force is set. Windows showing it switch to their alternate
+// buffer, another buffer, or a new empty one.
+func (e *Editor) CloseBuffer(b *Buffer, force bool) error {
+	if b.Modified() && !force {
+		return fmt.Errorf("%s has unsaved changes (add ! to override)", b.DisplayName())
+	}
+	idx := -1
+	for i, x := range e.buffers {
+		if x == b {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return errors.New("buffer not open")
+	}
+	e.buffers = append(e.buffers[:idx], e.buffers[idx+1:]...)
+	for _, w := range e.allWindows() {
+		if w.alt == b {
+			w.alt = nil
+		}
+		if w.buf != b {
+			continue
+		}
+		next := w.alt
+		if next == nil && len(e.buffers) > 0 {
+			next = e.buffers[min(idx, len(e.buffers)-1)]
+		}
+		if next == nil {
+			next = NewBuffer("", text.FromBytes(nil))
+			e.AddBuffer(next)
+		}
+		e.Show(w, next)
+		w.alt = nil
+	}
+	b.dropView()
+	b.Close()
+	e.emit(BufferClosed{b})
+	return nil
+}
+
+// allWindows returns the current layout's windows. Windows a package
+// keeps outside the layout are its responsibility.
+func (e *Editor) allWindows() []*Window { return e.layout.Windows() }
+
+// DisplayName returns the buffer's path, or "[No Name]".
+func (b *Buffer) DisplayName() string {
+	if b.Path == "" {
+		return "[No Name]"
+	}
+	return b.Path
+}
+
+// modifiedBuffer returns a modified buffer, preferring the current one.
+func (e *Editor) modifiedBuffer() *Buffer {
+	if e.win.buf.Modified() {
+		return e.win.buf
+	}
+	for _, b := range e.buffers {
+		if b.Modified() {
+			return b
+		}
+	}
+	return nil
+}
+
+// quitWindow closes the current window, or quits when it is the last
+// one, refusing while any buffer has unsaved changes unless force.
+func (e *Editor) quitWindow(force bool) error {
+	if len(e.layout.Windows()) > 1 {
+		return e.CloseWindow(e.win)
+	}
+	return e.quitAll(force)
+}
+
+func (e *Editor) quitAll(force bool) error {
+	if b := e.modifiedBuffer(); b != nil && !force {
+		return fmt.Errorf("%s has unsaved changes (add ! to override)", b.DisplayName())
+	}
+	e.quit = true
+	return nil
+}
+
+// saveAll saves every modified buffer that has a file name.
+func (e *Editor) saveAll() error {
+	if e.FS == nil {
+		return errors.New("no file access")
+	}
+	var errs []error
+	for _, b := range e.buffers {
+		if !b.Modified() && !b.NewFile() {
+			continue
+		}
+		if b.Path == "" {
+			errs = append(errs, errors.New("[No Name]: no file name"))
+			continue
+		}
+		if err := b.Save(e.FS); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.emit(BufferSaved{b})
+	}
+	return errors.Join(errs...)
+}
+
+// bufferArg finds a buffer by number, "#" (alternate), or a unique part
+// of its path.
+func (e *Editor) bufferArg(arg string) (*Buffer, error) {
+	if arg == "#" {
+		if e.win.alt == nil {
+			return nil, errors.New("no alternate buffer")
+		}
+		return e.win.alt, nil
+	}
+	if n, err := strconv.Atoi(arg); err == nil {
+		for _, b := range e.buffers {
+			if b.id == n {
+				return b, nil
+			}
+		}
+		return nil, fmt.Errorf("no buffer %d", n)
+	}
+	var found []*Buffer
+	for _, b := range e.buffers {
+		if b.Path == arg {
+			return b, nil
+		}
+		if strings.Contains(b.Path, arg) {
+			found = append(found, b)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("no buffer matching %s", arg)
+	case 1:
+		return found[0], nil
+	}
+	return nil, fmt.Errorf("more than one buffer matches %s", arg)
+}
+
+// cycleBuffer shows the buffer n positions away in the buffer list.
+func (e *Editor) cycleBuffer(n int) {
+	if len(e.buffers) < 2 {
+		return
+	}
+	i := 0
+	for i < len(e.buffers) && e.buffers[i] != e.win.buf {
+		i++
+	}
+	l := len(e.buffers)
+	e.Show(e.win, e.buffers[((i+n)%l+l)%l])
+}
+
+// bufferList describes the buffer list on one line.
+func (e *Editor) bufferList() string {
+	var parts []string
+	for _, b := range e.buffers {
+		flags := ""
+		if b == e.win.buf {
+			flags += "%"
+		} else if b == e.win.alt {
+			flags += "#"
+		}
+		if b.Modified() {
+			flags += "+"
+		}
+		parts = append(parts, fmt.Sprintf("%d%s %s", b.id, flags, b.DisplayName()))
+	}
+	return strings.Join(parts, "  ")
+}
+
+// neighbor returns the window next to the current one in a direction,
+// using the rectangles of the last render.
+func (e *Editor) neighbor(dx, dy int) *Window {
+	cur := e.win.rect
+	if cur.W == 0 {
+		// Not rendered yet: use layout order.
+		ws := e.layout.Windows()
+		for i, w := range ws {
+			if w != e.win {
+				continue
+			}
+			if j := i + dx + dy; j >= 0 && j < len(ws) {
+				return ws[j]
+			}
+		}
+		return nil
+	}
+	var best *Window
+	bestDist := 1 << 30
+	for _, w := range e.layout.Windows() {
+		if w == e.win {
+			continue
+		}
+		r := w.rect
+		var dist int
+		switch {
+		case dx < 0 && r.X+r.W <= cur.X && overlaps(r.Y, r.H, cur.Y, cur.H):
+			dist = cur.X - (r.X + r.W)
+		case dx > 0 && r.X >= cur.X+cur.W && overlaps(r.Y, r.H, cur.Y, cur.H):
+			dist = r.X - (cur.X + cur.W)
+		case dy < 0 && r.Y+r.H <= cur.Y && overlaps(r.X, r.W, cur.X, cur.W):
+			dist = cur.Y - (r.Y + r.H)
+		case dy > 0 && r.Y >= cur.Y+cur.H && overlaps(r.X, r.W, cur.X, cur.W):
+			dist = r.Y - (cur.Y + cur.H)
+		default:
+			continue
+		}
+		if dist < bestDist {
+			best, bestDist = w, dist
+		}
+	}
+	return best
+}
+
+func overlaps(a, al, b, bl int) bool { return a < b+bl && b < a+al }
+
+// onlyWindow closes every window but the current one.
+func (e *Editor) onlyWindow() {
+	for _, w := range e.layout.Windows() {
+		if w != e.win {
+			e.CloseWindow(w)
+		}
+	}
+}
+
+// reload replaces a buffer's content with its file. Unsaved changes are
+// kept unless force. Undo history starts over; marks keep their offsets
+// within the new size.
+func (e *Editor) reload(b *Buffer, force bool) error {
+	if b.Path == "" {
+		return errors.New("no file name")
+	}
+	if b.Modified() && !force {
+		return errUnsaved
+	}
+	if e.FS == nil {
+		return errors.New("no file access")
+	}
+	nb, err := OpenBuffer(e.FS, b.Path)
+	if err != nil {
+		return err
+	}
+	b.files = append(b.files, nb.files...)
+	b.text, b.hist, b.pending = nb.text, nb.hist, nil
+	b.newFile = nb.newFile
+	b.marks.Clamp(b.text.Size())
+	b.version++
+	return nil
+}
+
+func windowAction(name string, fn func(c *Context, count int) error) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, n int) {
+		if err := fn(c, n); err != nil {
+			c.Message("%v", err)
+			c.e.failed = true
+		}
+	}}
+}
+
+func focusDir(name string, dx, dy int) *Action {
+	return windowAction(name, func(c *Context, n int) error {
+		for range max(n, 1) {
+			w := c.e.neighbor(dx, dy)
+			if w == nil {
+				break
+			}
+			c.e.Focus(w)
+		}
+		return nil
+	})
+}
+
+// cycleWindow focuses the window n places away in layout order.
+func cycleWindow(name string, n int) *Action {
+	return windowAction(name, func(c *Context, count int) error {
+		ws := c.e.layout.Windows()
+		if count > 0 {
+			c.e.Focus(ws[min(count, len(ws))-1])
+			return nil
+		}
+		i := 0
+		for ws[i] != c.Window() {
+			i++
+		}
+		l := len(ws)
+		c.e.Focus(ws[((i+n)%l+l)%l])
+		return nil
+	})
+}
+
+var (
+	ActionSplit       = windowAction("split", func(c *Context, _ int) error { c.e.SplitWindow(Rows, c.Buffer()); return nil })
+	ActionVSplit      = windowAction("vsplit", func(c *Context, _ int) error { c.e.SplitWindow(Columns, c.Buffer()); return nil })
+	ActionNewWindow   = windowAction("new-window", func(c *Context, _ int) error { CmdNew.Fn(c, 0); return nil })
+	ActionCloseWindow = windowAction("close-window", func(c *Context, _ int) error { return c.e.CloseWindow(c.Window()) })
+	ActionQuitWindow  = windowAction("quit-window", func(c *Context, _ int) error { return c.e.quitWindow(false) })
+	ActionOnlyWindow  = windowAction("only-window", func(c *Context, _ int) error { c.e.onlyWindow(); return nil })
+	ActionWindowLeft  = focusDir("window-left", -1, 0)
+	ActionWindowDown  = focusDir("window-down", 0, 1)
+	ActionWindowUp    = focusDir("window-up", 0, -1)
+	ActionWindowRight = focusDir("window-right", 1, 0)
+	ActionWindowNext  = cycleWindow("window-next", 1)
+	ActionWindowPrev  = cycleWindow("window-prev", -1)
+	// ActionAlternate shows the window's alternate buffer (<C-^>).
+	ActionAlternate = windowAction("alternate-buffer", func(c *Context, _ int) error {
+		b, err := c.e.bufferArg("#")
+		if err != nil {
+			return err
+		}
+		c.e.Show(c.Window(), b)
+		return nil
+	})
+)
+
+func installWindows(e *Editor, must func(error)) {
+	for keys, a := range map[string]*Action{
+		"s": ActionSplit, "S": ActionSplit, "<C-s>": ActionSplit,
+		"v": ActionVSplit, "<C-v>": ActionVSplit,
+		"n": ActionNewWindow, "<C-n>": ActionNewWindow,
+		"c": ActionCloseWindow, "q": ActionQuitWindow, "<C-q>": ActionQuitWindow,
+		"o": ActionOnlyWindow, "<C-o>": ActionOnlyWindow,
+		"h": ActionWindowLeft, "<C-h>": ActionWindowLeft, "<Left>": ActionWindowLeft,
+		"j": ActionWindowDown, "<C-j>": ActionWindowDown, "<Down>": ActionWindowDown,
+		"k": ActionWindowUp, "<C-k>": ActionWindowUp, "<Up>": ActionWindowUp,
+		"l": ActionWindowRight, "<C-l>": ActionWindowRight, "<Right>": ActionWindowRight,
+		"w": ActionWindowNext, "<C-w>": ActionWindowNext, "W": ActionWindowPrev, "p": ActionWindowPrev,
+	} {
+		must(e.Normal.Keys.Bind("<C-w>"+keys, a))
+	}
+	must(e.Normal.Keys.Bind("<C-^>", ActionAlternate))
+	must(e.Normal.Keys.Bind("<C-6>", ActionAlternate))
+}

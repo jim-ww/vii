@@ -252,51 +252,79 @@ var (
 	CmdWrite = cmd("write", func(c *Context) error {
 		return c.writeTo(c.Args())
 	})
-	CmdQuit = cmd("quit", func(c *Context) error {
-		if c.Buffer().Modified() && !c.Bang() {
-			return errUnsaved
-		}
-		c.Quit()
-		return nil
-	})
+	// CmdQuit closes the window; the last window quits the editor,
+	// unless a buffer has unsaved changes (override with !).
+	CmdQuit      = cmd("quit", func(c *Context) error { return c.e.quitWindow(c.Bang()) })
+	CmdQuitAll   = cmd("quit-all", func(c *Context) error { return c.e.quitAll(c.Bang()) })
+	CmdWriteAll  = cmd("write-all", func(c *Context) error { return c.e.saveAll() })
 	CmdWriteQuit = cmd("write-quit", func(c *Context) error {
 		if err := c.writeTo(c.Args()); err != nil {
 			return err
 		}
-		c.Quit()
-		return nil
+		return c.e.quitWindow(c.Bang())
 	})
+	// CmdExit writes the buffer if it changed, then closes the window.
 	CmdExit = cmd("exit", func(c *Context) error {
 		if b := c.Buffer(); b.Modified() || b.NewFile() {
 			if err := c.writeTo(c.Args()); err != nil {
 				return err
 			}
 		}
-		c.Quit()
-		return nil
+		return c.e.quitWindow(c.Bang())
 	})
+	CmdWriteQuitAll = cmd("write-quit-all", func(c *Context) error {
+		if err := c.e.saveAll(); err != nil {
+			return err
+		}
+		return c.e.quitAll(false)
+	})
+	// CmdEdit shows a file in the window, keeping the current buffer
+	// open. Without a file name it reloads the buffer from disk.
 	CmdEdit = cmd("edit", func(c *Context) error {
 		path := c.Args()
-		b := c.Buffer()
 		if path == "" {
-			path = b.Path
+			return c.e.reload(c.Buffer(), c.Bang())
 		}
-		if path == "" {
-			return errors.New("no file name")
-		}
-		if b.Modified() && !c.Bang() {
-			return errUnsaved
-		}
-		if c.e.FS == nil {
-			return errors.New("no file access")
-		}
-		nb, err := OpenBuffer(c.e.FS, path)
+		b, err := c.e.OpenFile(path)
 		if err != nil {
 			return err
 		}
-		c.e.replaceBuffer(nb)
+		c.e.Show(c.Window(), b)
 		return nil
 	})
+	CmdBuffer = cmd("buffer", func(c *Context) error {
+		if c.Args() == "" {
+			return nil
+		}
+		b, err := c.e.bufferArg(c.Args())
+		if err != nil {
+			return err
+		}
+		c.e.Show(c.Window(), b)
+		return nil
+	})
+	CmdBufferNext   = cmd("buffer-next", func(c *Context) error { c.e.cycleBuffer(1); return nil })
+	CmdBufferPrev   = cmd("buffer-prev", func(c *Context) error { c.e.cycleBuffer(-1); return nil })
+	CmdBufferDelete = cmd("buffer-delete", func(c *Context) error {
+		b := c.Buffer()
+		if c.Args() != "" {
+			var err error
+			if b, err = c.e.bufferArg(c.Args()); err != nil {
+				return err
+			}
+		}
+		return c.e.CloseBuffer(b, c.Bang())
+	})
+	CmdBufferList = cmd("buffer-list", func(c *Context) error {
+		c.Message("%s", c.e.bufferList())
+		return nil
+	})
+	CmdSplit      = splitCommand("split", Rows, false)
+	CmdVSplit     = splitCommand("vsplit", Columns, false)
+	CmdNew        = splitCommand("new", Rows, true)
+	CmdVNew       = splitCommand("vnew", Columns, true)
+	CmdClose      = cmd("close", func(c *Context) error { return c.e.CloseWindow(c.Window()) })
+	CmdOnly       = cmd("only", func(c *Context) error { c.e.onlyWindow(); return nil })
 	CmdSubstitute = cmd("substitute", func(c *Context) error { return substitute(c) })
 	CmdDelete     = cmd("delete", func(c *Context) error { return lineOperator(c, OpDelete) })
 	CmdYank       = cmd("yank", func(c *Context) error { return lineOperator(c, OpYank) })
@@ -583,10 +611,24 @@ var (
 func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdWrite, "w", "write"))
 	must(e.Command(CmdQuit, "q", "quit"))
+	must(e.Command(CmdQuitAll, "qa", "qall", "quitall"))
+	must(e.Command(CmdWriteAll, "wa", "wall"))
 	must(e.Command(CmdWriteQuit, "wq"))
+	must(e.Command(CmdWriteQuitAll, "wqa", "wqall", "xa", "xall"))
 	must(e.Command(orStructural('x', CmdExit), "x"))
 	must(e.Command(CmdExit, "xit", "exit"))
 	must(e.Command(CmdEdit, "e", "edit"))
+	must(e.Command(CmdBuffer, "b", "buffer"))
+	must(e.Command(CmdBufferNext, "bn", "bnext"))
+	must(e.Command(CmdBufferPrev, "bp", "bprevious", "bN", "bNext"))
+	must(e.Command(CmdBufferDelete, "bd", "bdelete"))
+	must(e.Command(CmdBufferList, "ls", "buffers", "files"))
+	must(e.Command(CmdSplit, "sp", "split"))
+	must(e.Command(CmdVSplit, "vs", "vsplit"))
+	must(e.Command(CmdNew, "new"))
+	must(e.Command(CmdVNew, "vne", "vnew"))
+	must(e.Command(CmdClose, "clo", "close"))
+	must(e.Command(CmdOnly, "on", "only"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))
@@ -603,4 +645,24 @@ func installCommands(e *Editor, must func(error)) {
 	}
 	must(e.Motion("n", MotionSearchNext))
 	must(e.Motion("N", MotionSearchPrev))
+}
+
+// splitCommand opens a window: on a file, a new empty buffer (empty), or
+// the current buffer.
+func splitCommand(name string, dir Dir, empty bool) *Action {
+	return cmd(name, func(c *Context) error {
+		b := c.Buffer()
+		switch {
+		case c.Args() != "":
+			var err error
+			if b, err = c.e.OpenFile(c.Args()); err != nil {
+				return err
+			}
+		case empty:
+			b = NewBuffer("", text.FromBytes(nil))
+			c.e.AddBuffer(b)
+		}
+		c.e.SplitWindow(dir, b)
+		return nil
+	})
 }

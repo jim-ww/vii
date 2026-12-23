@@ -38,7 +38,47 @@ type Window struct {
 
 	jumps   []jump
 	jumpIdx int // position in jumps; len(jumps) when not navigating
+
+	alt  *Buffer // alternate buffer (<C-^>)
+	rect Rect    // screen area at the last render, including the status line
 }
+
+// view is a window's state in a buffer, kept by the buffer while it is
+// hidden. The selections stay marks, so they follow edits made to the
+// hidden buffer.
+type view struct {
+	sels    []selMarks
+	primary int
+	top     int64
+	left    int
+}
+
+// setBuffer shows b, leaving the current buffer's view with it and
+// restoring b's saved view.
+func (w *Window) setBuffer(b *Buffer) {
+	if w.buf == b {
+		return
+	}
+	old := w.buf
+	old.dropView()
+	old.saved = &view{sels: w.sels, primary: w.primary, top: w.top, left: w.left}
+	w.sels, w.cols = nil, nil
+	w.alt, w.buf = old, b
+	if v := b.saved; v != nil {
+		b.saved = nil
+		w.sels, w.primary, w.top, w.left = v.sels, v.primary, v.top, v.left
+		w.cols = make([]int, len(w.sels))
+		for i := range w.cols {
+			w.cols[i] = -1
+		}
+		return
+	}
+	w.top, w.left = 0, 0
+	w.SetSelections([]Selection{Cursor(0)}, 0)
+}
+
+// Rect returns the window's screen area at the last render.
+func (w *Window) Rect() Rect { return w.rect }
 
 type selMarks struct {
 	anchor, head text.Mark
@@ -132,9 +172,12 @@ func (w *Window) setCols(cols []int) {
 	}
 }
 
-// Close releases the window's marks in its buffer.
+// Close releases the window's marks. Its view is left with the buffer,
+// so showing the buffer again restores it.
 func (w *Window) Close() {
-	w.release()
+	w.buf.dropView()
+	w.buf.saved = &view{sels: w.sels, primary: w.primary, top: w.top, left: w.left}
+	w.sels = nil
 	for _, j := range w.jumps {
 		j.buf.marks.Remove(j.mark)
 	}

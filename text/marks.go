@@ -95,3 +95,13 @@ func Transform(off int64, g Gravity, e Edit) int64 {
 		return off - e.Del + e.Ins
 	}
 }
+
+// Clamp moves marks beyond size to size.
+func (ms *Marks) Clamp(size int64) {
+	for id, p := range ms.m {
+		if p.off > size {
+			p.off = size
+			ms.m[id] = p
+		}
+	}
+}

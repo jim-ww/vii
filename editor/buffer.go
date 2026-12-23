@@ -24,12 +24,29 @@ type Buffer struct {
 	pending []text.Edit
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
+	saved   *view              // the last window's view, while hidden
+	id      int
 	version uint64
 }
 
 // NewBuffer returns a buffer holding t, saved to path.
 func NewBuffer(path string, t text.Text) *Buffer {
 	return &Buffer{Path: path, text: t, hist: text.NewHistory(t)}
+}
+
+// ID returns the buffer's number in the buffer list (from 1).
+func (b *Buffer) ID() int { return b.id }
+
+// dropView releases a saved view's marks.
+func (b *Buffer) dropView() {
+	if b.saved == nil {
+		return
+	}
+	for _, m := range b.saved.sels {
+		b.marks.Remove(m.anchor)
+		b.marks.Remove(m.head)
+	}
+	b.saved = nil
 }
 
 // NewFile reports whether the buffer's file did not exist when opened

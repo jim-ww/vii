@@ -44,6 +44,11 @@ type Editor struct {
 	Registers Registers
 	// Indent is one level of indentation for > and <.
 	Indent string
+	// TopBar, if set, draws a row above the windows (a tab line).
+	TopBar Bar
+	// StatusLine draws each window's status line; nil means
+	// DefaultStatusLine.
+	StatusLine Bar
 	// AutoIndent returns the indentation for a new line opened after (or,
 	// with above, before) the line containing off. nil disables it.
 	AutoIndent func(t text.Text, off int64, above bool) []byte
@@ -68,10 +73,10 @@ type Editor struct {
 
 	// dot repeat: the events of the command being typed and of the last
 	// command that changed the buffer
-	rec        []Event
+	rec        []Input
 	recVersion uint64
 	recPrefix  int
-	dot        []Event
+	dot        []Input
 	dotPrefix  int
 	dotReplay  bool
 
@@ -93,6 +98,11 @@ type Editor struct {
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
 	suspend       bool
+
+	buffers     []*Buffer
+	nextBufID   int
+	layout      Layout
+	subscribers []func(*Context, Event)
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -117,6 +127,8 @@ func New(b *Buffer) *Editor {
 	e.Indent = "\t"
 	e.AutoIndent = CopyIndent
 	e.win = NewWindow(b)
+	e.layout = Leaf(e.win)
+	e.AddBuffer(b)
 	installDefaults(e)
 	return e
 }
@@ -192,21 +204,12 @@ func (e *Editor) visual() bool {
 	return m == e.Visual || m == e.VisualLine
 }
 
-// replaceBuffer shows b in the window instead of the current buffer,
-// which is closed.
-func (e *Editor) replaceBuffer(b *Buffer) {
-	old := e.win.buf
-	e.win.Close()
-	old.Close()
-	e.win = NewWindow(b)
-}
-
 // Recording returns the register a macro is being recorded into, 0 if
 // none.
 func (e *Editor) Recording() rune { return e.macroReg }
 
 // Handle processes one input event.
-func (e *Editor) Handle(ev Event) {
+func (e *Editor) Handle(ev Input) {
 	if e.macroReg != 0 && e.macroDepth == 0 {
 		switch ev := ev.(type) {
 		case Key:
@@ -221,10 +224,10 @@ func (e *Editor) Handle(ev Event) {
 			}
 		}
 	}
-	e.handleEvent(ev)
+	e.handleInput(ev)
 }
 
-func (e *Editor) handleEvent(ev Event) {
+func (e *Editor) handleInput(ev Input) {
 	switch ev := ev.(type) {
 	case Key:
 		e.handleKey(ev)
@@ -235,7 +238,7 @@ func (e *Editor) handleEvent(ev Event) {
 }
 
 // record adds an event to the command being recorded for dot-repeat.
-func (e *Editor) record(ev Event) {
+func (e *Editor) record(ev Input) {
 	if e.dotReplay {
 		return
 	}
@@ -580,7 +583,7 @@ func (e *Editor) repeat(count int) {
 		}
 	}
 	for _, ev := range e.dot {
-		e.handleEvent(ev)
+		e.handleInput(ev)
 	}
 }
 
@@ -813,8 +816,19 @@ func (c *Context) Save() error {
 	if c.e.FS == nil {
 		return errors.New("no file access")
 	}
-	return c.Buffer().Save(c.e.FS)
+	if err := c.Buffer().Save(c.e.FS); err != nil {
+		return err
+	}
+	c.e.emit(BufferSaved{c.Buffer()})
+	return nil
 }
 
-// Quit asks the editor to quit.
+// Execute runs a command line, as if typed after ":".
+func (c *Context) Execute(line string) {
+	saved := c.e.prompt
+	c.e.Execute(line)
+	c.e.prompt = saved
+}
+
+// Quit quits the editor at once, discarding unsaved changes.
 func (c *Context) Quit() { c.e.quit = true }

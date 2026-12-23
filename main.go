@@ -22,21 +22,25 @@ func main() {
 
 func run(args []string) error {
 	fsys := osfs.FS{}
-	var b *editor.Buffer
-	switch len(args) {
-	case 0:
-		b = editor.NewBuffer("", text.FromBytes(nil))
-	case 1:
+	b := editor.NewBuffer("", text.FromBytes(nil))
+	if len(args) > 0 {
 		var err error
 		if b, err = editor.OpenBuffer(fsys, args[0]); err != nil {
 			return err
 		}
-	default:
-		return fmt.Errorf("usage: vii [file]")
 	}
-	defer b.Close()
 	e := editor.New(b)
 	e.FS = fsys
+	for _, path := range args[1:] {
+		if _, err := e.OpenFile(path); err != nil {
+			return err
+		}
+	}
+	defer func() {
+		for _, b := range e.Buffers() {
+			b.Close()
+		}
+	}()
 	if c := osclip.Detect(); c != nil {
 		e.Registers.Clipboard = c
 	}

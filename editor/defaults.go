@@ -558,16 +558,8 @@ var (
 	ActionPut       = action("put", func(c *Context, n int) { put(c, n, false) })
 	ActionPutBefore = action("put-before", func(c *Context, n int) { put(c, n, true) })
 	ActionYankLine  = action("yank-line", func(c *Context, _ int) { c.Operate(OpYank, motionLines) })
-	ActionQuit      = action("quit", func(c *Context, _ int) { c.Quit() })
-	ActionWriteQuit = action("write-quit", func(c *Context, _ int) {
-		if b := c.Buffer(); b.Modified() || b.NewFile() {
-			if err := c.Save(); err != nil {
-				c.Message("%v", err)
-				return
-			}
-		}
-		c.Quit()
-	})
+	ActionQuit      = action("quit", func(c *Context, _ int) { c.Execute("q!") })
+	ActionWriteQuit = action("write-quit", func(c *Context, _ int) { c.Execute("x") })
 
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
@@ -782,6 +774,7 @@ func installDefaults(e *Editor) {
 	installMulti(e, must)
 	installScroll(e, must)
 	installMarks(e, must)
+	installWindows(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
