@@ -11,14 +11,13 @@ import (
 
 // Config configures the flash.
 type Config struct {
+	// Style is the theme's Flash if empty.
 	Style    editor.Style
 	Duration time.Duration
 }
 
-// Defaults flashes in reverse video for 150ms.
-func Defaults() Config {
-	return Config{Style: editor.Style{Reverse: true}, Duration: 150 * time.Millisecond}
-}
+// Defaults flashes for 150ms.
+func Defaults() Config { return Config{Duration: 150 * time.Millisecond} }
 
 // Bundle installs the defaults.
 func Bundle() editor.Package { return Defaults().Bundle() }
@@ -33,7 +32,7 @@ func (cfg Config) Bundle() editor.Package {
 			}
 			ds := make([]editor.Decoration, len(y.Ranges))
 			for i, r := range y.Ranges {
-				ds[i] = editor.Decoration{Kind: editor.Highlight, Range: r, Style: cfg.Style, Priority: 100}
+				ds[i] = editor.Decoration{Kind: editor.Highlight, Range: r, Style: editor.Or(cfg.Style, c.Editor().Theme.Flash), Priority: 100}
 			}
 			b := y.Buffer
 			b.SetDecorations("yankflash", ds)

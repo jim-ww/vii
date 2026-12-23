@@ -253,15 +253,8 @@ func (c *Context) ShowInfo(in *Info) { c.e.info = in }
 
 // Popup rendering.
 
-var (
-	stylePopup         = Style{Reverse: true, Dim: true}
-	stylePopupSelected = Style{Reverse: true, Bold: true}
-	stylePopupBorder   = Style{Dim: true}
-	styleDetail        = Style{Dim: true}
-)
-
 // box draws a bordered box and returns its inner area.
-func box(g *Grid, r Rect, title string) Rect {
+func box(g *Grid, r Rect, title string, border Style) Rect {
 	if r.W < 3 || r.H < 3 {
 		return Rect{r.X, r.Y, 0, 0}
 	}
@@ -284,7 +277,7 @@ func box(g *Grid, r Rect, title string) Rect {
 			default:
 				s = " "
 			}
-			*g.Cell(x, y) = Cell{s, 1, stylePopupBorder}
+			*g.Cell(x, y) = Cell{s, 1, border}
 			if s == " " {
 				g.Cell(x, y).Style = Style{}
 			}
@@ -319,7 +312,7 @@ func (e *Editor) renderPicker(g *Grid, area Rect) {
 	} else {
 		title += "  " + itoa(len(ps.matches))
 	}
-	in := box(g, r, title)
+	in := box(g, r, title, e.Theme.PopupBorder)
 	if in.W <= 0 {
 		return
 	}
@@ -341,14 +334,14 @@ func (e *Editor) renderPicker(g *Grid, area Rect) {
 		y := in.Y + i
 		st := Style{}
 		if first+i == ps.sel {
-			st = stylePopupSelected
+			st = e.Theme.PopupSelected
 			for x := in.X; x < in.X+listW; x++ {
 				*g.Cell(x, y) = Cell{" ", 1, st}
 			}
 		}
 		x := g.put(in.X, y, in.X+listW, it.Text, st)
 		if it.Detail != "" {
-			g.put(x+1, y, in.X+listW, it.Detail, mergeStyle(st, styleDetail))
+			g.put(x+1, y, in.X+listW, it.Detail, mergeStyle(st, e.Theme.Detail))
 		}
 	}
 	if listW == in.W {
@@ -356,7 +349,7 @@ func (e *Editor) renderPicker(g *Grid, area Rect) {
 	}
 	px := in.X + listW
 	for y := in.Y; y < in.Y+in.H; y++ {
-		*g.Cell(px, y) = Cell{"│", 1, stylePopupBorder}
+		*g.Cell(px, y) = Cell{"│", 1, e.Theme.PopupBorder}
 	}
 	it, ok := ps.selected()
 	if !ok {
@@ -389,7 +382,7 @@ func drawTextLine(g *Grid, x, y, width int, s string, st Style) {
 		if col+cw > width {
 			break
 		}
-		g.put(x+col, y, x+width, clusterText(c, cw), clusterStyle(c, cw, st))
+		g.put(x+col, y, x+width, clusterText(c, cw), clusterStyle(c, cw, st, Style{Dim: true}))
 		col += cw
 	}
 	if st.Reverse {
@@ -428,9 +421,9 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 	first := max(0, ms.sel-n+1)
 	for i := 0; i < n && first+i < len(ms.matches); i++ {
 		it := ms.m.Items[ms.matches[first+i].item]
-		st := stylePopup
+		st := e.Theme.Popup
 		if first+i == ms.sel {
-			st = stylePopupSelected
+			st = e.Theme.PopupSelected
 		}
 		for xx := x; xx < x+w; xx++ {
 			*g.Cell(xx, y+i) = Cell{" ", 1, st}
@@ -479,7 +472,7 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 }
 
 func (e *Editor) drawInfoBox(g *Grid, r Rect, lines []string, title string) {
-	in := box(g, r, title)
+	in := box(g, r, title, e.Theme.PopupBorder)
 	for i := 0; i < in.H && i < len(lines); i++ {
 		drawTextLine(g, in.X, in.Y+i, in.W, lines[i], Style{})
 	}

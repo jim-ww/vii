@@ -6,11 +6,12 @@ import "github.com/jim-ww/vii/editor"
 
 // Config configures the highlight.
 type Config struct {
+	// Style is the theme's CursorLine if empty.
 	Style editor.Style
 }
 
-// Defaults uses a dark gray background.
-func Defaults() Config { return Config{Style: editor.Style{Bg: editor.Color(236)}} }
+// Defaults uses the theme.
+func Defaults() Config { return Config{} }
 
 // Bundle installs the defaults.
 func Bundle() editor.Package { return Defaults().Bundle() }
@@ -23,7 +24,7 @@ func (cfg Config) Bundle() editor.Package {
 				return nil
 			}
 			h := w.Selections()[w.Primary()].Head
-			return []editor.Decoration{{Kind: editor.Line, Range: editor.Range{Start: h, End: h}, Style: cfg.Style, Priority: -100}}
+			return []editor.Decoration{{Kind: editor.Line, Range: editor.Range{Start: h, End: h}, Style: editor.Or(cfg.Style, c.Editor().Theme.CursorLine), Priority: -100}}
 		})
 		return nil
 	})

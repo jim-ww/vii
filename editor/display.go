@@ -60,6 +60,7 @@ type layoutParams struct {
 	// layout of the cursor's segment stops there.
 	extra int
 	arena *cellArena
+	theme *Theme
 }
 
 // cellArena reuses cell memory from frame to frame. Cells live only until
@@ -194,7 +195,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 			}
 		}
 		if off != p.primary && isSelected(sels, off) {
-			st = mergeStyle(st, styleSelection)
+			st = mergeStyle(st, p.theme.Selection)
 		}
 		return st
 	}
@@ -213,7 +214,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		inline(off)
 		if conceal {
 			if dc, ok := concealAt(decs, off); ok {
-				add(dc.Text, mergeStyle(dc.Style, selStyle(sels, off)), -1)
+				add(dc.Text, mergeStyle(dc.Style, selStyle(p.theme, sels, off)), -1)
 				next := min(max(dc.Range.End, off+1), end)
 				if next-off > int64(len(b)) {
 					truncated = true
@@ -232,7 +233,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		c, _, state = firstCluster(b, state)
 		w := clusterWidth(c, col)
 		if col+w > skip {
-			push(cell{s: clusterText(c, w), w: w, st: clusterStyle(c, w, styleAt(off)), off: off})
+			push(cell{s: clusterText(c, w), w: w, st: clusterStyle(c, w, styleAt(off), p.theme.Special), off: off})
 		}
 		col += w
 		off += int64(len(c))
@@ -240,7 +241,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	}
 	if last && !truncated {
 		inline(end)
-		brkStyle := selStyle(sels, end)
+		brkStyle := selStyle(p.theme, sels, end)
 		if end == p.primary {
 			brkStyle = Style{}
 		}
@@ -278,9 +279,9 @@ func concealAt(decs []Decoration, off int64) (Decoration, bool) {
 	return found, ok
 }
 
-func selStyle(sels []Selection, off int64) Style {
+func selStyle(th *Theme, sels []Selection, off int64) Style {
 	if isSelected(sels, off) {
-		return styleSelection
+		return th.Selection
 	}
 	return Style{}
 }
@@ -323,9 +324,9 @@ var asciiStrings = func() (s [128]string) {
 	return
 }()
 
-func clusterStyle(c []byte, w int, st Style) Style {
+func clusterStyle(c []byte, w int, st, special Style) Style {
 	if c[0] != '\t' && (c[0] < 0x20 || c[0] == 0x7f || w == 4 && len(c) == 1 && c[0] >= 0x80) {
-		st.Dim = true
+		st = mergeStyle(st, special)
 	}
 	return st
 }
@@ -371,8 +372,10 @@ type GutterRow struct {
 // distances from the cursor line, with the cursor line's own number.
 type LineNumbers struct {
 	Relative bool
-	Style    Style
-	Current  Style // style of the cursor line's number
+	// Style and Current (the cursor line's number) default to the
+	// theme's LineNumber and CurrentLineNumber.
+	Style   Style
+	Current Style
 }
 
 func (n LineNumbers) Width(c *Context, w *Window) int {
@@ -388,9 +391,9 @@ func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
 		return Span{Text: strings.Repeat(" ", width+1)}
 	}
 	num := r.Line + 1
-	st := n.Style
+	st := Or(n.Style, c.e.Theme.LineNumber)
 	if r.Cursor {
-		st = n.Current
+		st = Or(n.Current, c.e.Theme.CurrentLineNumber)
 	}
 	if n.Relative && !r.Cursor {
 		cur, _ := w.Buffer().Text().LineOf(w.Selections()[w.primary].Head)
@@ -502,7 +505,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		primary = head
 	}
 	w.arena.reset()
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena}
+	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme}
 	type bounds struct{ ls, le int64 }
 	lines := make(map[int64]bounds, 2*r.H)
 	// Line bounds with one index lookup per line: a line starts where
@@ -654,7 +657,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	}
 	for ; y < r.H; y++ {
 		drawGutter(GutterRow{Line: -1})
-		g.put(r.X+gw, r.Y+y, r.X+r.W, "~", styleSpecial)
+		g.put(r.X+gw, r.Y+y, r.X+r.W, "~", e.Theme.Special)
 	}
 }
 

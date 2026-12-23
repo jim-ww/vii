@@ -35,6 +35,7 @@ type Buffer struct {
 	decor       map[string][]storedDecoration
 	diags       map[string][]storedDiagnostic
 	diagStyle   *DiagnosticStyle // the editor's DiagnosticStyle
+	theme       *Theme
 	id          int
 	version     uint64
 }

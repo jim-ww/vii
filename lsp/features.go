@@ -400,7 +400,7 @@ func (l *LSP) requestHints(b *editor.Buffer) {
 					label += " "
 				}
 				off := toOffset(b.Text(), h.Position, cl.enc)
-				decs = append(decs, editor.Decoration{Kind: editor.Inline, Range: editor.Range{Start: off, End: off}, Text: label, Style: l.cfg.HintStyle})
+				decs = append(decs, editor.Decoration{Kind: editor.Inline, Range: editor.Range{Start: off, End: off}, Text: label, Style: editor.Or(l.cfg.HintStyle, l.e.Theme.Hint)})
 			}
 			b.SetDecorations("hints:"+cl.cfg.Name, decs)
 		})

@@ -35,7 +35,9 @@ type Diagnostic struct {
 	Data any
 }
 
-// DiagnosticStyle is how diagnostics look, per severity.
+// DiagnosticStyle is how diagnostics look, per severity. Empty styles
+// come from the theme's Error, Warning, Info and Note colors: a curly or
+// dotted underline, italic text at the line end, a sign.
 type DiagnosticStyle struct {
 	Underline  [5]Style
 	Text       [5]Style
@@ -46,19 +48,23 @@ type DiagnosticStyle struct {
 	EOL bool
 }
 
-// DefaultDiagnosticStyle uses curly underlines and the terminal colors.
+// DefaultDiagnosticStyle uses the theme with E, W, I, H signs.
 func DefaultDiagnosticStyle() DiagnosticStyle {
-	c := func(n int) Color { return Color(n + 1) }
-	return DiagnosticStyle{
-		Underline: [5]Style{
-			{}, {Underline: UnderlineCurly, UnderlineColor: c(1)}, {Underline: UnderlineCurly, UnderlineColor: c(3)},
-			{Underline: UnderlineDotted, UnderlineColor: c(4)}, {Underline: UnderlineDotted, UnderlineColor: c(8)},
-		},
-		Text:       [5]Style{{}, {Fg: c(1), Italic: true}, {Fg: c(3), Italic: true}, {Fg: c(4), Italic: true}, {Fg: c(8), Italic: true}},
-		Signs:      [5]string{"", "E", "W", "I", "H"},
-		SignStyles: [5]Style{{}, {Fg: c(1), Bold: true}, {Fg: c(3), Bold: true}, {Fg: c(4)}, {Fg: c(8)}},
-		EOL:        true,
+	return DiagnosticStyle{Signs: [5]string{"", "E", "W", "I", "H"}, EOL: true}
+}
+
+func (st *DiagnosticStyle) resolve(th *Theme) (underline, text, sign [5]Style) {
+	base := [5]Style{{}, th.Error, th.Warning, th.Info, th.Note}
+	for s := SeverityError; s <= SeverityHint; s++ {
+		u := Style{Underline: UnderlineCurly, UnderlineColor: base[s].Fg}
+		if s > SeverityWarning {
+			u.Underline = UnderlineDotted
+		}
+		underline[s] = Or(st.Underline[s], u)
+		text[s] = Or(st.Text[s], mergeStyle(base[s], Style{Italic: true}))
+		sign[s] = Or(st.SignStyles[s], mergeStyle(base[s], Style{Bold: s <= SeverityWarning}))
 	}
+	return
 }
 
 type storedDiagnostic struct {
@@ -127,6 +133,12 @@ func (b *Buffer) showDiagnostics() {
 		def := DefaultDiagnosticStyle()
 		st = &def
 	}
+	th := b.theme
+	if th == nil {
+		def := DefaultTheme()
+		th = &def
+	}
+	underline, text, sign := st.resolve(th)
 	t := b.Text()
 	var decs []Decoration
 	eol := map[int64]bool{}
@@ -137,15 +149,15 @@ func (b *Buffer) showDiagnostics() {
 		}
 		pri := 10 - int(d.Severity)
 		decs = append(decs,
-			Decoration{Kind: Highlight, Range: Range{d.Range.Start, end}, Style: st.Underline[d.Severity], Priority: pri},
-			Decoration{Kind: Sign, Range: Range{d.Range.Start, d.Range.Start}, Text: st.Signs[d.Severity], Style: st.SignStyles[d.Severity], Priority: pri},
+			Decoration{Kind: Highlight, Range: Range{d.Range.Start, end}, Style: underline[d.Severity], Priority: pri},
+			Decoration{Kind: Sign, Range: Range{d.Range.Start, d.Range.Start}, Text: st.Signs[d.Severity], Style: sign[d.Severity], Priority: pri},
 		)
 		if st.EOL && d.Severity <= SeverityWarning {
 			ls := lineStart(t, d.Range.Start)
 			if !eol[ls] {
 				eol[ls] = true
 				msg, _, _ := strings.Cut(strings.TrimSpace(d.Message), "\n")
-				decs = append(decs, Decoration{Kind: EOL, Range: Range{d.Range.Start, d.Range.Start}, Text: "■ " + msg, Style: st.Text[d.Severity]})
+				decs = append(decs, Decoration{Kind: EOL, Range: Range{d.Range.Start, d.Range.Start}, Text: "■ " + msg, Style: text[d.Severity]})
 			}
 		}
 	}

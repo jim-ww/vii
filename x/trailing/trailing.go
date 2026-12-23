@@ -8,11 +8,12 @@ import (
 
 // Config configures the marks.
 type Config struct {
+	// Style is the theme's Whitespace if empty.
 	Style editor.Style
 }
 
-// Defaults uses a red background.
-func Defaults() Config { return Config{Style: editor.Style{Bg: editor.Color(1)}} }
+// Defaults uses the theme.
+func Defaults() Config { return Config{} }
 
 // Bundle installs the defaults.
 func Bundle() editor.Package { return Defaults().Bundle() }
@@ -30,6 +31,7 @@ func (cfg Config) Bundle() editor.Package {
 			if w == c.Window() && c.Editor().Mode() == c.Editor().Insert {
 				cursor = w.Selections()[w.Primary()].Head
 			}
+			st := editor.Or(cfg.Style, c.Editor().Theme.Whitespace)
 			var out []editor.Decoration
 			mark := func(end int) {
 				start := end
@@ -43,7 +45,7 @@ func (cfg Config) Bundle() editor.Package {
 				if cursor >= s && cursor <= e {
 					return
 				}
-				out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: s, End: e}, Style: cfg.Style})
+				out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: s, End: e}, Style: st})
 			}
 			for i, ch := range b {
 				if ch == '\n' {

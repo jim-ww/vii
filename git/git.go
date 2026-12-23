@@ -25,7 +25,8 @@ type Keys struct {
 type Config struct {
 	Keys Keys
 	Git  string
-	// Signs for added, changed and deleted lines, and their styles.
+	// Signs for added, changed and deleted lines, and their styles
+	// (the theme's Added, Changed and Deleted if empty).
 	Added, Changed, Deleted                string
 	AddedStyle, ChangedStyle, DeletedStyle editor.Style
 	// Delay after typing before signs update.
@@ -34,12 +35,10 @@ type Config struct {
 
 // Defaults returns the default configuration.
 func Defaults() Config {
-	c := func(n int) editor.Color { return editor.Color(n + 1) }
 	return Config{
 		Keys:  Keys{NextHunk: "]c", PrevHunk: "[c", Preview: "<Space>hp", Reset: "<Space>hr", Blame: "<Space>hb"},
 		Git:   "git",
 		Added: "▎", Changed: "▎", Deleted: "▁",
-		AddedStyle: editor.Style{Fg: c(2)}, ChangedStyle: editor.Style{Fg: c(3)}, DeletedStyle: editor.Style{Fg: c(1)},
 		Delay: 100 * time.Millisecond,
 	}
 }
@@ -160,12 +159,13 @@ func (g *gitPkg) update(c *editor.Context, b *editor.Buffer) {
 				return
 			}
 			st.hunks = hunks
-			g.signs(b, hunks)
+			g.signs(c.Editor(), b, hunks)
 		})
 }
 
-func (g *gitPkg) signs(b *editor.Buffer, hunks []diff.Hunk) {
+func (g *gitPkg) signs(e *editor.Editor, b *editor.Buffer, hunks []diff.Hunk) {
 	t := b.Text()
+	th := &e.Theme
 	var decs []editor.Decoration
 	sign := func(line int, s string, st editor.Style) {
 		off, err := t.LineStart(int64(line))
@@ -177,14 +177,14 @@ func (g *gitPkg) signs(b *editor.Buffer, hunks []diff.Hunk) {
 	for _, h := range hunks {
 		switch {
 		case h.NewLines == 0:
-			sign(max(h.NewStart-1, 0), g.cfg.Deleted, g.cfg.DeletedStyle)
+			sign(max(h.NewStart-1, 0), g.cfg.Deleted, editor.Or(g.cfg.DeletedStyle, th.Deleted))
 		case h.OldLines == 0:
 			for l := range h.NewLines {
-				sign(h.NewStart+l, g.cfg.Added, g.cfg.AddedStyle)
+				sign(h.NewStart+l, g.cfg.Added, editor.Or(g.cfg.AddedStyle, th.Added))
 			}
 		default:
 			for l := range h.NewLines {
-				sign(h.NewStart+l, g.cfg.Changed, g.cfg.ChangedStyle)
+				sign(h.NewStart+l, g.cfg.Changed, editor.Or(g.cfg.ChangedStyle, th.Changed))
 			}
 		}
 	}

@@ -136,14 +136,6 @@ func (g *Grid) String() string {
 	return b.String()
 }
 
-var (
-	styleSelection = Style{Reverse: true}
-	styleSpecial   = Style{Dim: true}
-	styleStatus    = Style{Reverse: true}
-	styleStatusNC  = Style{Reverse: true, Dim: true}
-	styleSeparator = Style{Dim: true}
-)
-
 // Bar draws one row of text: a top bar (window nil) or a window's status
 // line. Spans are drawn left to right; spans marked Right are aligned to
 // the right edge.
@@ -177,12 +169,13 @@ func (e *Editor) Render(g *Grid) {
 		e.renderWindow(g, w, r)
 		if x := r.X + r.W; x < area.X+area.W {
 			for y := r.Y; y < r.Y+r.H; y++ {
-				*g.Cell(x, y) = Cell{"│", 1, styleSeparator}
+				*g.Cell(x, y) = Cell{"│", 1, e.Theme.Separator}
 			}
 		}
 	}
 	g.Cursor = e.Mode().Cursor
 	e.renderPopups(g, area)
+	defer applyBase(g, e.Theme.Text)
 	if p := e.prompt; p != nil && e.picker == nil {
 		e.renderPrompt(g, p)
 		return
@@ -201,9 +194,9 @@ func (e *Editor) renderWindow(g *Grid, w *Window, r Rect) {
 	if r.H < 2 {
 		return
 	}
-	st := styleStatus
+	st := e.Theme.StatusLine
 	if w != e.win {
-		st = styleStatusNC
+		st = e.Theme.StatusLineNC
 	}
 	sl := e.StatusLine
 	if sl == nil {
@@ -308,4 +301,15 @@ func DefaultStatusLine(c *Context, w *Window, _ int) []Span {
 	}
 	right += fmt.Sprintf("%d:%d ", line+1, column(t, head)+1)
 	return []Span{{Text: left}, {Text: right, Right: true}}
+}
+
+// applyBase fills in the colors and attributes cells leave empty from
+// base (Theme.Text).
+func applyBase(g *Grid, base Style) {
+	if base == (Style{}) {
+		return
+	}
+	for i := range g.Cells {
+		g.Cells[i].Style = mergeStyle(base, g.Cells[i].Style)
+	}
 }

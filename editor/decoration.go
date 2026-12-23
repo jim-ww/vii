@@ -147,10 +147,11 @@ func (e *Editor) visibleDecorations(w *Window, r Range) []Decoration {
 }
 
 // SearchHighlight is a decorator highlighting matches of the last search
-// pattern.
+// pattern, in st or the theme's Search style.
 func SearchHighlight(st Style) Decorator {
 	return func(c *Context, w *Window, visible Range) []Decoration {
 		e := c.e
+		st := Or(st, e.Theme.Search)
 		if e.lastPattern == "" {
 			return nil
 		}
@@ -170,9 +171,11 @@ func SearchHighlight(st Style) Decorator {
 }
 
 // MatchingBracket is a decorator highlighting the bracket matching the
-// one under the current window's primary cursor.
+// one under the current window's primary cursor, in st or the theme's
+// MatchingBracket style.
 func MatchingBracket(st Style) Decorator {
 	return func(c *Context, w *Window, _ Range) []Decoration {
+		st := Or(st, c.e.Theme.MatchingBracket)
 		if w != c.e.win {
 			return nil
 		}

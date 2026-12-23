@@ -12,11 +12,12 @@ import (
 type Config struct {
 	// Column: text from this display column on (0-based) is styled.
 	Column int
-	Style  editor.Style
+	// Style is the theme's ColorColumn if empty.
+	Style editor.Style
 }
 
 // Defaults marks text past 100 columns.
-func Defaults() Config { return Config{Column: 100, Style: editor.Style{Bg: editor.Color(52)}} }
+func Defaults() Config { return Config{Column: 100} }
 
 // Bundle installs the defaults.
 func Bundle() editor.Package { return Defaults().Bundle() }
@@ -31,11 +32,12 @@ func (cfg Config) Bundle() editor.Package {
 			if err != nil {
 				return nil
 			}
+			st := editor.Or(cfg.Style, c.Editor().Theme.ColorColumn)
 			var out []editor.Decoration
 			col, over := 0, -1
 			flush := func(end int) {
 				if over >= 0 {
-					out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: start + int64(over), End: start + int64(end)}, Style: cfg.Style})
+					out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: start + int64(over), End: start + int64(end)}, Style: st})
 				}
 				col, over = 0, -1
 			}

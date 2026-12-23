@@ -132,6 +132,7 @@ func (e *Editor) AddBuffer(b *Buffer) {
 	b.id = e.nextBufID
 	e.buffers = append(e.buffers, b)
 	b.diagStyle = &e.DiagnosticStyle
+	b.theme = &e.Theme
 	b.onChange = func(old, new text.Text, edits []text.Edit) {
 		e.emit(BufferChanged{b, old, new, edits})
 	}

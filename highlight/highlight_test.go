@@ -39,11 +39,11 @@ func testEngine(t *testing.T, engine highlight.Engine) {
 		}
 		e.Use(cfg.Bundle())
 		run(e)
-		kw := cfg.Palette[highlight.Keyword]
+		kw := highlight.FromTheme(&e.Theme)[highlight.Keyword]
 		if got := styleAt(e, 0, 0); got != kw {
 			t.Fatalf("package: style %+v, want %+v", got, kw)
 		}
-		cm := cfg.Palette[highlight.Comment]
+		cm := highlight.FromTheme(&e.Theme)[highlight.Comment]
 		if got := styleAt(e, 0, 1); got != cm {
 			t.Fatalf("comment: style %+v, want %+v", got, cm)
 		}

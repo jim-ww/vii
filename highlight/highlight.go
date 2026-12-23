@@ -138,40 +138,39 @@ func (c chain) Highlight(ctx context.Context, lang string, src []byte) ([]Span, 
 // Palette maps tokens to styles.
 type Palette map[Token]editor.Style
 
-// DefaultPalette uses the terminal's 16 colors, so it follows the
-// terminal theme.
-func DefaultPalette() Palette {
-	c := func(n int) editor.Color { return editor.Color(n + 1) }
-	return Palette{
-		Keyword:   {Fg: c(5)},
-		Type:      {Fg: c(3)},
-		Function:  {Fg: c(4)},
-		String:    {Fg: c(2)},
-		Number:    {Fg: c(9)},
-		Constant:  {Fg: c(9)},
-		Comment:   {Fg: c(8), Italic: true},
-		Builtin:   {Fg: c(6)},
-		Tag:       {Fg: c(1)},
-		Attribute: {Fg: c(3)},
-		Namespace: {Fg: c(3)},
-		Preproc:   {Fg: c(5)},
-		Escape:    {Fg: c(6)},
-		Regexp:    {Fg: c(6)},
-		Heading:   {Fg: c(4), Bold: true},
-		Emphasis:  {Italic: true},
-		Strong:    {Bold: true},
-		Link:      {Fg: c(4), Underline: editor.UnderlineSolid},
-		Code:      {Fg: c(2)},
-		Added:     {Fg: c(2)},
-		Deleted:   {Fg: c(1)},
-		Changed:   {Fg: c(3)},
-		Error:     {Fg: c(1)},
+var tokenNames = [...]string{
+	None: "", Keyword: "keyword", Type: "type", Function: "function", String: "string", Number: "number",
+	Constant: "constant", Comment: "comment", Operator: "operator", Punctuation: "punctuation",
+	Variable: "variable", Builtin: "builtin", Tag: "tag", Attribute: "attribute", Namespace: "namespace",
+	Property: "property", Preproc: "preproc", Escape: "escape", Regexp: "regexp", Heading: "heading",
+	Emphasis: "emphasis", Strong: "strong", Link: "link", Code: "code", Added: "added", Deleted: "deleted",
+	Changed: "changed", Error: "error",
+}
+
+// String returns the token's name, the key of its style in
+// editor.Theme.Syntax.
+func (t Token) String() string {
+	if int(t) < len(tokenNames) {
+		return tokenNames[t]
 	}
+	return ""
+}
+
+// FromTheme returns the palette of a theme's Syntax styles.
+func FromTheme(th *editor.Theme) Palette {
+	p := Palette{}
+	for t, name := range tokenNames {
+		if st, ok := th.Syntax[name]; ok && name != "" {
+			p[Token(t)] = st
+		}
+	}
+	return p
 }
 
 // Config configures the highlighter.
 type Config struct {
-	Engine  Engine
+	Engine Engine
+	// Palette overrides the theme's Syntax styles if set.
 	Palette Palette
 	// MaxSize is the largest file highlighted whole; larger files are
 	// highlighted around the visible part.
@@ -185,7 +184,7 @@ type Config struct {
 
 // Defaults returns a configuration using engine.
 func Defaults(engine Engine) Config {
-	return Config{Engine: engine, Palette: DefaultPalette(), MaxSize: 4 << 20, Margin: 64 << 10, Delay: 15 * time.Millisecond}
+	return Config{Engine: engine, MaxSize: 4 << 20, Margin: 64 << 10, Delay: 15 * time.Millisecond}
 }
 
 // state is a buffer's highlighting.
@@ -436,11 +435,15 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 		start := editor.LineStart(t, max(vis.Start-h.cfg.Margin, 0))
 		h.run(c.Editor(), b, editor.Range{Start: start, End: min(vis.End+h.cfg.Margin, t.Size())})
 	}
+	palette := h.cfg.Palette
+	if palette == nil {
+		palette = FromTheme(&c.Editor().Theme)
+	}
 	i := sort.Search(len(st.spans), func(i int) bool { return st.spans[i].End > vis.Start })
 	var out []editor.Decoration
 	for ; i < len(st.spans) && st.spans[i].Start < vis.End; i++ {
 		s := st.spans[i]
-		style, ok := h.cfg.Palette[s.Token]
+		style, ok := palette[s.Token]
 		if !ok {
 			continue
 		}

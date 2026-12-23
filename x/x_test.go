@@ -36,18 +36,17 @@ func draw(e *editor.Editor) *editor.Grid {
 }
 
 func TestCursorLine(t *testing.T) {
-	cfg := cursorline.Defaults()
-	e := setup(t, "a\nb\n", cfg.Bundle())
+	e := setup(t, "a\nb\n", cursorline.Bundle())
 	keys(e, "j")
 	g := draw(e)
-	if g.Cell(10, 1).Style.Bg != cfg.Style.Bg || g.Cell(10, 0).Style.Bg != 0 {
+	if g.Cell(10, 1).Style.Bg != e.Theme.CursorLine.Bg || g.Cell(10, 0).Style.Bg != 0 {
 		t.Fatal("cursor line not highlighted")
 	}
 }
 
 func TestTrailing(t *testing.T) {
-	cfg := trailing.Defaults()
-	e := setup(t, "a  \nb\t\nc", cfg.Bundle())
+	e := setup(t, "a  \nb\t\nc", trailing.Bundle())
+	cfg := trailing.Config{Style: e.Theme.Whitespace}
 	g := draw(e)
 	if g.Cell(0, 0).Style.Bg != 0 || g.Cell(1, 0).Style.Bg != cfg.Style.Bg || g.Cell(2, 0).Style.Bg != cfg.Style.Bg || g.Cell(1, 1).Style.Bg != cfg.Style.Bg {
 		t.Fatal("trailing whitespace not marked")

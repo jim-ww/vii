@@ -82,7 +82,6 @@ func Defaults() Config {
 		AutoComplete:   true,
 		CompleteDelay:  30 * time.Millisecond,
 		MaxCompletions: 200,
-		HintStyle:      editor.Style{Fg: editor.Color(9), Italic: true},
 	}
 }
 
