@@ -1,0 +1,83 @@
+// Package fuzz drives the editor with packages installed by random keys,
+// checking it never panics and cursors stay inside the text.
+package fuzz
+
+import (
+	"math/rand/v2"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jim-ww/vii/comment"
+	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/keys"
+	"github.com/jim-ww/vii/lang"
+	"github.com/jim-ww/vii/options"
+	"github.com/jim-ww/vii/pairs"
+	"github.com/jim-ww/vii/surround"
+	"github.com/jim-ww/vii/text"
+	"github.com/jim-ww/vii/x/cursorline"
+	"github.com/jim-ww/vii/x/readline"
+	"github.com/jim-ww/vii/x/ruler"
+	"github.com/jim-ww/vii/x/statusline"
+	"github.com/jim-ww/vii/x/trailing"
+	"github.com/jim-ww/vii/x/yankflash"
+)
+
+var tokens = strings.Fields(`h j k l w b e 0 $ gg G % f( ; x dd yy p P u <C-r> . a i A o O <Esc> <Esc> <Esc> <BS> <CR> v V <C-v>
+	d c y gc gcc ds( ds" cs([ cs"' S( S" ( ) [ ] { } " ' \x60 <M-b> <M-f> <M-BS> iw i( a( i" 2
+	<C-n> <C-x> <C-j> <C-k> <C-w>v <C-w>s <C-w>w <C-w>q <C-w>o :bn<CR> :e<Space>other.go<CR> <C-^>
+	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q`)
+
+func TestFuzzPackages(t *testing.T) {
+	runs := 2000
+	if n, err := strconv.Atoi(os.Getenv("VII_FUZZ")); err == nil {
+		runs = n
+	}
+	for seed := range runs {
+		r := rand.New(rand.NewPCG(uint64(seed), 11))
+		parts := []string{"func f() {", "}", "\n", "\t", "x := \"s\"", " ", "// c", "(a, b)", "日本", "\r\n", "'q'"}
+		var src strings.Builder
+		for range r.IntN(30) {
+			src.WriteString(parts[r.IntN(len(parts))])
+		}
+		e := editor.New(editor.NewBuffer("f.go", text.FromBytes([]byte(src.String()))))
+		err := e.Use(options.Bundle(), lang.Bundle(), comment.Bundle(), pairs.Bundle(), surround.Bundle(),
+			readline.Bundle(), statusline.Bundle(), cursorline.Bundle(), trailing.Bundle(), ruler.Bundle(), yankflash.Bundle(),
+			keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := editor.NewGrid(40, 10)
+		var ks []string
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Fatalf("seed %d: panic %v\ntext %q\nkeys %q", seed, p, src.String(), strings.Join(ks, " "))
+				}
+			}()
+			for range 50 {
+				tok := tokens[r.IntN(len(tokens))]
+				ks = append(ks, tok)
+				seq, err := editor.ParseKeys(tok)
+				if err != nil {
+					continue
+				}
+				for _, k := range seq {
+					e.Handle(k)
+				}
+				e.RunPosted()
+				e.Render(g)
+				for _, w := range e.Windows() {
+					size := w.Buffer().Text().Size()
+					for _, s := range w.Selections() {
+						if s.Head < 0 || s.Head > size || s.Anchor < 0 || s.Anchor > size {
+							t.Fatalf("seed %d: selection %+v outside %d\nkeys %q", seed, s, size, strings.Join(ks, " "))
+						}
+					}
+				}
+			}
+		}()
+	}
+}

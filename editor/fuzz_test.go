@@ -1,0 +1,108 @@
+package editor
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/jim-ww/vii/text"
+)
+
+// fuzzTokens are key sequences the fuzzer combines: motions, operators,
+// text objects, modes, multi-cursor, registers, undo, typing.
+var fuzzTokens = strings.Fields(`h j k l w b e W B E 0 ^ $ gg G H M L % f( t) F" T, ; , n N * # } { ( )
+	x X dd yy p P D C J u <C-r> . ~ r a i A I o O <Esc> <Esc> <BS> <CR> <Tab> v V <C-v> gv
+	d c y > < = gU gu iw aw i( a( i" a" ip ap 2 3 iX ab <Del>
+	<C-n> <C-x> <C-p> <C-j> <C-k> "a "+ "- qa q @a @@ m a 'a \x60a <C-o> <C-i> <C-d> <C-u> <C-e> <C-y> zz zt
+	/x<CR> ?a<CR> :s/a/b/g<CR> :%s/x/yy/g<CR> :2<CR> :x/a/<CR> :undo<CR> é 日 \t`)
+
+func fuzzText(r *rand.Rand) string {
+	parts := []string{"abc", " ", "\n", "\t", "(x)", "\"q\"", "日本", "é", "\r\n", "  ", "foo bar", "\n\n", "{", "}"}
+	var b strings.Builder
+	for range r.IntN(40) {
+		b.WriteString(parts[r.IntN(len(parts))])
+	}
+	return b.String()
+}
+
+func checkInvariants(t *testing.T, e *Editor, ctx string) {
+	t.Helper()
+	for _, w := range e.Windows() {
+		size := w.Buffer().Text().Size()
+		sels := w.Selections()
+		if len(sels) == 0 {
+			t.Fatalf("%s: no selections", ctx)
+		}
+		if w.Primary() < 0 || w.Primary() >= len(sels) {
+			t.Fatalf("%s: primary %d of %d", ctx, w.Primary(), len(sels))
+		}
+		for _, s := range sels {
+			if s.Head < 0 || s.Anchor < 0 || s.Head > size || s.Anchor > size {
+				t.Fatalf("%s: selection %+v outside text of %d", ctx, s, size)
+			}
+		}
+	}
+}
+
+func TestFuzzKeys(t *testing.T) {
+	runs := fuzzRuns
+	if testing.Short() {
+		runs = 300
+	}
+	for seed := range runs {
+		r := rand.New(rand.NewPCG(uint64(seed), 7))
+		src := fuzzText(r)
+		e := New(NewBuffer("f.go", text.FromBytes([]byte(src))))
+		e.MessageLine = true
+		g := NewGrid(30, 8)
+		var keys []string
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Fatalf("seed %d: panic %v\ntext %q\nkeys %q", seed, p, src, strings.Join(keys, ""))
+				}
+			}()
+			for range 60 {
+				tok := fuzzTokens[r.IntN(len(fuzzTokens))]
+				keys = append(keys, tok)
+				ks, err := ParseKeys(tok)
+				if err != nil {
+					continue
+				}
+				for _, k := range ks {
+					e.Handle(k)
+				}
+				e.RunPosted()
+				e.Render(g)
+				checkInvariants(t, e, fmt.Sprintf("seed %d text %q keys %q", seed, src, strings.Join(keys, "")))
+				if e.Quitting() {
+					return
+				}
+			}
+			// Undo everything: the text must come back.
+			for _, k := range []string{"<Esc>", "<Esc>"} {
+				ks, _ := ParseKeys(k)
+				e.Handle(ks[0])
+			}
+			b := e.Window().Buffer()
+			for range 500 {
+				if _, ok := b.Undo(); !ok {
+					break
+				}
+			}
+			if got := b.Text().String(); got != src {
+				t.Fatalf("seed %d: undo all gives %q, want %q\nkeys %q", seed, got, src, strings.Join(keys, ""))
+			}
+		}()
+	}
+}
+
+var fuzzRuns = func() int {
+	if n, err := strconv.Atoi(os.Getenv("VII_FUZZ")); err == nil {
+		return n
+	}
+	return 3000
+}()
