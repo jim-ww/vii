@@ -1,4 +1,4 @@
-package vii
+package editor
 
 import (
 	"github.com/jim-ww/vii/text"

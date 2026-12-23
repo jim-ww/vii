@@ -1,7 +1,7 @@
-// Package vii is the core of the vii editor: buffers, windows,
+// Package editor is the core of the vii editor: buffers, windows,
 // selections, modes and commands. It performs no I/O; the outside world
 // is reached through interfaces implemented by other packages.
-package vii
+package editor
 
 import "github.com/jim-ww/vii/text"
 

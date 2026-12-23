@@ -1,4 +1,4 @@
-package vii
+package editor
 
 import (
 	"os/exec"
@@ -7,7 +7,7 @@ import (
 )
 
 // corePackages perform no I/O of their own.
-var corePackages = []string{".", "./text"}
+var corePackages = []string{".", "../text"}
 
 var forbiddenImports = []string{"os", "os/exec", "os/signal", "net", "syscall"}
 
