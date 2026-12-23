@@ -170,9 +170,10 @@ func (m *Keymap) Bind(keys string, b Binding) error {
 	return nil
 }
 
-// Binding describes a key binding for listings.
+// BindingInfo describes a key binding for listings.
 type BindingInfo struct {
 	Keys, Name, Source string
+	Binding            Binding
 }
 
 // Bindings lists the keymap's bindings in key order.
@@ -181,7 +182,7 @@ func (m *Keymap) Bindings() []BindingInfo {
 	var walk func(n *keyNode, prefix []Key)
 	walk = func(n *keyNode, prefix []Key) {
 		if n.b != nil {
-			out = append(out, BindingInfo{formatKeys(prefix), n.b.name(), sourceName(n.src)})
+			out = append(out, BindingInfo{formatKeys(prefix), n.b.name(), sourceName(n.src), n.b})
 		}
 		keys := make([]Key, 0, len(n.next))
 		for k := range n.next {

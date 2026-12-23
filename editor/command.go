@@ -720,3 +720,25 @@ func splitCommand(name string, dir Dir, empty bool) *Action {
 		return nil
 	})
 }
+
+// FindBinding returns the binding named name (as :keys lists it): bound
+// in mode, else in any mode, else a command's action.
+func (e *Editor) FindBinding(mode *Mode, name string) (Binding, bool) {
+	modes := []*Mode{mode, e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode}
+	for _, m := range modes {
+		if m == nil {
+			continue
+		}
+		for _, b := range m.Keys.Bindings() {
+			if b.Name == name {
+				return b.Binding, true
+			}
+		}
+	}
+	for _, a := range e.commands {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return nil, false
+}
