@@ -209,6 +209,13 @@ func paragraphMotion(name string, forward bool) *Motion {
 	}}
 }
 
+// whiteLine reports whether a line holds nothing or only blanks: the
+// paragraph boundary of ip and ap (the { } motions need empty lines).
+func whiteLine(t text.Text, line int64) bool {
+	off, err := t.LineStart(line)
+	return err == nil && firstNonBlank(t, off) == lineEnd(t, off)
+}
+
 func blankLine(t text.Text, line int64) bool {
 	off, err := t.LineStart(line)
 	return err == nil && isBlankLine(t, off)
@@ -358,21 +365,21 @@ func paragraphObject(around bool) *TextObject {
 		if err != nil {
 			return Range{}, false
 		}
-		blank := blankLine(t, line)
+		blank := whiteLine(t, line)
 		first, end := line, line
-		for first > 0 && blankLine(t, first-1) == blank {
+		for first > 0 && whiteLine(t, first-1) == blank {
 			first--
 		}
-		for lineExists(t, end+1) && blankLine(t, end+1) == blank {
+		for lineExists(t, end+1) && whiteLine(t, end+1) == blank {
 			end++
 		}
 		if around {
 			if lineExists(t, end+1) {
-				for lineExists(t, end+1) && blankLine(t, end+1) != blank {
+				for lineExists(t, end+1) && whiteLine(t, end+1) != blank {
 					end++
 				}
 			} else {
-				for first > 0 && blankLine(t, first-1) != blank {
+				for first > 0 && whiteLine(t, first-1) != blank {
 					first--
 				}
 			}

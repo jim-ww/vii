@@ -57,3 +57,11 @@ func TestMotionsAndObjects(t *testing.T) {
 		})
 	}
 }
+
+func TestParagraphWhitespaceLines(t *testing.T) {
+	e := newEditor(t, "|a\n  \nb\n")
+	typeKeys(t, e, "dap")
+	if got := e.Window().Buffer().Text().String(); got != "b\n" {
+		t.Fatalf("dap: %q", got)
+	}
+}
