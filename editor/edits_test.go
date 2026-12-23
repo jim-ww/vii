@@ -201,3 +201,11 @@ func TestOperatorSearchModes(t *testing.T) {
 		t.Fatalf("d/ cancelled: mode %s, %q", e.Mode().Name, e.Window().Buffer().Text().String())
 	}
 }
+
+func TestBackspaceMotion(t *testing.T) {
+	e := newEditor(t, "ab\n|cd\n")
+	typeKeys(t, e, "<BS>")
+	if h := e.Window().Selections()[0].Head; h != 1 {
+		t.Fatalf("<BS> at a line start: %d", h)
+	}
+}

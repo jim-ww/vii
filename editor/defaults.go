@@ -44,6 +44,22 @@ var (
 		q, ok := vertical(c.Text(), p, -n, c.Buffer().TabWidth())
 		return Pos{firstNonBlank(c.Text(), q.Off), -1}, ok
 	}}
+	// MotionBack moves count characters left, continuing at the end of
+	// the previous line (normal-mode <BS>).
+	MotionBack = &Motion{Name: "back", Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		for range max(n, 1) {
+			if off == 0 {
+				break
+			}
+			off = prevCluster(t, off)
+			if r, _ := runeAt(t, off); (r == '\n' || r == '\r') && off > 0 && lineStart(t, off) != off {
+				off = prevCluster(t, off) // onto the previous line's last character
+			}
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
 	MotionLineStart = &Motion{Name: "line-start", Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		return Pos{lineStart(c.Text(), p.Off), -1}, true
 	}}
@@ -855,7 +871,7 @@ func installDefaults(e *Editor) {
 	for keys, m := range map[string]*Motion{
 		"h": MotionLeft, "<Left>": MotionLeft, "l": MotionRight, "<Right>": MotionRight,
 		"j": MotionDown, "<Down>": MotionDown, "k": MotionUp, "<Up>": MotionUp,
-		"+": MotionNextLineStart, "<CR>": MotionNextLineStart, "-": MotionPrevLineStart,
+		"+": MotionNextLineStart, "<CR>": MotionNextLineStart, "-": MotionPrevLineStart, "<BS>": MotionBack,
 		"g_": MotionLastNonBlank,
 		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
