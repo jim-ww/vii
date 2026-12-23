@@ -252,3 +252,11 @@ func TestShiftJoinCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstituteShorterTwicePerLine(t *testing.T) {
+	e := newEditor(t, "|foo foo\nfoo\n")
+	typeKeys(t, e, ":%s/foo//g<CR>")
+	if got := e.Window().Buffer().Text().String(); got != " \n\n" {
+		t.Fatalf("%q", got)
+	}
+}

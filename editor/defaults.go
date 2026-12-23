@@ -411,6 +411,8 @@ func applyEdits(c *Context, edits []edit) []int64 {
 			}
 			e.Cursor = max(e.Cursor, e.R.Start)
 		}
+		// A cursor inside an earlier edit's text goes past it.
+		e.Cursor = max(e.Cursor, prevEnd)
 		prevEnd = e.R.End
 		cs[i] = Change{Off: e.R.Start, Del: e.R.End - e.R.Start, Ins: e.Ins}
 		pos[i] = e.Cursor + shift
