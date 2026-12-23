@@ -157,3 +157,33 @@ func TestInfoScroll(t *testing.T) {
 		t.Fatal("j did not close the box")
 	}
 }
+
+func TestQuickfix(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("one\ntwo\nthree\n"), "b.txt": []byte("x\ny\n")}
+	e := openTest(t, fsys, "a.txt")
+	e.Context().Pick(&Picker{Title: "t", Items: []ListItem{
+		{Text: "a2", Loc: &Location{Path: "a.txt", Line: 2}},
+		{Text: "no place"},
+		{Text: "b2", Loc: &Location{Path: "b.txt", Line: 2, Col: 1}},
+	}})
+	typeKeys(t, e, "<C-q>")
+	if n := len(e.Quickfix()); n != 2 {
+		t.Fatalf("%d quickfix items", n)
+	}
+	typeKeys(t, e, "]q")
+	if h := e.Window().Selections()[0].Head; e.Window().Buffer().Path != "a.txt" || h != 4 {
+		t.Fatalf("]q: %s %d", e.Window().Buffer().Path, h)
+	}
+	typeKeys(t, e, "]q")
+	if e.Window().Buffer().Path != "b.txt" || e.Window().Selections()[0].Head != 2 {
+		t.Fatalf("second ]q: %s %d", e.Window().Buffer().Path, e.Window().Selections()[0].Head)
+	}
+	typeKeys(t, e, "[q")
+	if e.Window().Buffer().Path != "a.txt" {
+		t.Fatalf("[q: %s", e.Window().Buffer().Path)
+	}
+	typeKeys(t, e, ":cnext<CR>")
+	if e.Window().Buffer().Path != "b.txt" {
+		t.Fatalf(":cnext: %s", e.Window().Buffer().Path)
+	}
+}

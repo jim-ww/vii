@@ -22,6 +22,16 @@ type ListItem struct {
 	Text   string // matched and shown
 	Detail string // shown dimmed after Text
 	Value  any
+	// Loc, if set, is the place the item stands for: <C-q> in a picker
+	// sends the items with one to the quickfix list.
+	Loc *Location
+}
+
+// Location is a place in a file: 1-based line and column (bytes), 0 for
+// the start.
+type Location struct {
+	Path      string
+	Line, Col int
 }
 
 // Picker describes a list to choose from.

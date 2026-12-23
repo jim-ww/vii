@@ -244,11 +244,16 @@ var (
 			for _, d := range b.Diagnostics() {
 				line, _ := t.LineOf(d.Range.Start)
 				msg, _, _ := strings.Cut(d.Message, "\n")
-				items = append(items, ListItem{
+				it := ListItem{
 					Text:   fmt.Sprintf("%s %s:%d %s", strings.ToUpper(severityName(d.Severity)[:1]), b.DisplayName(), line+1, msg),
 					Detail: d.Source,
 					Value:  loc{b, d.Range.Start},
-				})
+				}
+				if b.Path != "" {
+					ls, _ := t.LineStart(line)
+					it.Loc = &Location{Path: b.Path, Line: int(line) + 1, Col: int(d.Range.Start-ls) + 1}
+				}
+				items = append(items, it)
 			}
 		}
 		if len(items) == 0 {

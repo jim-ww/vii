@@ -187,6 +187,7 @@ func installPrompt(e *Editor, must func(error)) {
 		"<CR>": ActionPickerAccept, "<Esc>": ActionPickerCancel, "<C-c>": ActionPickerCancel,
 		"<Down>": ActionPickerNext, "<C-n>": ActionPickerNext, "<C-j>": ActionPickerNext, "<Tab>": ActionPickerNext,
 		"<Up>": ActionPickerPrev, "<C-p>": ActionPickerPrev, "<C-k>": ActionPickerPrev, "<S-Tab>": ActionPickerPrev,
+		"<C-q>": ActionPickerQuickfix,
 	} {
 		must(e.PickerMode.Keys.Bind(keys, a))
 	}

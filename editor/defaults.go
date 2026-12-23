@@ -917,6 +917,7 @@ func installDefaults(e *Editor) {
 	}
 	installVisual(e, must)
 	installReplace(e, must)
+	installQuickfix(e, must)
 	installPrompt(e, must)
 	installCommands(e, must)
 	installMulti(e, must)

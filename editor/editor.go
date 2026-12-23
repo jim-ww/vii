@@ -158,6 +158,8 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
+	quickfix      []ListItem
+	qfIndex       int
 	// area is the windows' screen area at the last render.
 	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).
