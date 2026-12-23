@@ -110,3 +110,19 @@ func TestWordEndBack(t *testing.T) {
 		t.Errorf("dge: %q", got)
 	}
 }
+
+func TestLineStartMotions(t *testing.T) {
+	e := newEditor(t, "|a\n  b\n\tc\n")
+	typeKeys(t, e, "<CR>")
+	if h := e.Window().Selections()[0].Head; h != 4 {
+		t.Fatalf("<CR>: %d", h)
+	}
+	typeKeys(t, e, "+-")
+	if h := e.Window().Selections()[0].Head; h != 4 {
+		t.Fatalf("+-: %d", h)
+	}
+	typeKeys(t, e, "d+")
+	if got := e.Window().Buffer().Text().String(); got != "a\n" {
+		t.Fatalf("d+: %q", got)
+	}
+}

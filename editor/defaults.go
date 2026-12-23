@@ -34,6 +34,16 @@ var (
 	MotionUp = &Motion{Name: "up", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
 		return vertical(c.Text(), p, -n, c.Buffer().TabWidth())
 	}}
+	// MotionNextLineStart and MotionPrevLineStart move count lines down
+	// or up to the first non-blank (+, <CR>, -).
+	MotionNextLineStart = &Motion{Name: "next-line-start", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		q, ok := vertical(c.Text(), p, n, c.Buffer().TabWidth())
+		return Pos{firstNonBlank(c.Text(), q.Off), -1}, ok
+	}}
+	MotionPrevLineStart = &Motion{Name: "prev-line-start", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		q, ok := vertical(c.Text(), p, -n, c.Buffer().TabWidth())
+		return Pos{firstNonBlank(c.Text(), q.Off), -1}, ok
+	}}
 	MotionLineStart = &Motion{Name: "line-start", Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		return Pos{lineStart(c.Text(), p.Off), -1}, true
 	}}
@@ -800,6 +810,7 @@ func installDefaults(e *Editor) {
 	for keys, m := range map[string]*Motion{
 		"h": MotionLeft, "<Left>": MotionLeft, "l": MotionRight, "<Right>": MotionRight,
 		"j": MotionDown, "<Down>": MotionDown, "k": MotionUp, "<Up>": MotionUp,
+		"+": MotionNextLineStart, "<CR>": MotionNextLineStart, "-": MotionPrevLineStart,
 		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
 		"$": MotionLineEnd, "<End>": MotionLineEnd,
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
