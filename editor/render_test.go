@@ -95,3 +95,23 @@ func TestExpansionsFillCells(t *testing.T) {
 		}
 	}
 }
+
+func TestNoMessageLine(t *testing.T) {
+	e := newEditor(t, "|a\nb\n")
+	e.MessageLine = false
+	rows := strings.Split(render(e, 20, 4).String(), "\n")
+	if !strings.Contains(rows[3], "NORMAL") {
+		t.Fatalf("status line not at the bottom: %q", rows)
+	}
+	typeKeys(t, e, ":")
+	rows = strings.Split(render(e, 20, 4).String(), "\n")
+	if strings.TrimRight(rows[3], " ") != ":" {
+		t.Fatalf("prompt doesn't cover the status line: %q", rows[3])
+	}
+	typeKeys(t, e, "<Esc>")
+	e.Context().Message("hello")
+	rows = strings.Split(render(e, 20, 4).String(), "\n")
+	if strings.TrimRight(rows[3], " ") != "hello" {
+		t.Fatalf("message row %q", rows[3])
+	}
+}

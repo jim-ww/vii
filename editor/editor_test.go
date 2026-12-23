@@ -44,6 +44,7 @@ func newEditor(t *testing.T, state string) *Editor {
 	t.Helper()
 	content, sels := parseState(t, state)
 	e := New(NewBuffer("test", text.FromBytes([]byte(content))))
+	e.MessageLine = true // the layouts in tests count on it
 	e.Window().SetSelections(sels, 0)
 	return e
 }

@@ -170,7 +170,11 @@ func (e *Editor) Render(g *Grid) {
 		e.drawBar(g, Rect{0, 0, g.W, 1}, e.TopBar(e.ctx(), nil, g.W), Style{})
 		top = 1
 	}
-	area := Rect{0, top, g.W, g.H - top - 1}
+	bottom := 0
+	if e.MessageLine {
+		bottom = 1
+	}
+	area := Rect{0, top, g.W, g.H - top - bottom}
 	rects := make(map[*Window]Rect)
 	e.layout.place(area, rects)
 	for _, w := range e.layout.Windows() {
@@ -190,7 +194,14 @@ func (e *Editor) Render(g *Grid) {
 		e.renderPrompt(g, p)
 		return
 	}
-	g.put(0, g.H-1, g.W, e.msg, Style{})
+	if e.msg != "" || e.MessageLine {
+		// Without a message line, a message covers the bottom status
+		// line until the next key.
+		for x := 0; x < g.W; x++ {
+			*g.Cell(x, g.H-1) = Cell{" ", 1, Style{}}
+		}
+		g.put(0, g.H-1, g.W, e.msg, Style{})
+	}
 }
 
 // renderWindow draws w's text and status line in r.
@@ -270,6 +281,9 @@ func (e *Editor) renderPrompt(g *Grid, p *prompt) {
 		w = uniseg.StringWidth(before[skip:])
 	}
 	line := (p.prefix + string(p.text))[skip:]
+	for x := 0; x < g.W; x++ {
+		*g.Cell(x, g.H-1) = Cell{" ", 1, Style{}}
+	}
 	g.put(0, g.H-1, g.W, line, Style{})
 	g.CursorX, g.CursorY = min(uniseg.StringWidth(before[skip:]), g.W-1), g.H-1
 }

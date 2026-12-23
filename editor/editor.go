@@ -64,6 +64,9 @@ type Editor struct {
 	// IgnoreCase makes searches (/, ?, n, :s) case-insensitive; with
 	// SmartCase, patterns containing upper case stay case-sensitive.
 	IgnoreCase, SmartCase bool
+	// MessageLine reserves the bottom row for messages and the prompt;
+	// without it they cover the bottom status line while shown.
+	MessageLine bool
 	// Theme is how everything looks.
 	Theme Theme
 	// TabMarker, if set, is shown in the first cell of each tab (in the
