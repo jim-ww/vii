@@ -21,14 +21,8 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 		return errorf("usage: normal keys")
 	}
 	e := c.e
-	t := c.Text()
-	var first, last int64
-	if r, ok := c.Lines(); ok {
-		first, last = r.First, r.Last
-	} else {
-		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
-		first, last = l, l
-	}
+	lr := cmdLines(c)
+	first, last := lr.First, lr.Last
 	// Marks keep each line's start as earlier lines change.
 	b := c.Buffer()
 	var marks []text.Mark
@@ -260,11 +254,7 @@ func insertLinesAt(b *Buffer, at int64, block string) int64 {
 // CmdCopyLines copies the range's lines below an address (:t, :co).
 var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
 	t := c.Text()
-	r, ok := c.Lines()
-	if !ok {
-		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
-		r = LineRange{l, l}
-	}
+	r := cmdLines(c)
 	at, err := destination(c)
 	if err != nil {
 		return err
@@ -281,11 +271,7 @@ var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
 // CmdMoveLines moves the range's lines below an address (:m).
 var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 	t := c.Text()
-	r, ok := c.Lines()
-	if !ok {
-		l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
-		r = LineRange{l, l}
-	}
+	r := cmdLines(c)
 	at, err := destination(c)
 	if err != nil {
 		return err
@@ -352,12 +338,7 @@ func insertBelow(c *Context, s string) error {
 	if !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
-	t := c.Text()
-	line, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
-	if r, ok := c.Lines(); ok {
-		line = r.Last
-	}
-	off := insertLinesAt(c.Buffer(), line+1, s)
+	off := insertLinesAt(c.Buffer(), cmdLines(c).Last+1, s)
 	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), off))}, 0)
 	return nil
 }
