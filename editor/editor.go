@@ -581,6 +581,11 @@ func (e *Editor) motionRanges(c *Context, m *Motion) []Range {
 	for i, s := range e.win.Selections() {
 		p, ok := m.Fn(c, Pos{s.Head, e.win.col(i)}, max(c.Count, 1))
 		if !ok {
+			// Changing nothing at a line end still starts inserting
+			// (s, cl, C, cw on an empty line), as in vim.
+			if e.op == OpChange && (m == MotionRight || m == MotionLineEnd || m == MotionWordStart || m == MotionBigWordStart) {
+				ranges = append(ranges, Range{s.Head, s.Head})
+			}
 			continue
 		}
 		r := Range{min(s.Head, p.Off), max(s.Head, p.Off)}

@@ -74,3 +74,13 @@ func TestPutLinesIntoEmptyBuffer(t *testing.T) {
 		t.Fatalf("ddp on the only line: %q", got)
 	}
 }
+
+func TestChangeOnEmptyLine(t *testing.T) {
+	for _, keys := range []string{"sx<Esc>", "clx<Esc>", "Cx<Esc>", "cwx<Esc>"} {
+		e := newEditor(t, "|\nb\n")
+		typeKeys(t, e, keys)
+		if got := e.Window().Buffer().Text().String(); got != "x\nb\n" {
+			t.Errorf("%s on an empty line: %q", keys, got)
+		}
+	}
+}
