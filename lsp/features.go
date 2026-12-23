@@ -307,7 +307,7 @@ func (l *LSP) format(c *editor.Context, b *editor.Buffer, cl *client, done func(
 		cl = cs[0]
 	}
 	insertSpaces := b.Indent != "" && b.Indent[0] == ' '
-	tabSize := 8
+	tabSize := b.TabWidth()
 	if insertSpaces {
 		tabSize = len(b.Indent)
 	}
@@ -318,7 +318,7 @@ func (l *LSP) format(c *editor.Context, b *editor.Buffer, cl *client, done func(
 	}, func(ctx *editor.Context, res json.RawMessage, err error) {
 		defer finish()
 		if err != nil {
-			ctx.Message("format: %v", err)
+			ctx.Message("%s: format: %v", cl.cfg.Name, err)
 			return
 		}
 		if b.Version() != version {

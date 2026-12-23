@@ -26,7 +26,12 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.Code) }
+func (e *rpcError) Error() string {
+	if e.Code == 0 {
+		return e.Message
+	}
+	return fmt.Sprintf("%s (%d)", e.Message, e.Code)
+}
 
 // readMessage reads one Content-Length framed message.
 func readMessage(r *bufio.Reader) ([]byte, error) {
