@@ -5,6 +5,7 @@ package templ
 import (
 	"context"
 	"fmt"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/templ"
 	"os/exec"
 	"path/filepath"
 	"strings"

@@ -9,8 +9,10 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 
@@ -19,6 +21,33 @@ import (
 
 //go:embed queries/*/highlights.scm
 var queryFS embed.FS
+
+type grammarDef struct {
+	lang    func() unsafe.Pointer
+	queries []string
+}
+
+// grammars maps language names (package lang) to a grammar and the
+// query languages whose highlights apply, in order.
+var grammars = map[string]grammarDef{}
+
+// Register adds a grammar for a language (package lang name): grammar
+// returns the TSLanguage pointer, and queries name the highlight queries
+// that apply, in order (see the queries directory). Grammar packages
+// call it from init.
+func Register(language string, grammar func() unsafe.Pointer, queries ...string) {
+	grammars[language] = grammarDef{grammar, queries}
+}
+
+// Languages returns the languages with a registered grammar.
+func Languages() []string {
+	out := make([]string, 0, len(grammars))
+	for l := range grammars {
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Engine highlights with tree-sitter. Safe for concurrent use.
 type Engine struct {

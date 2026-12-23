@@ -5,6 +5,7 @@ package python
 import (
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/python"
 	"github.com/jim-ww/vii/lang/internal/kit"
 	"github.com/jim-ww/vii/lint"
 	"github.com/jim-ww/vii/lsp"

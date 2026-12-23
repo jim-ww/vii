@@ -4,6 +4,7 @@ package svelte
 import (
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/svelte"
 	"github.com/jim-ww/vii/lang/biome"
 	"github.com/jim-ww/vii/lang/internal/kit"
 	"github.com/jim-ww/vii/lsp"

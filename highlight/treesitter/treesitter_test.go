@@ -1,6 +1,6 @@
 //go:build cgo
 
-package treesitter
+package treesitter_test
 
 import (
 	"bytes"
@@ -11,6 +11,8 @@ import (
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/highlight"
+	. "github.com/jim-ww/vii/highlight/treesitter"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/all"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -36,7 +38,7 @@ var samples = map[string]string{
 
 func TestAllGrammars(t *testing.T) {
 	e := New()
-	for lang := range grammars {
+	for _, lang := range Languages() {
 		src, ok := samples[lang]
 		if !ok {
 			t.Errorf("no sample for %s", lang)

@@ -4,6 +4,7 @@ package docker
 
 import (
 	"github.com/jim-ww/vii/editor"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/yaml"
 	"github.com/jim-ww/vii/lang/internal/kit"
 	"github.com/jim-ww/vii/lsp"
 )

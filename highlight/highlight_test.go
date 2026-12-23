@@ -10,6 +10,7 @@ import (
 	"github.com/jim-ww/vii/highlight"
 	"github.com/jim-ww/vii/highlight/chroma"
 	"github.com/jim-ww/vii/highlight/treesitter"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/all"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/text"
 )

@@ -4,6 +4,7 @@ package golang
 
 import (
 	"github.com/jim-ww/vii/editor"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/golang"
 	"github.com/jim-ww/vii/lang/internal/kit"
 	"github.com/jim-ww/vii/lint"
 	"github.com/jim-ww/vii/lsp"

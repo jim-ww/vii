@@ -4,6 +4,7 @@ package lua
 import (
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
+	_ "github.com/jim-ww/vii/highlight/treesitter/grammars/lua"
 	"github.com/jim-ww/vii/lang/internal/kit"
 	"github.com/jim-ww/vii/lsp"
 )

@@ -8,9 +8,16 @@ package treesitter
 import (
 	"context"
 	"errors"
+	"unsafe"
 
 	"github.com/jim-ww/vii/highlight"
 )
+
+// Register does nothing without cgo.
+func Register(string, func() unsafe.Pointer, ...string) {}
+
+// Languages returns nothing without cgo.
+func Languages() []string { return nil }
 
 // Engine is unavailable without cgo.
 type Engine struct{}
