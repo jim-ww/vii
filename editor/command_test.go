@@ -289,3 +289,30 @@ func TestRangeSemicolonAndOffsets(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstituteConfirm(t *testing.T) {
+	for _, tt := range []struct{ answers, want string }{
+		{"ynyy", "X a X\nX\n"},
+		{"nyq", "a X a\na\n"},
+		{"na", "a X X\nX\n"},
+		{"l", "X a a\na\n"},
+		{"<Esc>", "a a a\na\n"},
+	} {
+		e := newEditor(t, "|a a a\na\n")
+		typeKeys(t, e, ":%s/a/X/gc<CR>")
+		if !strings.HasPrefix(e.Message(), "replace with X") {
+			t.Fatalf("prompt %q", e.Message())
+		}
+		typeKeys(t, e, tt.answers)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.answers, got, tt.want)
+		}
+		if e.Asking() {
+			t.Errorf("%s: still asking", tt.answers)
+		}
+		typeKeys(t, e, "u")
+		if got := e.Window().Buffer().Text().String(); got != "a a a\na\n" {
+			t.Errorf("%s: undo gave %q", tt.answers, got)
+		}
+	}
+}

@@ -503,7 +503,8 @@ func lineOperator(c *Context, op *Operator) error {
 
 // substitute implements :s/pattern/replacement/flags, with any
 // delimiter. Flags: g every match in a line, i ignoring case, I matching
-// case, n counting matches without replacing, e no error without one.
+// case, n counting matches without replacing, e no error without one, c
+// asking at each match.
 func substitute(c *Context) error {
 	pat, rep, flags, err := splitSubstitute(c.Args())
 	if err != nil {
@@ -590,6 +591,10 @@ func substitute(c *Context) error {
 			lines[l] = true
 		}
 		c.Message("%d matches on %d lines", len(edits), len(lines))
+		return nil
+	}
+	if strings.Contains(flags, "c") {
+		confirmEdits(c, edits, string(rep))
 		return nil
 	}
 	pos := applyEdits(c, edits)
@@ -931,4 +936,62 @@ func lineStartOf(t text.Text, line int64) int64 {
 		return t.Size()
 	}
 	return off
+}
+
+// confirmEdits asks at each of edits (made against the current text)
+// whether to make it, as :s///c does: y yes, n no, a all remaining, l
+// this one and stop, q or Esc stop. The changes are one undo state.
+func confirmEdits(c *Context, edits []edit, rep string) {
+	b := c.Buffer()
+	type place struct{ start, end text.Mark }
+	places := make([]place, len(edits))
+	for i, ed := range edits {
+		places[i] = place{b.Marks().Add(ed.R.Start, text.Right), b.Marks().Add(ed.R.End, text.Left)}
+	}
+	release := b.holdCommits()
+	done, made := 0, 0
+	finish := func(c *Context) {
+		for _, p := range places {
+			b.Marks().Remove(p.start)
+			b.Marks().Remove(p.end)
+		}
+		release()
+		b.Commit()
+		c.Message("%d of %d substitutions", made, len(edits))
+	}
+	replace := func(i int) {
+		start, _ := b.Marks().Get(places[i].start)
+		end, _ := b.Marks().Get(places[i].end)
+		b.Replace(start, max(end-start, 0), edits[i].Ins)
+		made++
+	}
+	var ask func(c *Context)
+	ask = func(c *Context) {
+		if done >= len(edits) || c.Buffer() != b {
+			finish(c)
+			return
+		}
+		start, _ := b.Marks().Get(places[done].start)
+		c.Window().SetSelections([]Selection{Cursor(start)}, 0)
+		c.AskKey(fmt.Sprintf("replace with %s (y/n/a/q/l)?", rep), func(c *Context, k Key) {
+			switch {
+			case k.Code == KeyRune && k.Rune == 'y':
+				replace(done)
+				done++
+			case k.Code == KeyRune && k.Rune == 'n':
+				done++
+			case k.Code == KeyRune && k.Rune == 'a':
+				for ; done < len(edits); done++ {
+					replace(done)
+				}
+			case k.Code == KeyRune && k.Rune == 'l':
+				replace(done)
+				done = len(edits)
+			case k.Code == KeyEsc || k.Code == KeyRune && k.Rune == 'q':
+				done = len(edits)
+			}
+			ask(c)
+		})
+	}
+	ask(c)
 }
