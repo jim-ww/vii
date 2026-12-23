@@ -448,7 +448,9 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 	if dx+20 > area.X+area.W {
 		return
 	}
-	e.drawInfoBox(g, Rect{dx, y, area.X + area.W - dx, min(len(doc)+2, area.H)}, doc, "")
+	bw := min(area.X+area.W-dx, 82)
+	doc = WrapLines(doc, bw-2)
+	e.drawInfoBox(g, Rect{dx, y, bw, min(len(doc)+2, area.Y+area.H-y)}, doc, "")
 }
 
 func (e *Editor) renderInfo(g *Grid, area Rect) {
@@ -458,7 +460,8 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 		w = max(w, uniseg.StringWidth(l))
 	}
 	w = min(w+2, area.W, 100)
-	h := min(len(in.Lines)+2, area.H)
+	lines := WrapLines(in.Lines, w-2)
+	h := min(len(lines)+2, area.H)
 	var r Rect
 	if in.Center {
 		w = max(w, min(area.W, 40))
@@ -471,7 +474,64 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 		}
 		r = Rect{min(cx, area.X+area.W-w), y, w, h}
 	}
-	e.drawInfoBox(g, r, in.Lines, in.Title)
+	e.drawInfoBox(g, r, lines, in.Title)
+}
+
+// WrapLines word-wraps lines to width display columns; words longer than
+// the width are broken.
+func WrapLines(lines []string, width int) []string {
+	if width < 1 {
+		return lines
+	}
+	var out []string
+	for _, l := range lines {
+		if uniseg.StringWidth(l) <= width {
+			out = append(out, l)
+			continue
+		}
+		indent := l[:len(l)-len(strings.TrimLeft(l, " "))]
+		cur, curW := "", 0
+		flush := func() {
+			out = append(out, strings.TrimRight(cur, " "))
+			cur, curW = indent, uniseg.StringWidth(indent)
+		}
+		cur, curW = "", 0
+		for _, word := range strings.SplitAfter(l, " ") {
+			ww := uniseg.StringWidth(word)
+			if curW+ww > width && strings.TrimSpace(cur) != "" {
+				flush()
+			}
+			for ww > width-curW && width-curW > 0 && uniseg.StringWidth(strings.TrimRight(word, " ")) > width-curW {
+				// A word longer than a line: break it.
+				head, rest := splitWidth(word, width-curW)
+				cur += head
+				flush()
+				word, ww = rest, uniseg.StringWidth(rest)
+			}
+			cur += word
+			curW += ww
+		}
+		if strings.TrimSpace(cur) != "" {
+			out = append(out, strings.TrimRight(cur, " "))
+		}
+	}
+	return out
+}
+
+// splitWidth splits s after at most w display columns.
+func splitWidth(s string, w int) (string, string) {
+	col, state := 0, -1
+	rest := s
+	for len(rest) > 0 {
+		c, r, cw, st := uniseg.FirstGraphemeClusterInString(rest, state)
+		if col+cw > w {
+			break
+		}
+		col += cw
+		rest, state = r, st
+		_ = c
+	}
+	return s[:len(s)-len(rest)], rest
 }
 
 func (e *Editor) drawInfoBox(g *Grid, r Rect, lines []string, title string) {

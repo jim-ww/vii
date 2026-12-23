@@ -123,3 +123,14 @@ func TestInfo(t *testing.T) {
 		t.Fatal("next key should close the info box and still run")
 	}
 }
+
+func TestWrapLines(t *testing.T) {
+	got := WrapLines([]string{"short", "the quick brown fox jumps", "  indented words wrap here", "abcdefghij"}, 10)
+	want := []string{"short", "the quick", "brown fox", "jumps", "  indented", "  words", "  wrap", "  here", "abcdefghij"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("%q", got)
+	}
+	if got := WrapLines([]string{"abcdefghijkl"}, 5); strings.Join(got, "|") != "abcde|fghij|kl" {
+		t.Fatalf("long word: %q", got)
+	}
+}
