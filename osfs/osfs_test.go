@@ -117,6 +117,8 @@ func TestFailedWriteKeepsOriginal(t *testing.T) {
 }
 
 func TestTruncatedFile(t *testing.T) {
+	defer func(l int64) { WholeLimit = l }(WholeLimit)
+	WholeLimit = 0 // read lazily
 	path := filepath.Join(t.TempDir(), "f")
 	os.WriteFile(path, bytes.Repeat([]byte("x\n"), 1000), 0o644)
 	f, err := FS{}.Open(path)
@@ -128,6 +130,23 @@ func TestTruncatedFile(t *testing.T) {
 	os.Truncate(path, 10)
 	if _, err := tx.Bytes(0, tx.Size()); !errors.Is(err, text.ErrSourceChanged) {
 		t.Fatalf("err = %v, want ErrSourceChanged", err)
+	}
+}
+
+// A small file is read whole, so rewriting it in place doesn't change
+// the buffer.
+func TestRewrittenSmallFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(path, []byte("old content\n"), 0o644)
+	f, err := FS{}.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	tx := text.New(f, 4)
+	os.WriteFile(path, []byte("NEW CONTENT\n"), 0o644)
+	if got := tx.String(); got != "old content\n" {
+		t.Fatalf("buffer reads %q", got)
 	}
 }
 

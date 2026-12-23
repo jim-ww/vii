@@ -2,6 +2,7 @@
 package osfs
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -25,6 +26,16 @@ type file struct {
 
 func (f file) Size() int64 { return f.size }
 
+// WholeLimit is the largest file read into memory at open. Larger files
+// are read lazily through the open handle: instant to open, but a program
+// rewriting such a file in place (rather than replacing it) changes what
+// the buffer reads.
+var WholeLimit int64 = 16 << 20
+
+type memFile struct{ *bytes.Reader }
+
+func (memFile) Close() error { return nil }
+
 // Open opens path for reading. The size is fixed at open time; reads
 // beyond what the file still has fail instead of returning wrong data.
 func (FS) Open(path string) (editor.File, error) {
@@ -41,8 +52,19 @@ func (FS) Open(path string) (editor.File, error) {
 		f.Close()
 		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("is a directory")}
 	}
+	if st.Size() <= WholeLimit {
+		defer f.Close()
+		data := make([]byte, st.Size())
+		if _, err := io.ReadFull(f, data); err != nil {
+			return nil, err
+		}
+		return memFile{bytes.NewReader(data)}, nil
+	}
 	return file{f, st.Size()}, nil
 }
+
+// Stat returns the file's information.
+func (FS) Stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
 
 // Save writes a temporary file next to the target, syncs it and renames
 // it over the target, so the file is never left half-written. A symlink
