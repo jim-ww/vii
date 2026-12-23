@@ -3,6 +3,8 @@ package lsp
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,19 +150,35 @@ func fakeServer() {
 		}
 		switch m.Method {
 		case "initialize":
+			if os.Getenv("VII_FAKE_SYNC") == "2" {
+				// Incremental sync in UTF-16 positions, like most servers.
+				reply(map[string]any{"capabilities": map[string]any{"textDocumentSync": 2}})
+				break
+			}
 			reply(map[string]any{"capabilities": map[string]any{
 				"textDocumentSync": 1, "hoverProvider": true, "definitionProvider": true,
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "renameProvider": true, "positionEncoding": "utf-8",
 				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"("}},
 			}})
+		case "vii/doc":
+			reply(docs[uriOf()])
 		case "textDocument/didOpen":
 			td := p["textDocument"].(map[string]any)
 			docs[td["uri"].(string)] = td["text"].(string)
 			publish(td["uri"].(string))
 		case "textDocument/didChange":
-			changes := p["contentChanges"].([]any)
-			docs[uriOf()] = changes[len(changes)-1].(map[string]any)["text"].(string)
+			for _, ch := range p["contentChanges"].([]any) {
+				ch := ch.(map[string]any)
+				r, ok := ch["range"].(map[string]any)
+				if !ok {
+					docs[uriOf()] = ch["text"].(string)
+					continue
+				}
+				doc := docs[uriOf()]
+				start, end := utf16Offset(doc, r["start"].(map[string]any)), utf16Offset(doc, r["end"].(map[string]any))
+				docs[uriOf()] = doc[:start] + ch["text"].(string) + doc[end:]
+			}
 			publish(uriOf())
 		case "textDocument/signatureHelp":
 			reply(map[string]any{"signatures": []map[string]any{{"label": "hello(a int, b string)", "parameters": []map[string]any{{"label": []int{6, 11}}, {"label": "b string"}}}}, "activeParameter": 1})
@@ -338,4 +356,92 @@ func TestCleanMarkdown(t *testing.T) {
 	if got := cleanMarkdown(in); got != want {
 		t.Fatalf("%q\nwant %q", got, want)
 	}
+}
+
+// utf16Offset converts an LSP position in UTF-16 units to a byte offset.
+func utf16Offset(doc string, pos map[string]any) int {
+	line, char := int(pos["line"].(float64)), int(pos["character"].(float64))
+	off := 0
+	for range line {
+		i := strings.IndexByte(doc[off:], '\n')
+		if i < 0 {
+			return len(doc)
+		}
+		off += i + 1
+	}
+	units := 0
+	for i, r := range doc[off:] {
+		if units >= char || r == '\n' {
+			return off + i
+		}
+		if r >= 0x10000 {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	return len(doc)
+}
+
+// TestIncrementalSync edits at random with several cursors, undo and
+// redo, and checks the server's copy matches the buffer after each.
+func TestIncrementalSync(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n"), 0o644)
+	path := filepath.Join(dir, "a.go")
+	os.WriteFile(path, []byte("package a\n\nvar s = \"héllo 😀 wörld\"\nfunc f() {}\n"), 0o644)
+	exe, _ := os.Executable()
+	b, err := editor.OpenBuffer(osfs.FS{}, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := editor.New(b)
+	e.FS = osfs.FS{}
+	c := Defaults()
+	c.AutoComplete = false
+	srv := Server{Name: "fake", Command: []string{exe}, Languages: []string{"go"}, Roots: []string{"go.mod"}, Env: []string{"VII_FAKE_LSP=1", "VII_FAKE_SYNC=2"}}
+	fake := editor.PackageFunc("fake", func(e *editor.Editor) error { Add(e, srv); return nil })
+	if err := e.Use(lang.Bundle(), c.Bundle(), fake); err != nil {
+		t.Fatal(err)
+	}
+	l := Of(e)
+	t.Cleanup(func() { l.Shutdown() })
+	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
+	serverDoc := func() string {
+		var got string
+		done := false
+		for _, cl := range l.byBuf[b] {
+			cl.call("vii/doc", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}}, func(_ *editor.Context, res json.RawMessage, _ error) {
+				json.Unmarshal(res, &got)
+				done = true
+			})
+		}
+		wait(t, e, "vii/doc", func() bool { return done })
+		return got
+	}
+	check := func(what string) {
+		t.Helper()
+		if got, want := serverDoc(), b.Text().String(); got != want {
+			t.Fatalf("%s: server has\n%q\nbuffer has\n%q", what, got, want)
+		}
+	}
+	// Several cursors typing: one change per cursor.
+	press(t, e, "3G0fh<C-n><C-n>")
+	press(t, e, "c😀Q<Esc>")
+	check("multi-cursor change")
+	if !strings.Contains(b.Text().String(), "😀Q") {
+		t.Fatalf("multi-cursor change didn't happen: %q", b.Text().String())
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	tokens := strings.Fields("x 😀 é <CR> <BS> <Del> w b j k l h 0 $ dd p u <C-r> <Esc> i a o A <C-n> <C-n> <Esc>")
+	checks := 0
+	for step := range 300 {
+		tok := tokens[r.IntN(len(tokens))]
+		press(t, e, tok)
+		if step%10 == 0 || tok == "u" || tok == "<C-r>" {
+			check(fmt.Sprintf("step %d (%s)", step, tok))
+			checks++
+		}
+	}
+	t.Logf("%d comparisons", checks)
 }

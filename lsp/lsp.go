@@ -306,18 +306,44 @@ func (l *LSP) event(ctx *editor.Context, ev editor.Event) {
 
 // change sends a didChange: incremental for a single edit (typing),
 // the whole text otherwise.
+// incrementalChanges returns the edits as LSP content changes when they
+// can be expressed against the old text: one edit, or edits in strictly
+// descending order that don't overlap (multi-cursor typing), each of
+// which leaves the text before it unchanged. nil otherwise.
+func incrementalChanges(ev editor.BufferChanged, enc encoding) []map[string]any {
+	edits := ev.Edits
+	if len(edits) == 0 {
+		return nil
+	}
+	for i := 1; i < len(edits); i++ {
+		if edits[i].Off+edits[i].Del > edits[i-1].Off {
+			return nil
+		}
+	}
+	// Where each edit's text ends up in the new text: shifted by the
+	// edits before it (applied after it, being lower).
+	changes := make([]map[string]any, len(edits))
+	shift := int64(0)
+	for i := len(edits) - 1; i >= 0; i-- {
+		e := edits[i]
+		ins, err := ev.New.Bytes(e.Off+shift, e.Ins)
+		if err != nil {
+			return nil
+		}
+		changes[i] = map[string]any{"range": toRange(ev.Old, e.Off, e.Off+e.Del, enc), "text": string(ins)}
+		shift += e.Ins - e.Del
+	}
+	return changes
+}
+
 func (l *LSP) change(c *client, ev editor.BufferChanged) {
 	d := c.docs[ev.Buffer]
 	if d == nil || c.dead != nil {
 		return
 	}
 	d.version++
-	var changes []map[string]any
-	if c.syncKind == 2 && len(ev.Edits) == 1 {
-		e := ev.Edits[0]
-		ins, _ := ev.New.Bytes(e.Off, e.Ins)
-		changes = []map[string]any{{"range": toRange(ev.Old, e.Off, e.Off+e.Del, c.enc), "text": string(ins)}}
-	} else {
+	changes := incrementalChanges(ev, c.enc)
+	if c.syncKind != 2 || changes == nil {
 		changes = []map[string]any{{"text": ev.New.String()}}
 	}
 	c.notify("textDocument/didChange", map[string]any{
