@@ -144,9 +144,9 @@ func (e *Editor) addCursorVertical(n int) {
 	}
 	col := e.win.col(e.win.primary)
 	if col < 0 {
-		col = column(t, sels[e.win.primary].Head)
+		col = column(t, sels[e.win.primary].Head, e.win.buf.TabWidth())
 	}
-	p, ok := vertical(t, Pos{from.Head, col}, n)
+	p, ok := vertical(t, Pos{from.Head, col}, n, e.win.buf.TabWidth())
 	if !ok {
 		e.failed = true
 		return

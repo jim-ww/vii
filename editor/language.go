@@ -26,6 +26,8 @@ type Language struct {
 	// Indent is the default indentation unit; detected indentation and
 	// .editorconfig take precedence.
 	Indent string
+	// TabWidth is the display width of tabs (TabWidth if 0).
+	TabWidth int
 }
 
 // Contribution adds something to buffers of some languages: a language

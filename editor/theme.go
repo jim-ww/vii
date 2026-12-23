@@ -21,6 +21,9 @@ type Theme struct {
 	// Search and MatchingBracket style those decorators; CursorLine,
 	// ColorColumn, Whitespace and Flash the x/ extras of those names.
 	Search, MatchingBracket, CursorLine, ColorColumn, Whitespace, Flash Style
+	// Invisible styles markers for invisible characters (tabs, see
+	// Editor.TabMarker).
+	Invisible Style
 	// Hint styles inlay hints.
 	Hint Style
 	// Error, Warning, Info and Note color diagnostics (see
@@ -55,6 +58,7 @@ func DefaultTheme() Theme {
 		ColorColumn:       Style{Bg: Color(53)},
 		Whitespace:        Style{Bg: c(1)},
 		Flash:             Style{Reverse: true},
+		Invisible:         Style{Dim: true},
 		Hint:              Style{Fg: c(8), Italic: true},
 		Error:             Style{Fg: c(1)},
 		Warning:           Style{Fg: c(3)},

@@ -153,13 +153,14 @@ func firstCluster(b []byte, state int) (cluster, rest []byte, newState int) {
 	return c, rest, st
 }
 
-// TabWidth is the display width of a tab stop.
+// TabWidth is the default display width of a tab stop (see
+// Buffer.TabWidth).
 const TabWidth = 8
 
 // clusterWidth returns the display width of a grapheme cluster starting
 // at display column col. Control characters show as ^X (2 cells) and
 // invalid bytes as <xx> (4 cells).
-func clusterWidth(c []byte, col int) int {
+func clusterWidth(c []byte, col, tw int) int {
 	if len(c) == 0 {
 		return 0
 	}
@@ -168,7 +169,7 @@ func clusterWidth(c []byte, col int) int {
 	}
 	switch r, size := utf8.DecodeRune(c); {
 	case r == '\t':
-		return TabWidth - col%TabWidth
+		return tw - col%tw
 	case r == utf8.RuneError && size <= 1:
 		return 4
 	case r < 0x20 || r == 0x7f:
@@ -220,7 +221,7 @@ func segments(ls, le int64) int64 {
 
 // column returns the display column of off within its row segment (its
 // line, for lines up to LongLine).
-func column(t text.Text, off int64) int {
+func column(t text.Text, off int64, tw int) int {
 	ls := lineStart(t, off)
 	start, _ := segment(t, ls, lineEnd(t, ls), off)
 	b, err := t.Bytes(start, off-start)
@@ -231,7 +232,7 @@ func column(t text.Text, off int64) int {
 	for len(b) > 0 {
 		var c []byte
 		c, b, state = firstCluster(b, state)
-		col += clusterWidth(c, col)
+		col += clusterWidth(c, col, tw)
 	}
 	return col
 }
@@ -239,7 +240,7 @@ func column(t text.Text, off int64) int {
 // atColumn returns the offset in the line starting at start whose cluster
 // covers display column col, or the line end. It reads only as far as
 // needed.
-func atColumn(t text.Text, start int64, col int) int64 {
+func atColumn(t text.Text, start int64, col, tw int) int64 {
 	end := lineEnd(t, start)
 	off, c, state := start, 0, -1
 	var buf [4096]byte
@@ -255,7 +256,7 @@ func atColumn(t text.Text, start int64, col int) int64 {
 			if len(b) == 0 && off+int64(len(cl)) < end && n == len(buf) {
 				break // cluster may continue in the next block
 			}
-			w := clusterWidth(cl, c)
+			w := clusterWidth(cl, c, tw)
 			if c+w > col {
 				return off
 			}

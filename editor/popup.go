@@ -378,7 +378,7 @@ func drawTextLine(g *Grid, x, y, width int, s string, st Style) {
 	for len(b) > 0 && col < width {
 		var c []byte
 		c, b, state = firstCluster(b, state)
-		cw := clusterWidth(c, col)
+		cw := clusterWidth(c, col, 4)
 		if col+cw > width {
 			break
 		}

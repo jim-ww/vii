@@ -163,3 +163,19 @@ func TestLineDecoration(t *testing.T) {
 		t.Fatal("highlight lost over the line style")
 	}
 }
+
+func TestTabWidth(t *testing.T) {
+	e := newEditor(t, "\tx\n|ab\n")
+	e.Window().Buffer().SetTabWidth(4)
+	if r := rows(render(e, 20, 4)); r[0] != "    x" {
+		t.Fatalf("tab width 4: %q", r[0])
+	}
+	typeKeys(t, e, "lk") // column 1 is inside the tab, so the cursor stays on it
+	if h := e.Window().Selections()[0].Head; h != 0 {
+		t.Fatalf("k from column 1: %d", h)
+	}
+	e.TabMarker = "›"
+	if r := rows(render(e, 20, 4)); r[0] != "›   x" {
+		t.Fatalf("marked tab: %q", r[0])
+	}
+}

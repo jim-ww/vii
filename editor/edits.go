@@ -16,7 +16,7 @@ var motionLines = &Motion{Name: "lines", Linewise: true, Fn: func(c *Context, p 
 	if n <= 1 {
 		return p, true
 	}
-	q, ok := vertical(c.Text(), p, n-1)
+	q, ok := vertical(c.Text(), p, n-1, c.Buffer().TabWidth())
 	return Pos{q.Off, -1}, ok
 }}
 

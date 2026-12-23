@@ -29,10 +29,10 @@ var (
 		return Pos{off, -1}, off != p.Off
 	}}
 	MotionDown = &Motion{Name: "down", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		return vertical(c.Text(), p, n)
+		return vertical(c.Text(), p, n, c.Buffer().TabWidth())
 	}}
 	MotionUp = &Motion{Name: "up", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		return vertical(c.Text(), p, -n)
+		return vertical(c.Text(), p, -n, c.Buffer().TabWidth())
 	}}
 	MotionLineStart = &Motion{Name: "line-start", Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
 		return Pos{lineStart(c.Text(), p.Off), -1}, true
@@ -44,7 +44,7 @@ var (
 		t := c.Text()
 		off := p.Off
 		if n > 1 {
-			q, ok := vertical(t, Pos{off, 0}, n-1)
+			q, ok := vertical(t, Pos{off, 0}, n-1, c.Buffer().TabWidth())
 			if !ok {
 				return p, false
 			}
@@ -72,10 +72,10 @@ var (
 	}}
 )
 
-func vertical(t text.Text, p Pos, n int) (Pos, bool) {
+func vertical(t text.Text, p Pos, n, tw int) (Pos, bool) {
 	col := p.Col
 	if col < 0 {
-		col = column(t, p.Off)
+		col = column(t, p.Off, tw)
 	}
 	line, err := t.LineOf(p.Off)
 	if err != nil {
@@ -90,7 +90,7 @@ func vertical(t text.Text, p Pos, n int) (Pos, bool) {
 	if err != nil {
 		return p, false
 	}
-	return Pos{atColumn(t, start, col), col}, true
+	return Pos{atColumn(t, start, col, tw), col}, true
 }
 
 func gotoLine(name string, def func(text.Text) int64) *Motion {

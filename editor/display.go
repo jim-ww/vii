@@ -61,6 +61,10 @@ type layoutParams struct {
 	extra int
 	arena *cellArena
 	theme *Theme
+	// tabWidth is the tab stop width; tabMark, if set, is shown in the
+	// first cell of each tab.
+	tabWidth int
+	tabMark  string
 }
 
 // cellArena reuses cell memory from frame to frame. Cells live only until
@@ -231,9 +235,14 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 		var c []byte
 		c, _, state = firstCluster(b, state)
-		w := clusterWidth(c, col)
+		w := clusterWidth(c, col, p.tabWidth)
 		if col+w > skip {
-			push(cell{s: clusterText(c, w), w: w, st: clusterStyle(c, w, styleAt(off), p.theme.Special), off: off})
+			st := clusterStyle(c, w, styleAt(off), p.theme.Special)
+			if c[0] == '\t' && p.tabMark != "" {
+				push(cell{s: p.tabMark + spaces[:w-1], w: w, st: mergeStyle(st, p.theme.Invisible), off: off})
+			} else {
+				push(cell{s: clusterText(c, w), w: w, st: st, off: off})
+			}
 		}
 		col += w
 		off += int64(len(c))
@@ -505,7 +514,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		primary = head
 	}
 	w.arena.reset()
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme}
+	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker}
 	type bounds struct{ ls, le int64 }
 	lines := make(map[int64]bounds, 2*r.H)
 	// Line bounds with one index lookup per line: a line starts where
@@ -767,3 +776,6 @@ func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (uni
 	}
 	w.top, w.topSeg, w.topRow = u.line, u.seg, topRow
 }
+
+// spaces pads marked tabs.
+var spaces = strings.Repeat(" ", 256)

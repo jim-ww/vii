@@ -35,6 +35,7 @@ type Buffer struct {
 	decor       map[string][]storedDecoration
 	diags       map[string][]storedDiagnostic
 	diagStyle   *DiagnosticStyle // the editor's DiagnosticStyle
+	tabWidth    int
 	theme       *Theme
 	id          int
 	version     uint64
@@ -195,3 +196,18 @@ func (b *Buffer) changed(edits ...text.Edit) {
 	b.marks.Apply(edits...)
 	b.version++
 }
+
+// TabWidth returns the display width of tabs: set with SetTabWidth, else
+// the language's, else TabWidth.
+func (b *Buffer) TabWidth() int {
+	switch {
+	case b.tabWidth > 0:
+		return b.tabWidth
+	case b.lang != nil && b.lang.TabWidth > 0:
+		return b.lang.TabWidth
+	}
+	return TabWidth
+}
+
+// SetTabWidth sets the display width of tabs; 0 returns to the default.
+func (b *Buffer) SetTabWidth(n int) { b.tabWidth = max(n, 0) }

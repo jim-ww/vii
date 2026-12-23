@@ -33,6 +33,7 @@ func (cfg Config) Bundle() editor.Package {
 				return nil
 			}
 			st := editor.Or(cfg.Style, c.Editor().Theme.ColorColumn)
+			tw := w.Buffer().TabWidth()
 			var out []editor.Decoration
 			col, over := 0, -1
 			flush := func(end int) {
@@ -47,7 +48,7 @@ func (cfg Config) Bundle() editor.Package {
 				case '\n':
 					flush(i)
 				case '\t':
-					col += editor.TabWidth - col%editor.TabWidth
+					col += tw - col%tw
 				default:
 					col++
 				}

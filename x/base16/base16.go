@@ -75,6 +75,7 @@ func (cfg Config) Theme() (editor.Theme, error) {
 		ColorColumn:       editor.Style{Bg: b[1]},
 		Whitespace:        editor.Style{Bg: b[8]},
 		Flash:             editor.Style{Fg: b[0], Bg: b[13]},
+		Invisible:         fg(2),
 		Hint:              editor.Style{Fg: b[3], Italic: true},
 		Error:             fg(8),
 		Warning:           fg(10),

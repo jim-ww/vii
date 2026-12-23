@@ -39,7 +39,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 	for i, s := range sels {
 		cols[i] = w.col(i)
 		if cols[i] < 0 {
-			cols[i] = column(t, s.Head)
+			cols[i] = column(t, s.Head, w.buf.TabWidth())
 		}
 		line, _ := t.LineOf(s.Head)
 		target := line
@@ -51,7 +51,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 			continue
 		}
 		if start, err := t.LineStart(target); err == nil {
-			sels[i] = Cursor(atColumn(t, start, cols[i]))
+			sels[i] = Cursor(atColumn(t, start, cols[i], w.buf.TabWidth()))
 		}
 	}
 	w.top, w.topSeg, w.topRow = top, 0, 0

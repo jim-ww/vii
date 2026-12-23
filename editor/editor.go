@@ -63,6 +63,9 @@ type Editor struct {
 	SaveHookTimeout time.Duration
 	// Theme is how everything looks.
 	Theme Theme
+	// TabMarker, if set, is shown in the first cell of each tab (in the
+	// theme's Invisible style), like vim's list or vis's showtabs.
+	TabMarker string
 	// DiagnosticStyle is how diagnostics are shown.
 	DiagnosticStyle DiagnosticStyle
 	// TopBar, if set, draws a row above the windows (a tab line).

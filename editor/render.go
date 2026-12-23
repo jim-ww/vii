@@ -94,6 +94,16 @@ func (g *Grid) set(x, y int, s string, w int, st Style) {
 		}
 		return
 	}
+	// A one-cell marker followed by ASCII padding (a marked tab).
+	if w > 1 && s[0] >= utf8.RuneSelf {
+		if _, size := utf8.DecodeRuneInString(s); len(s)-size == w-1 {
+			g.Cells[i] = Cell{s[:size], 1, st}
+			for j := 1; j < w; j++ {
+				g.Cells[i+j] = Cell{asciiStrings[s[size+j-1]&0x7f], 1, st}
+			}
+			return
+		}
+	}
 	g.Cells[i] = Cell{s, w, st}
 	for j := 1; j < w; j++ {
 		g.Cells[i+j] = Cell{Width: 0, Style: st}
@@ -299,7 +309,7 @@ func DefaultStatusLine(c *Context, w *Window, _ int) []Span {
 	if len(sels) > 1 {
 		right += fmt.Sprintf("%d/%d  ", w.primary+1, len(sels))
 	}
-	right += fmt.Sprintf("%d:%d ", line+1, column(t, head)+1)
+	right += fmt.Sprintf("%d:%d ", line+1, column(t, head, w.buf.TabWidth())+1)
 	return []Span{{Text: left}, {Text: right, Right: true}}
 }
 
