@@ -209,3 +209,13 @@ func TestBackspaceMotion(t *testing.T) {
 		t.Fatalf("<BS> at a line start: %d", h)
 	}
 }
+
+func TestHugeCounts(t *testing.T) {
+	for _, k := range []string{"yl99999999999p", "99999999999ix<Esc>"} {
+		e := newEditor(t, "|ab\n")
+		typeKeys(t, e, k)
+		if n := e.Window().Buffer().Text().Size(); n > 1<<20 {
+			t.Errorf("%s built %d bytes", k, n)
+		}
+	}
+}

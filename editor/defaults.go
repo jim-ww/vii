@@ -520,6 +520,10 @@ func put(c *Context, count int, before bool, after ...bool) {
 		return
 	}
 	n := len(c.Window().Selections())
+	if int64(len(r.Joined()))*int64(max(count, 1)) > maxRepeat {
+		c.Message("count too large: %d copies", count)
+		return
+	}
 	eachSelection(c, func(t text.Text, i int, s Selection) edit {
 		v := r.Joined()
 		if len(r.Values) == n {
@@ -1066,8 +1070,16 @@ func (e *Editor) repeatInsert(c *Context) {
 			unit = append(lineBreak(t, lineEnd(t, s.Head)), typed...)
 			at = lineEnd(t, s.Head)
 		}
+		if int64(len(unit))*int64(e.insCount) > maxRepeat {
+			c.Message("count too large: %d copies", e.insCount)
+			return
+		}
 		ins := bytes.Repeat(unit, e.insCount-1)
 		edits[i] = edit{R: Range{at, at}, Ins: ins, Cursor: at + int64(len(ins))}
 	}
 	applyEdits(c, edits)
 }
+
+// maxRepeat bounds the text a count can produce (p, counted insert), so
+// a mistyped count doesn't build gigabytes.
+const maxRepeat = 64 << 20
