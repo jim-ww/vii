@@ -11,10 +11,10 @@ type Config struct {
 	// Numbers shows line numbers; Relative shows them relative to the
 	// cursor line.
 	Numbers, Relative bool
-	// Signs shows sign columns: one for these decoration sources (e.g.
-	// "git"), and one for diagnostics.
-	Signs       []string
-	Diagnostics bool
+	// Signs shows a one-cell sign column for git, diagnostics and any
+	// other sign source; where several mark a line, the one with the
+	// highest priority (a diagnostic) shows.
+	Signs bool
 	// IgnoreCase and SmartCase for searches.
 	IgnoreCase, SmartCase bool
 	// TabMarker is shown in each tab's first cell ("" for none).
@@ -24,11 +24,11 @@ type Config struct {
 	SearchHighlight, MatchingBracket bool
 }
 
-// Defaults: relative numbers, git and diagnostic signs, smart-case
+// Defaults: relative numbers, a sign column, smart-case
 // search, search and bracket highlights.
 func Defaults() Config {
 	return Config{
-		Numbers: true, Relative: true, Signs: []string{"git"}, Diagnostics: true,
+		Numbers: true, Relative: true, Signs: true,
 		IgnoreCase: true, SmartCase: true, SearchHighlight: true, MatchingBracket: true,
 	}
 }
@@ -40,11 +40,8 @@ func Bundle() editor.Package { return Defaults().Bundle() }
 func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("options", func(e *editor.Editor) error {
 		var gutter []editor.GutterColumn
-		if len(cfg.Signs) > 0 {
-			gutter = append(gutter, editor.Signs{Cells: 1, Sources: cfg.Signs})
-		}
-		if cfg.Diagnostics {
-			gutter = append(gutter, editor.Signs{Cells: 2, Sources: []string{"diagnostics"}})
+		if cfg.Signs {
+			gutter = append(gutter, editor.Signs{Cells: 1})
 		}
 		if cfg.Numbers {
 			gutter = append(gutter, editor.LineNumbers{Relative: cfg.Relative})

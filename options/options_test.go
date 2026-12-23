@@ -14,7 +14,7 @@ func TestOptions(t *testing.T) {
 	if err := e.Use(cfg.Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.Gutter) != 3 || !e.IgnoreCase || e.TabMarker != "›" {
+	if len(e.Gutter) != 2 || !e.IgnoreCase || e.TabMarker != "›" {
 		t.Fatalf("gutter %d, ignorecase %v, marker %q", len(e.Gutter), e.IgnoreCase, e.TabMarker)
 	}
 }
