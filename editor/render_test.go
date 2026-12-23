@@ -115,3 +115,12 @@ func TestNoMessageLine(t *testing.T) {
 		t.Fatalf("message row %q", rows[3])
 	}
 }
+
+func TestBarTruncation(t *testing.T) {
+	e := newEditor(t, "|a\n")
+	g := NewGrid(12, 1)
+	e.drawBar(g, Rect{0, 0, 12, 1}, []Span{{Text: "left side text"}, {Text: "R1", Right: true}}, Style{})
+	if got := strings.TrimRight(g.String(), "\n"); got != "left sid… R1" {
+		t.Fatalf("%q", got)
+	}
+}

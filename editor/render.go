@@ -240,11 +240,30 @@ func (e *Editor) drawBar(g *Grid, r Rect, spans []Span, base Style) {
 			g.put(rx, r.Y, end, s.Text, mergeStyle(base, s.Style))
 		}
 	}
+	// The left part ends a cell before the right one, with "…" where it
+	// doesn't fit.
+	limit := rx
+	if rx < end {
+		limit = max(rx-1, r.X)
+	}
+	leftW := 0
+	for _, s := range spans {
+		if !s.Right {
+			leftW += uniseg.StringWidth(s.Text)
+		}
+	}
+	cut := r.X+leftW > limit
+	if cut {
+		limit = max(limit-1, r.X)
+	}
 	x := r.X
 	for _, s := range spans {
 		if !s.Right {
-			x = g.put(x, r.Y, rx, s.Text, mergeStyle(base, s.Style))
+			x = g.put(x, r.Y, limit, s.Text, mergeStyle(base, s.Style))
 		}
+	}
+	if cut && limit < end {
+		g.put(limit, r.Y, limit+1, "…", base)
 	}
 }
 
