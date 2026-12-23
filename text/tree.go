@@ -277,42 +277,39 @@ func split(t *node, off int64) (*node, *node) {
 	}
 }
 
-// takeLast returns t without its last piece, and that piece.
-func takeLast(t *node) (*node, piece, bool) {
-	if t == nil {
-		return nil, piece{}, false
-	}
-	if t.right != nil {
-		r, p, ok := takeLast(t.right)
-		if !ok {
-			return nil, piece{}, false
-		}
-		return t.with(t.left, r), p, true
-	}
-	return t.left, t.p, true
-}
-
-// extendLast appends p to the last piece of t in place, if that piece is
-// added text ending at the end of the add buffer.
-func extendLast(t *node, a *addBuf, p []byte) (*node, bool) {
+// extendAt returns t with p appended to the piece ending at off, if that
+// piece is added text: in place when it ends the add buffer, else copied
+// together with p when small. Only the path to that piece is copied.
+func extendAt(t *node, off int64, a *addBuf, p []byte) (*node, bool) {
 	if t == nil {
 		return nil, false
 	}
-	if t.right != nil {
-		r, ok := extendLast(t.right, a, p)
+	ls := t.left.sz()
+	switch end := ls + t.p.n; {
+	case off <= ls:
+		l, ok := extendAt(t.left, off, a, p)
+		if !ok {
+			return nil, false
+		}
+		return t.with(l, t.right), true
+	case off > end:
+		r, ok := extendAt(t.right, off-end, a, p)
 		if !ok {
 			return nil, false
 		}
 		return t.with(t.left, r), true
-	}
-	if t.p.data == nil {
+	case off < end || t.p.data == nil:
 		return nil, false
 	}
 	d, ok := a.extend(t.p.data, p)
 	if !ok {
-		return nil, false
+		if t.p.n+int64(len(p)) > mergeLimit {
+			return nil, false
+		}
+		joined := make([]byte, 0, int(t.p.n)+len(p))
+		d = a.append(append(append(joined, t.p.data...), p...))
 	}
-	return build(t.left, piece{data: d, n: int64(len(d))}, nil, t.prio, -1), true
+	return build(t.left, piece{data: d, n: int64(len(d))}, t.right, t.prio, -1), true
 }
 
 // walk calls fn for each piece overlapping [off, end), in order, with the

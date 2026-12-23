@@ -79,21 +79,15 @@ func (t Text) Insert(off int64, p []byte) Text {
 	if t.add == nil {
 		t.add = &addBuf{}
 	}
+	// Text typed after added text extends its piece: in place when it
+	// ends the add buffer, else by copying a small piece together with
+	// p, so typing at many places (several cursors) doesn't leave one
+	// piece per keystroke.
+	if root, ok := extendAt(t.root, off, t.add, p); ok {
+		t.root = root
+		return t
+	}
 	l, r := split(t.root, off)
-	if l2, ok := extendLast(l, t.add, p); ok {
-		t.root = merge(l2, r)
-		return t
-	}
-	// A small added piece before off is copied together with p, so
-	// typing at many places (several cursors) doesn't leave one piece
-	// per keystroke.
-	if l2, last, ok := takeLast(l); ok && last.data != nil && last.n+int64(len(p)) <= mergeLimit {
-		joined := make([]byte, 0, int(last.n)+len(p))
-		joined = append(append(joined, last.data...), p...)
-		data := t.add.append(joined)
-		t.root = merge(merge(l2, newNode(piece{data: data, n: int64(len(data))})), r)
-		return t
-	}
 	data := t.add.append(p)
 	t.root = merge(merge(l, newNode(piece{data: data, n: int64(len(data))})), r)
 	return t
