@@ -1,0 +1,154 @@
+package vii
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Range is a half-open byte range [Start, End).
+type Range struct {
+	Start, End int64
+}
+
+// Pos is a cursor position with the display column vertical motions try
+// to keep (-1 if not set).
+type Pos struct {
+	Off int64
+	Col int
+}
+
+// Binding is something a key sequence can be bound to: *Motion,
+// *TextObject, *Operator or *Action.
+type Binding interface {
+	binding()
+	name() string
+}
+
+// Motion moves a cursor. Bound in normal mode it moves every selection;
+// after an operator it defines the range the operator acts on.
+type Motion struct {
+	Name string
+	// Linewise motions make operators act on whole lines (j, k, G).
+	Linewise bool
+	// Inclusive motions include the target character in an operator's
+	// range (e, $); exclusive ones stop before it (w, h, l).
+	Inclusive bool
+	// Fn returns the target position, or false if the motion fails.
+	// count is at least 1. Motions that keep the column (j, k) read and
+	// return p.Col; others return Col -1.
+	Fn func(c *Context, p Pos, count int) (Pos, bool)
+}
+
+// TextObject selects a range around a selection (iw, a", ip).
+type TextObject struct {
+	Name     string
+	Linewise bool
+	Fn       func(c *Context, s Selection, count int) (Range, bool)
+}
+
+// Operator acts on ranges given by a motion or text object, one per
+// selection, in buffer order (d, c, y).
+type Operator struct {
+	Name string
+	// Fn applies the operator. linewise ranges cover whole lines,
+	// including their line breaks.
+	Fn func(c *Context, ranges []Range, linewise bool)
+}
+
+// Action is a command: bound to keys, or called by name from the command
+// line.
+type Action struct {
+	Name string
+	Fn   func(c *Context, count int)
+}
+
+func (*Motion) binding()     {}
+func (*TextObject) binding() {}
+func (*Operator) binding()   {}
+func (*Action) binding()     {}
+
+func (m *Motion) name() string     { return m.Name }
+func (o *TextObject) name() string { return o.Name }
+func (o *Operator) name() string   { return o.Name }
+func (a *Action) name() string     { return a.Name }
+
+// Keymap maps key sequences to bindings.
+type Keymap struct {
+	root keyNode
+}
+
+type keyNode struct {
+	next map[Key]*keyNode
+	b    Binding
+}
+
+// Bind binds keys (vim notation) to b, replacing an existing binding of
+// the same sequence. Binding a prefix of a bound sequence, or extending a
+// bound sequence, is an error: sequences are never told apart by timing.
+func (m *Keymap) Bind(keys string, b Binding) error {
+	seq, err := ParseKeys(keys)
+	if err != nil {
+		return err
+	}
+	if len(seq) == 0 {
+		return fmt.Errorf("bind %q: empty key sequence", keys)
+	}
+	n := &m.root
+	for i, k := range seq {
+		if n.b != nil {
+			return fmt.Errorf("bind %q to %s: %q is bound to %s", keys, b.name(), formatKeys(seq[:i]), n.b.name())
+		}
+		if n.next == nil {
+			n.next = make(map[Key]*keyNode)
+		}
+		if n.next[k] == nil {
+			n.next[k] = &keyNode{}
+		}
+		n = n.next[k]
+	}
+	if len(n.next) > 0 {
+		return fmt.Errorf("bind %q to %s: longer sequences start with it", keys, b.name())
+	}
+	n.b = b
+	return nil
+}
+
+// Unbind removes the binding of keys, if any.
+func (m *Keymap) Unbind(keys string) {
+	seq, err := ParseKeys(keys)
+	if err != nil {
+		return
+	}
+	n := &m.root
+	var path []*keyNode
+	for _, k := range seq {
+		path = append(path, n)
+		if n = n.next[k]; n == nil {
+			return
+		}
+	}
+	n.b = nil
+	for i := len(seq) - 1; i >= 0 && n.b == nil && len(n.next) == 0; i-- {
+		delete(path[i].next, seq[i])
+		n = path[i]
+	}
+}
+
+// lookup returns the binding for seq, or whether seq is a prefix of one.
+func (m *Keymap) lookup(seq []Key) (b Binding, prefix bool) {
+	n := &m.root
+	for _, k := range seq {
+		if n = n.next[k]; n == nil {
+			return nil, false
+		}
+	}
+	return n.b, n.b == nil && len(n.next) > 0
+}
+
+func formatKeys(seq []Key) string {
+	var s strings.Builder
+	for _, k := range seq {
+		s.WriteString(k.String())
+	}
+	return s.String()
+}

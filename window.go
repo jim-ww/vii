@@ -29,6 +29,7 @@ func (s Selection) End() int64 { return max(s.Anchor, s.Head) }
 type Window struct {
 	buf     *Buffer
 	sels    []selMarks
+	cols    []int // per selection: column kept by vertical motions, -1 if none
 	primary int
 }
 
@@ -97,14 +98,30 @@ func (w *Window) SetSelections(s []Selection, primary int) {
 	}
 	w.release()
 	w.primary = 0
+	w.cols = w.cols[:0]
 	for i, x := range merged {
 		w.sels = append(w.sels, selMarks{
 			anchor: w.buf.marks.Add(x.Anchor, text.Right),
 			head:   w.buf.marks.Add(x.Head, text.Right),
 		})
+		w.cols = append(w.cols, -1)
 		if x.primary {
 			w.primary = i
 		}
+	}
+}
+
+func (w *Window) col(i int) int {
+	if i < len(w.cols) {
+		return w.cols[i]
+	}
+	return -1
+}
+
+// setCols sets the kept columns if they still match the selections.
+func (w *Window) setCols(cols []int) {
+	if len(cols) == len(w.sels) {
+		w.cols = slices.Clone(cols)
 	}
 }
 

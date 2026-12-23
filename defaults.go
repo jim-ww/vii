@@ -1,0 +1,558 @@
+package vii
+
+import (
+	"github.com/jim-ww/vii/text"
+)
+
+// Standard motions, operators, text objects and actions.
+
+// endCol is the column kept after $, so vertical motions stay at line ends.
+const endCol = 1 << 30
+
+var (
+	MotionLeft = &Motion{Name: "left", Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		start, off := lineStart(t, p.Off), p.Off
+		for ; n > 0 && off > start; n-- {
+			off = prevCluster(t, off)
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
+	MotionRight = &Motion{Name: "right", Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		end, off := lineEnd(t, p.Off), p.Off
+		for ; n > 0 && off < end; n-- {
+			off = nextCluster(t, off)
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
+	MotionDown = &Motion{Name: "down", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		return vertical(c.Text(), p, n)
+	}}
+	MotionUp = &Motion{Name: "up", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		return vertical(c.Text(), p, -n)
+	}}
+	MotionLineStart = &Motion{Name: "line-start", Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+		return Pos{lineStart(c.Text(), p.Off), -1}, true
+	}}
+	MotionFirstNonBlank = &Motion{Name: "first-non-blank", Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+		return Pos{firstNonBlank(c.Text(), p.Off), -1}, true
+	}}
+	MotionLineEnd = &Motion{Name: "line-end", Inclusive: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		if n > 1 {
+			q, ok := vertical(t, Pos{off, 0}, n-1)
+			if !ok {
+				return p, false
+			}
+			off = q.Off
+		}
+		start, end := lineStart(t, off), lineEnd(t, off)
+		if start == end {
+			return Pos{end, endCol}, n > 1
+		}
+		return Pos{prevCluster(t, end), endCol}, true
+	}}
+	MotionWordStart     = wordStart("word-start", class)
+	MotionBigWordStart  = wordStart("WORD-start", bigClass)
+	MotionWordBack      = wordBack("word-back", class)
+	MotionBigWordBack   = wordBack("WORD-back", bigClass)
+	MotionWordEnd       = wordEnd("word-end", class)
+	MotionBigWordEnd    = wordEnd("WORD-end", bigClass)
+	MotionFirstLine     = gotoLine("first-line", func(t text.Text) int64 { return 0 })
+	MotionLastLine      = gotoLine("last-line", lastLine)
+	TextObjectInnerWord = &TextObject{Name: "inner-word", Fn: func(c *Context, s Selection, _ int) (Range, bool) {
+		return wordObject(c.Text(), s.Head, false), true
+	}}
+	TextObjectAWord = &TextObject{Name: "a-word", Fn: func(c *Context, s Selection, _ int) (Range, bool) {
+		return wordObject(c.Text(), s.Head, true), true
+	}}
+)
+
+func vertical(t text.Text, p Pos, n int) (Pos, bool) {
+	col := p.Col
+	if col < 0 {
+		col = column(t, p.Off)
+	}
+	line, err := t.LineOf(p.Off)
+	if err != nil {
+		return p, false
+	}
+	target := min(max(line+int64(n), 0), lastLine(t))
+	if target == line {
+		return p, false
+	}
+	start, err := t.LineStart(target)
+	if err != nil {
+		return p, false
+	}
+	return Pos{atColumn(t, start, col), col}, true
+}
+
+func gotoLine(name string, def func(text.Text) int64) *Motion {
+	return &Motion{Name: name, Linewise: true, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+		t := c.Text()
+		line := def(t)
+		if c.Count > 0 {
+			line = min(int64(c.Count-1), lastLine(t))
+		}
+		start, err := t.LineStart(line)
+		if err != nil {
+			return p, false
+		}
+		return Pos{firstNonBlank(t, start), -1}, true
+	}}
+}
+
+func bigClass(r rune) charClass {
+	if class(r) == classSpace {
+		return classSpace
+	}
+	return classWord
+}
+
+func isEmptyLine(t text.Text, off int64) bool {
+	r, _ := runeAt(t, off)
+	return (r == '\n' || r == '\r') && lineStart(t, off) == off
+}
+
+func wordStart(name string, cls func(rune) charClass) *Motion {
+	return &Motion{Name: name, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		size := t.Size()
+		off := p.Off
+		for i := 0; i < n && off < size; i++ {
+			last := i == n-1
+			// cw changes to the end of the word, like ce.
+			if last && c.Operator() == OpChange {
+				if r, _ := runeAt(t, off); cls(r) != classSpace {
+					end := wordEndFrom(t, off, cls, false)
+					return Pos{nextCluster(t, end), -1}, true
+				}
+			}
+			r, sz := runeAt(t, off)
+			if k := cls(r); k != classSpace {
+				for off < size {
+					r, sz = runeAt(t, off)
+					if cls(r) != k || r == '\n' {
+						break
+					}
+					off += int64(sz)
+				}
+			}
+			// With an operator, the last word ends at the line end
+			// rather than at the next line's first word.
+			if last && c.Operator() != nil {
+				if le := lineEnd(t, p.Off); off <= le || lineEnd(t, off) == le {
+					for off < le {
+						if r, sz := runeAt(t, off); cls(r) == classSpace {
+							off += int64(sz)
+							continue
+						}
+						break
+					}
+					if off >= le {
+						return Pos{le, -1}, true
+					}
+					return Pos{off, -1}, true
+				}
+			}
+			for off < size {
+				r, sz = runeAt(t, off)
+				if r == '\n' {
+					off += int64(sz)
+					if isEmptyLine(t, off) {
+						break
+					}
+					continue
+				}
+				if cls(r) != classSpace {
+					break
+				}
+				off += int64(sz)
+			}
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
+}
+
+func wordBack(name string, cls func(rune) charClass) *Motion {
+	return &Motion{Name: name, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		for range n {
+			if off == 0 {
+				break
+			}
+			// Skip whitespace backwards, stopping at empty lines.
+			for off > 0 {
+				r, sz := runeBefore(t, off)
+				if cls(r) != classSpace {
+					break
+				}
+				off -= int64(sz)
+				if isEmptyLine(t, off) && off != p.Off {
+					break
+				}
+			}
+			if isEmptyLine(t, off) && off != p.Off {
+				continue
+			}
+			r, _ := runeBefore(t, off)
+			k := cls(r)
+			for off > 0 {
+				r, sz := runeBefore(t, off)
+				if cls(r) != k || r == '\n' {
+					break
+				}
+				off -= int64(sz)
+			}
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
+}
+
+func wordEnd(name string, cls func(rune) charClass) *Motion {
+	return &Motion{Name: name, Inclusive: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		off := p.Off
+		for range n {
+			off = wordEndFrom(t, off, cls, true)
+		}
+		return Pos{off, -1}, off != p.Off
+	}}
+}
+
+// wordEndFrom returns the last character of the word at or after off.
+// With skip, a cursor already on a word end moves to the next word's end.
+func wordEndFrom(t text.Text, off int64, cls func(rune) charClass, skip bool) int64 {
+	size := t.Size()
+	if skip {
+		_, sz := runeAt(t, off)
+		off += int64(sz)
+	}
+	for off < size {
+		if r, sz := runeAt(t, off); cls(r) == classSpace {
+			off += int64(sz)
+			continue
+		}
+		break
+	}
+	if off >= size {
+		return max(size-1, 0)
+	}
+	r, sz := runeAt(t, off)
+	k := cls(r)
+	for {
+		next, nsz := runeAt(t, off+int64(sz))
+		if next < 0 || cls(next) != k || next == '\n' {
+			return off
+		}
+		off += int64(sz)
+		sz = nsz
+	}
+}
+
+// wordObject returns the word or whitespace run at off; with around,
+// trailing whitespace is included (leading if there is none).
+func wordObject(t text.Text, off int64, around bool) Range {
+	r, _ := runeAt(t, off)
+	k := class(r)
+	start, end := off, off
+	for start > 0 {
+		r, sz := runeBefore(t, start)
+		if r == '\n' || class(r) != k {
+			break
+		}
+		start -= int64(sz)
+	}
+	for end < t.Size() {
+		r, sz := runeAt(t, end)
+		if r == '\n' || class(r) != k {
+			break
+		}
+		end += int64(sz)
+	}
+	if !around || k == classSpace {
+		return Range{start, end}
+	}
+	ws := end
+	for ws < t.Size() {
+		if r, sz := runeAt(t, ws); r != '\n' && class(r) == classSpace {
+			ws += int64(sz)
+			continue
+		}
+		break
+	}
+	if ws > end {
+		return Range{start, ws}
+	}
+	for start > 0 {
+		if r, sz := runeBefore(t, start); r != '\n' && class(r) == classSpace {
+			start -= int64(sz)
+			continue
+		}
+		break
+	}
+	return Range{start, end}
+}
+
+// edit is one change computed per selection: replace R with Ins, then put
+// the cursor at Cursor (an offset in the text as if only this edit were
+// applied).
+type edit struct {
+	R      Range
+	Ins    []byte
+	Cursor int64
+}
+
+// eachSelection applies f to every selection in buffer order. The edits
+// must not overlap.
+func eachSelection(c *Context, f func(t text.Text, i int, s Selection) edit) {
+	b := c.Buffer()
+	t := b.Text()
+	sels := c.Window().Selections()
+	edits := make([]edit, len(sels))
+	for i, s := range sels {
+		edits[i] = f(t, i, s)
+	}
+	applyEdits(c, edits)
+}
+
+func applyEdits(c *Context, edits []edit) {
+	b := c.Buffer()
+	out := make([]Selection, len(edits))
+	var shift int64
+	for i, e := range edits {
+		b.Replace(e.R.Start+shift, e.R.End-e.R.Start, e.Ins)
+		out[i] = Cursor(e.Cursor + shift)
+		shift += int64(len(e.Ins)) - (e.R.End - e.R.Start)
+	}
+	c.Window().SetSelections(out, c.Window().Primary())
+}
+
+var (
+	OpDelete = &Operator{Name: "delete", Fn: func(c *Context, ranges []Range, linewise bool) {
+		edits := make([]edit, len(ranges))
+		for i, r := range ranges {
+			edits[i] = edit{R: r, Cursor: r.Start}
+		}
+		applyEdits(c, edits)
+		if linewise {
+			t := c.Text()
+			sels := c.Window().Selections()
+			for i, s := range sels {
+				p := s.Head
+				// Deleting the last lines leaves the cursor on the line break
+				// before them; go to the start of that line.
+				if p > 0 && p == t.Size() {
+					p--
+				}
+				sels[i] = Cursor(firstNonBlank(t, p))
+			}
+			c.Window().SetSelections(sels, c.Window().Primary())
+		}
+	}}
+	OpChange = &Operator{Name: "change", Fn: func(c *Context, ranges []Range, linewise bool) {
+		t := c.Text()
+		edits := make([]edit, len(ranges))
+		for i, r := range ranges {
+			if linewise {
+				r = innerLines(t, r)
+			}
+			edits[i] = edit{R: r, Cursor: r.Start}
+		}
+		applyEdits(c, edits)
+		c.SetMode(c.e.Insert)
+	}}
+)
+
+// innerLines narrows a linewise range to the line contents, keeping the
+// first line's indentation and the final line break.
+func innerLines(t text.Text, r Range) Range {
+	start, end := r.Start, r.End
+	if b := byteAt(t, start); (b == '\n' || b == '\r') && end == t.Size() && start != lineStart(t, start) {
+		start = nextCluster(t, start) // range began with the break before the lines
+	}
+	if end > start && byteAt(t, end-1) == '\n' {
+		end = lineEnd(t, end-1)
+	}
+	return Range{min(firstNonBlank(t, start), end), end}
+}
+
+func action(name string, fn func(c *Context, count int)) *Action {
+	return &Action{Name: name, Fn: fn}
+}
+
+// Operate applies op to the range of motion m from every cursor, using
+// the context's count.
+func (c *Context) Operate(op *Operator, m *Motion) {
+	saved := c.e.op
+	c.e.op = op
+	c.e.operate(c.e.motionRanges(c, m), m.Linewise)
+	c.e.op = saved
+}
+
+var (
+	ActionDeleteChar     = action("delete-char", func(c *Context, _ int) { c.Operate(OpDelete, MotionRight) })
+	ActionDeleteCharBack = action("delete-char-back", func(c *Context, _ int) { c.Operate(OpDelete, MotionLeft) })
+	ActionDeleteToEnd    = action("delete-to-end", func(c *Context, _ int) { c.Operate(OpDelete, MotionLineEnd) })
+	ActionChangeToEnd    = action("change-to-end", func(c *Context, _ int) { c.Operate(OpChange, MotionLineEnd) })
+	ActionInsert         = action("insert", func(c *Context, _ int) { c.SetMode(c.e.Insert) })
+	ActionAppend         = action("append", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := s.Head
+			if p < lineEnd(t, p) {
+				p = nextCluster(t, p)
+			}
+			return edit{R: Range{p, p}, Cursor: p}
+		})
+		c.SetMode(c.e.Insert)
+	})
+	ActionInsertLineStart = action("insert-line-start", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := firstNonBlank(t, s.Head)
+			return edit{R: Range{p, p}, Cursor: p}
+		})
+		c.SetMode(c.e.Insert)
+	})
+	ActionAppendLineEnd = action("append-line-end", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := lineEnd(t, s.Head)
+			return edit{R: Range{p, p}, Cursor: p}
+		})
+		c.SetMode(c.e.Insert)
+	})
+	ActionOpenBelow = action("open-below", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			end := lineEnd(t, s.Head)
+			ins := append(lineBreak(t, end), indent(t, s.Head)...)
+			return edit{R: Range{end, end}, Ins: ins, Cursor: end + int64(len(ins))}
+		})
+		c.SetMode(c.e.Insert)
+	})
+	ActionOpenAbove = action("open-above", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			start := lineStart(t, s.Head)
+			ind := indent(t, s.Head)
+			ins := append(ind, lineBreak(t, lineEnd(t, s.Head))...)
+			return edit{R: Range{start, start}, Ins: ins, Cursor: start + int64(len(ind))}
+		})
+		c.SetMode(c.e.Insert)
+	})
+	ActionUndo    = historyAction("undo", (*Buffer).Undo, "already at oldest change")
+	ActionRedo    = historyAction("redo", (*Buffer).Redo, "already at newest change")
+	ActionBack    = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
+	ActionForward = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
+	ActionQuit    = action("quit", func(c *Context, _ int) { c.Quit() })
+
+	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := s.Head
+			if p > lineStart(t, p) {
+				p = prevCluster(t, p)
+			}
+			return edit{R: Range{p, p}, Cursor: p}
+		})
+		c.SetMode(c.e.Normal)
+	})
+	ActionInsertBackspace = action("insert-backspace", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := prevCluster(t, s.Head)
+			return edit{R: Range{p, s.Head}, Cursor: p}
+		})
+	})
+	ActionInsertDelete = action("insert-delete", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			return edit{R: Range{s.Head, nextCluster(t, s.Head)}, Cursor: s.Head}
+		})
+	})
+	ActionInsertNewline = action("insert-newline", func(c *Context, _ int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			ins := lineBreak(t, lineEnd(t, s.Head))
+			return edit{R: Range{s.Head, s.Head}, Ins: ins, Cursor: s.Head + int64(len(ins))}
+		})
+	})
+	ActionInsertTab = action("insert-tab", func(c *Context, _ int) { c.e.insertAtCursors([]byte{'\t'}) })
+)
+
+func historyAction(name string, f func(*Buffer) ([]text.Edit, bool), fail string) *Action {
+	return action(name, func(c *Context, count int) {
+		for range max(count, 1) {
+			edits, ok := f(c.Buffer())
+			if !ok {
+				c.Message("%s", fail)
+				return
+			}
+			// One cursor goes to the start of the change, like vim.
+			if w := c.Window(); len(w.sels) == 1 && len(edits) > 0 {
+				start := edits[0].Off
+				for _, e := range edits {
+					start = min(start, e.Off)
+				}
+				w.SetSelections([]Selection{Cursor(start)}, 0)
+			}
+		}
+	})
+}
+
+// lineBreak returns the line break used at end (a line's end offset):
+// the existing one, or "\n" for an unterminated last line.
+func lineBreak(t text.Text, end int64) []byte {
+	if byteAt(t, end) == '\r' {
+		return []byte("\r\n")
+	}
+	return []byte("\n")
+}
+
+// indent returns the leading whitespace of the line containing off.
+func indent(t text.Text, off int64) []byte {
+	start := lineStart(t, off)
+	b, _ := t.Bytes(start, firstNonBlank(t, off)-start)
+	return b
+}
+
+func installDefaults(e *Editor) {
+	must := func(err error) {
+		if err != nil {
+			panic(err)
+		}
+	}
+	for keys, m := range map[string]*Motion{
+		"h": MotionLeft, "<Left>": MotionLeft, "l": MotionRight, "<Right>": MotionRight,
+		"j": MotionDown, "<Down>": MotionDown, "k": MotionUp, "<Up>": MotionUp,
+		"0": MotionLineStart, "<Home>": MotionLineStart, "^": MotionFirstNonBlank,
+		"$": MotionLineEnd, "<End>": MotionLineEnd,
+		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
+		"e": MotionWordEnd, "E": MotionBigWordEnd, "gg": MotionFirstLine, "G": MotionLastLine,
+	} {
+		must(e.Motion(keys, m))
+	}
+	must(e.TextObject("iw", TextObjectInnerWord))
+	must(e.TextObject("aw", TextObjectAWord))
+	must(e.Normal.Keys.Bind("d", OpDelete))
+	must(e.Normal.Keys.Bind("c", OpChange))
+	for keys, a := range map[string]*Action{
+		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
+		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
+		"i": ActionInsert, "a": ActionAppend, "I": ActionInsertLineStart, "A": ActionAppendLineEnd,
+		"o": ActionOpenBelow, "O": ActionOpenAbove,
+		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
+		"ZQ": ActionQuit,
+	} {
+		must(e.Normal.Keys.Bind(keys, a))
+	}
+	for keys, a := range map[string]*Action{
+		"<Esc>": ActionNormalMode, "<BS>": ActionInsertBackspace, "<Del>": ActionInsertDelete,
+		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
+	} {
+		must(e.Insert.Keys.Bind(keys, a))
+	}
+	for keys, m := range map[string]*Motion{
+		"<Left>": MotionLeft, "<Right>": MotionRight, "<Up>": MotionUp, "<Down>": MotionDown,
+		"<Home>": MotionLineStart, "<End>": MotionLineEnd,
+	} {
+		must(e.Insert.Keys.Bind(keys, m))
+	}
+}
