@@ -389,7 +389,10 @@ func (e *Editor) Context() *Context { return e.ctx() }
 
 func (e *Editor) handleKey(k Key) {
 	e.msg = ""
-	e.info = nil // any key closes an info box
+	if e.info != nil && e.scrollInfo(k) {
+		return
+	}
+	e.info = nil // any other key closes an info box
 	if e.menu != nil && e.inserting() && len(e.seq) == 0 {
 		if b, _ := e.MenuKeys.lookup([]Key{k}); b != nil {
 			e.record(k)
@@ -924,6 +927,28 @@ func (e *Editor) insertAtCursors(p []byte) {
 		cs[i] = Change{Off: s.Head, Ins: p}
 	}
 	e.win.buf.ReplaceMany(cs)
+}
+
+// scrollInfo scrolls an open info box for <C-d>, <C-u>, <C-e>, <C-y>.
+func (e *Editor) scrollInfo(k Key) bool {
+	if k.Code != KeyRune || k.Mods != ModCtrl {
+		return false
+	}
+	in := e.info
+	half := max(in.rows/2, 1)
+	switch k.Rune {
+	case 'd':
+		in.top += half
+	case 'u':
+		in.top = max(in.top-half, 0)
+	case 'e':
+		in.top++
+	case 'y':
+		in.top = max(in.top-1, 0)
+	default:
+		return false
+	}
+	return true
 }
 
 // inserting reports whether typing inserts text: insert or replace mode.

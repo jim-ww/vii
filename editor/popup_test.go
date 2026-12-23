@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"context"
 	"strings"
 	"sync"
@@ -132,5 +133,27 @@ func TestWrapLines(t *testing.T) {
 	}
 	if got := WrapLines([]string{"abcdefghijkl"}, 5); strings.Join(got, "|") != "abcde|fghij|kl" {
 		t.Fatalf("long word: %q", got)
+	}
+}
+
+func TestInfoScroll(t *testing.T) {
+	e := newEditor(t, "|a\n")
+	var lines []string
+	for i := range 30 {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	e.Context().ShowInfo(&Info{Lines: lines})
+	g := render(e, 30, 10)
+	if !strings.Contains(g.String(), "line 0") {
+		t.Fatal("first line not shown")
+	}
+	typeKeys(t, e, "<C-d><C-d>")
+	g = render(e, 30, 10)
+	if strings.Contains(g.String(), "line 0") || !strings.Contains(g.String(), "line 6") {
+		t.Fatalf("not scrolled:\n%s", g.String())
+	}
+	typeKeys(t, e, "j")
+	if e.info != nil {
+		t.Fatal("j did not close the box")
 	}
 }
