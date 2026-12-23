@@ -493,6 +493,31 @@ func (l *LSP) Status(b *editor.Buffer) string {
 	return strings.TrimSpace(s)
 }
 
+// FilesChanged tells the running servers whose project holds them that
+// files changed on disk outside the editor (generated code, a checkout),
+// so they don't keep stale results.
+func FilesChanged(e *editor.Editor, paths ...string) {
+	l := Get(e)
+	if l == nil {
+		return
+	}
+	for _, c := range l.clients {
+		var changes []map[string]any
+		for _, p := range paths {
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				continue
+			}
+			if c.root == "" || abs == c.root || strings.HasPrefix(abs, c.root+string(filepath.Separator)) {
+				changes = append(changes, map[string]any{"uri": pathToURI(abs), "type": 2})
+			}
+		}
+		if len(changes) > 0 && c.dead == nil {
+			c.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": changes})
+		}
+	}
+}
+
 // Servers returns the names of b's servers: "…" marks one starting,
 // "*" one reporting progress.
 func (l *LSP) Servers(b *editor.Buffer) []string {

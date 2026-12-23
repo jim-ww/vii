@@ -70,6 +70,9 @@ func generate(c *editor.Context, ev editor.Event) {
 			if err != nil {
 				first, _, _ := strings.Cut(err.Error(), "\n")
 				c.Message("templ generate: %s", first)
+				return
 			}
+			// gopls learns about the regenerated Go file.
+			lsp.FilesChanged(c.Editor(), strings.TrimSuffix(path, ".templ")+"_templ.go")
 		})
 }
