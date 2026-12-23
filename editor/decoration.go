@@ -41,6 +41,9 @@ type Decoration struct {
 	Text     string
 	Style    Style
 	Priority int
+	// Source is the name the decoration was set under (SetDecorations)
+	// or the decorator's name; filled in by the editor.
+	Source string
 }
 
 // Decorator computes decorations for the visible part of a window, every
@@ -114,17 +117,22 @@ func (b *Buffer) resolve(s storedDecoration) Decoration {
 // r, sorted by start then priority.
 func (e *Editor) visibleDecorations(w *Window, r Range) []Decoration {
 	var out []Decoration
-	for _, src := range w.buf.decor {
+	for name, src := range w.buf.decor {
 		for _, s := range src {
 			d := w.buf.resolve(s)
 			if d.Range.Start <= r.End && d.Range.End >= r.Start {
+				d.Source = name
 				out = append(out, d)
 			}
 		}
 	}
 	c := e.ctx()
 	for _, nd := range e.decorators {
+		n := len(out)
 		out = append(out, nd.fn(c, w, r)...)
+		for i := n; i < len(out); i++ {
+			out[i].Source = nd.name
+		}
 	}
 	slices.SortStableFunc(out, func(a, b Decoration) int {
 		if n := cmp.Compare(a.Range.Start, b.Range.Start); n != 0 {

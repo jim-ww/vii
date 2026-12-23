@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jim-ww/vii/text"
@@ -407,6 +408,9 @@ func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
 type Signs struct {
 	// Width in cells; 2 if zero.
 	Cells int
+	// Sources limits the column to decorations set under these names
+	// ("diagnostics", "git"); empty means all.
+	Sources []string
 }
 
 func (s Signs) Width(*Context, *Window) int {
@@ -424,6 +428,9 @@ func (s Signs) Draw(c *Context, w *Window, r GutterRow) Span {
 	}
 	var best *Decoration
 	for i, d := range r.Decorations {
+		if len(s.Sources) > 0 && !slices.Contains(s.Sources, d.Source) {
+			continue
+		}
 		if d.Kind == Sign && (best == nil || d.Priority >= best.Priority) {
 			best = &r.Decorations[i]
 		}
