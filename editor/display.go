@@ -67,6 +67,8 @@ type layoutParams struct {
 	tabWidth int
 	tabMark  string
 	words    bool // wrap at blanks
+	// breakIndent starts wrapped rows at the line's indentation.
+	breakIndent bool
 }
 
 // cellArena reuses cell memory from frame to frame. Cells live only until
@@ -258,7 +260,19 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 		push(cell{s: " ", w: 1, st: brkStyle, off: end, brk: true})
 	}
-	d.rows = wrap(cells, p.width, p.primary, p.words)
+	indent := 0
+	if p.breakIndent && first && p.width > 0 {
+		for _, c := range cells {
+			if !isBlankCell(c) || c.brk {
+				break
+			}
+			indent += c.w
+		}
+		if indent*2 > p.width {
+			indent = 0
+		}
+	}
+	d.rows = wrap(cells, p.width, p.primary, p.words, indent)
 	for _, dc := range decs {
 		anchored := dc.Range.Start >= ls && dc.Range.Start <= le
 		switch {
@@ -345,23 +359,25 @@ func clusterStyle(c []byte, w int, st, special Style) Style {
 // wrap splits cells into rows of at most width columns; width 0 keeps
 // one row. A wide cell that doesn't fit starts the next row. The line
 // break position only starts a row when the cursor is on it.
-func wrap(cells []cell, width int, cursor int64, words bool) [][]cell {
+func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cell {
 	if width <= 0 {
 		return [][]cell{cells}
 	}
 	rows := make([][]cell, 0, 1+len(cells)/width)
 	start, w := 0, 0
 	space := -1 // the last blank cell in the row, for word wrapping
+	avail := width
 	for i := 0; i < len(cells); i++ {
 		c := cells[i]
-		if w+c.w > width && i > start && (!c.brk || c.off == cursor) {
+		if w+c.w > avail && i > start && (!c.brk || c.off == cursor) {
 			// Break after the row's last blank, unless that leaves a
 			// sliver or the next character is itself a blank.
-			if words && space > start && space < i-1 && !isBlankCell(c) && i-space < width/2+1 {
+			if words && space > start && space < i-1 && !isBlankCell(c) && i-space < avail/2+1 {
 				i = space + 1
 			}
 			rows = append(rows, cells[start:i:i])
 			start, w, space = i, 0, -1
+			avail = width - indent // continuation rows start indented
 			c = cells[i]
 		}
 		if isBlankCell(c) && !c.brk {
@@ -369,7 +385,14 @@ func wrap(cells []cell, width int, cursor int64, words bool) [][]cell {
 		}
 		w += c.w
 	}
-	return append(rows, cells[start:])
+	rows = append(rows, cells[start:])
+	if indent > 0 {
+		pad := cell{s: spaces[:indent], w: indent, off: -1}
+		for i := 1; i < len(rows); i++ {
+			rows[i] = append([]cell{pad}, rows[i]...)
+		}
+	}
+	return rows
 }
 
 func isBlankCell(c cell) bool { return c.s != "" && strings.Trim(c.s, " ") == "" }
@@ -540,7 +563,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		primary = head
 	}
 	w.arena.reset()
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker, words: e.WrapWords}
+	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker, words: e.WrapWords, breakIndent: e.BreakIndent}
 	type bounds struct{ ls, le int64 }
 	lines := make(map[int64]bounds, 2*r.H)
 	scratch := make([]byte, 4096)

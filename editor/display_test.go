@@ -193,3 +193,17 @@ func TestWrapWords(t *testing.T) {
 		t.Fatalf("character wrap: %q", r[0])
 	}
 }
+
+func TestBreakIndent(t *testing.T) {
+	e := newEditor(t, "|  - aaa bbb ccc ddd\n")
+	e.Wrap = true
+	r := rows(render(e, 12, 5))
+	if r[0] != "  - aaa bbb" || r[1] != "  ccc ddd" {
+		t.Fatalf("break indent: %q", r[:2])
+	}
+	typeKeys(t, e, "$")
+	g := render(e, 12, 5)
+	if g.CursorY != 1 || g.CursorX != 8 {
+		t.Fatalf("cursor on the wrapped row at %d,%d", g.CursorX, g.CursorY)
+	}
+}

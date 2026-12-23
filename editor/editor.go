@@ -70,6 +70,9 @@ type Editor struct {
 	// WrapWords wraps long lines after a blank rather than at any
 	// character (vim's linebreak), when Wrap is on.
 	WrapWords bool
+	// BreakIndent starts the continuation rows of wrapped lines at the
+	// line's indentation (vim's breakindent).
+	BreakIndent bool
 	// MessageLine reserves the bottom row for messages and the prompt;
 	// without it they cover the bottom status line while shown.
 	MessageLine bool
@@ -205,6 +208,7 @@ func New(b *Buffer) *Editor {
 	e.SaveHookTimeout = 5 * time.Second
 	e.Theme = DefaultTheme()
 	e.WrapWords = true
+	e.BreakIndent = true
 	e.DiagnosticStyle = DefaultDiagnosticStyle()
 	e.loop.init()
 	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {
