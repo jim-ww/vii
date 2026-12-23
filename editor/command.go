@@ -492,7 +492,9 @@ func lineOperator(c *Context, op *Operator) error {
 	return nil
 }
 
-// substitute implements :s/pattern/replacement/[g], with any delimiter.
+// substitute implements :s/pattern/replacement/flags, with any
+// delimiter. Flags: g every match in a line, i ignoring case, I matching
+// case, n counting matches without replacing, e no error without one.
 func substitute(c *Context) error {
 	pat, rep, flags, err := splitSubstitute(c.Args())
 	if err != nil {
@@ -505,7 +507,15 @@ func substitute(c *Context) error {
 	if pat == "" {
 		return errors.New("no previous pattern")
 	}
-	re, err := c.e.compileSearch(pat)
+	var re *pattern
+	switch {
+	case strings.Contains(flags, "I"):
+		re, err = compilePattern(pat)
+	case strings.Contains(flags, "i"):
+		re, err = compilePattern("(?i)" + pat)
+	default:
+		re, err = c.e.compileSearch(pat)
+	}
 	if err != nil {
 		return err
 	}
@@ -559,7 +569,19 @@ func substitute(c *Context) error {
 		}
 	}
 	if len(edits) == 0 {
+		if strings.Contains(flags, "e") {
+			return nil
+		}
 		return fmt.Errorf("pattern not found: %s", pat)
+	}
+	if strings.Contains(flags, "n") {
+		lines := map[int64]bool{}
+		for _, ed := range edits {
+			l, _ := t.LineOf(ed.R.Start)
+			lines[l] = true
+		}
+		c.Message("%d matches on %d lines", len(edits), len(lines))
+		return nil
 	}
 	pos := applyEdits(c, edits)
 	last := pos[len(pos)-1]

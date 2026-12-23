@@ -253,6 +253,21 @@ func TestShiftJoinCommands(t *testing.T) {
 	}
 }
 
+func TestSubstituteFlags(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want, msg string }{
+		{"|Foo foo\n", ":s/foo/x/gi<CR>", "x x\n", "2 substitutions"},
+		{"|Foo foo\n", ":s/foo/x/gI<CR>", "Foo x\n", ""},
+		{"|a a\na\n", ":%s/a/x/gn<CR>", "a a\na\n", "3 matches on 2 lines"},
+		{"|a\n", ":s/z/x/e<CR>", "a\n", ""},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want || e.Message() != tt.msg {
+			t.Errorf("%q %s: %q (%q), want %q (%q)", tt.in, tt.cmd, got, e.Message(), tt.want, tt.msg)
+		}
+	}
+}
+
 func TestSubstituteShorterTwicePerLine(t *testing.T) {
 	e := newEditor(t, "|foo foo\nfoo\n")
 	typeKeys(t, e, ":%s/foo//g<CR>")
