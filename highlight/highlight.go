@@ -10,6 +10,7 @@ package highlight
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -208,6 +209,10 @@ type state struct {
 type highlighter struct {
 	cfg    Config
 	states map[*editor.Buffer]*state
+	// The palette from the theme, rebuilt when the theme's Syntax map
+	// changes.
+	themeSyntax map[string]editor.Style
+	themePal    Palette
 }
 
 // Bundle installs highlighting.
@@ -437,16 +442,26 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 	}
 	palette := h.cfg.Palette
 	if palette == nil {
-		palette = FromTheme(&c.Editor().Theme)
+		th := &c.Editor().Theme
+		if h.themePal == nil || reflect.ValueOf(th.Syntax).UnsafePointer() != reflect.ValueOf(h.themeSyntax).UnsafePointer() {
+			h.themeSyntax, h.themePal = th.Syntax, FromTheme(th)
+		}
+		palette = h.themePal
+	}
+	var styles [256]editor.Style
+	var has [256]bool
+	for t, st := range palette {
+		styles[t], has[t] = st, true
 	}
 	i := sort.Search(len(st.spans), func(i int) bool { return st.spans[i].End > vis.Start })
-	var out []editor.Decoration
-	for ; i < len(st.spans) && st.spans[i].Start < vis.End; i++ {
+	j := i + sort.Search(len(st.spans)-i, func(k int) bool { return st.spans[i+k].Start >= vis.End })
+	out := make([]editor.Decoration, 0, j-i)
+	for ; i < j; i++ {
 		s := st.spans[i]
-		style, ok := palette[s.Token]
-		if !ok {
+		if !has[s.Token] {
 			continue
 		}
+		style := styles[s.Token]
 		out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: s.Start, End: s.End}, Style: style, Priority: -10})
 	}
 	return out
