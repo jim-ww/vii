@@ -155,3 +155,57 @@ func TestModified(t *testing.T) {
 		t.Fatal("modified after undo to saved state")
 	}
 }
+
+// TestApplyBatch checks that a batch moves marks exactly like applying
+// the same edits one by one, last first.
+func TestApplyBatch(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 9))
+	for range 500 {
+		var batch, seq Marks
+		var ids []Mark
+		for range 30 {
+			off, g := r.Int64N(100), Gravity(r.IntN(2))
+			ids = append(ids, batch.Add(off, g))
+			seq.Add(off, g)
+		}
+		var edits []Edit
+		pos := int64(0)
+		for pos < 100 {
+			pos += r.Int64N(10)
+			del := r.Int64N(4)
+			if pos+del > 100 {
+				break
+			}
+			edits = append(edits, Edit{pos, del, r.Int64N(4)})
+			pos += del + 1
+		}
+		batch.ApplyBatch(edits)
+		for i := len(edits) - 1; i >= 0; i-- {
+			seq.Apply(edits[i])
+		}
+		for _, id := range ids {
+			a, _ := batch.Get(id)
+			b, _ := seq.Get(id)
+			if a != b {
+				t.Fatalf("edits %v: batch %d, sequential %d", edits, a, b)
+			}
+		}
+	}
+}
+
+func TestMarkHandles(t *testing.T) {
+	var ms Marks
+	a := ms.Add(1, Left)
+	ms.Remove(a)
+	b := ms.Add(2, Left) // reuses the slot
+	if _, ok := ms.Get(a); ok {
+		t.Fatal("stale handle still valid")
+	}
+	if off, ok := ms.Get(b); !ok || off != 2 || ms.Len() != 1 {
+		t.Fatalf("new mark: %d %v, len %d", off, ok, ms.Len())
+	}
+	ms.Remove(a) // removing a stale handle is a no-op
+	if ms.Len() != 1 {
+		t.Fatal("stale remove changed the set")
+	}
+}

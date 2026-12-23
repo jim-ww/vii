@@ -23,55 +23,140 @@ const (
 // Mark identifies a position registered in Marks.
 type Mark uint64
 
-type markPos struct {
-	off int64
-	g   Gravity
-}
-
 // Marks is a set of positions that follow edits. A mark inside replaced
 // or deleted text moves to the start (Left) or end (Right) of the
 // replacement.
+//
+// Marks live in a slice; a Mark is an index plus a generation, so
+// lookups need no map and stale handles of removed marks are detected.
 type Marks struct {
-	m    map[Mark]markPos
-	next Mark
+	entries []markEntry
+	free    []uint32
+	live    int
+}
+
+type markEntry struct {
+	off  int64
+	gen  uint32
+	g    Gravity
+	used bool
+}
+
+func (m Mark) split() (uint32, uint32) { return uint32(m), uint32(m >> 32) }
+
+func (ms *Marks) entry(m Mark) *markEntry {
+	i, gen := m.split()
+	if int(i) >= len(ms.entries) {
+		return nil
+	}
+	e := &ms.entries[i]
+	if !e.used || e.gen != gen {
+		return nil
+	}
+	return e
 }
 
 // Add registers a mark at off.
 func (ms *Marks) Add(off int64, g Gravity) Mark {
-	if ms.m == nil {
-		ms.m = make(map[Mark]markPos)
+	var i uint32
+	if n := len(ms.free); n > 0 {
+		i = ms.free[n-1]
+		ms.free = ms.free[:n-1]
+	} else {
+		i = uint32(len(ms.entries))
+		ms.entries = append(ms.entries, markEntry{})
 	}
-	ms.next++
-	ms.m[ms.next] = markPos{off, g}
-	return ms.next
+	e := &ms.entries[i]
+	e.gen++
+	e.off, e.g, e.used = off, g, true
+	ms.live++
+	return Mark(uint64(e.gen)<<32 | uint64(i))
 }
 
 // Get returns the mark's position, or false if it was removed.
 func (ms *Marks) Get(m Mark) (int64, bool) {
-	p, ok := ms.m[m]
-	return p.off, ok
+	if e := ms.entry(m); e != nil {
+		return e.off, true
+	}
+	return 0, false
 }
 
 // Set moves an existing mark.
 func (ms *Marks) Set(m Mark, off int64) {
-	if p, ok := ms.m[m]; ok {
-		p.off = off
-		ms.m[m] = p
+	if e := ms.entry(m); e != nil {
+		e.off = off
 	}
 }
 
 // Remove unregisters a mark.
-func (ms *Marks) Remove(m Mark) { delete(ms.m, m) }
+func (ms *Marks) Remove(m Mark) {
+	if e := ms.entry(m); e != nil {
+		e.used = false
+		i, _ := m.split()
+		ms.free = append(ms.free, i)
+		ms.live--
+	}
+}
 
 // Len returns the number of marks.
-func (ms *Marks) Len() int { return len(ms.m) }
+func (ms *Marks) Len() int { return ms.live }
 
 // Apply moves all marks through the edits, in order.
 func (ms *Marks) Apply(edits ...Edit) {
-	for _, e := range edits {
-		for id, p := range ms.m {
-			p.off = Transform(p.off, p.g, e)
-			ms.m[id] = p
+	for _, ed := range edits {
+		for i := range ms.entries {
+			if e := &ms.entries[i]; e.used {
+				e.off = Transform(e.off, e.g, ed)
+			}
+		}
+	}
+}
+
+// ApplyBatch moves all marks through non-overlapping edits given in
+// ascending order with offsets in the text before all of them (one edit
+// per cursor). Each mark is moved once, in O(log len(edits)).
+func (ms *Marks) ApplyBatch(edits []Edit) {
+	if len(edits) == 0 {
+		return
+	}
+	// pre[k] is the size change of the first k edits.
+	pre := make([]int64, len(edits)+1)
+	for k, ed := range edits {
+		pre[k+1] = pre[k] + ed.Ins - ed.Del
+	}
+	for i := range ms.entries {
+		e := &ms.entries[i]
+		if !e.used {
+			continue
+		}
+		off := e.off
+		// k: edits starting before the mark.
+		lo, hi := 0, len(edits)
+		for lo < hi {
+			m := (lo + hi) / 2
+			if edits[m].Off < off {
+				lo = m + 1
+			} else {
+				hi = m
+			}
+		}
+		k := lo
+		switch {
+		case k > 0 && off < edits[k-1].Off+edits[k-1].Del:
+			e.off = Transform(off, e.g, edits[k-1]) + pre[k-1]
+		case k < len(edits) && edits[k].Off == off:
+			e.off = Transform(off, e.g, edits[k]) + pre[k]
+		default:
+			e.off = off + pre[k]
+		}
+	}
+}
+
+// Clamp moves marks beyond size to size.
+func (ms *Marks) Clamp(size int64) {
+	for i := range ms.entries {
+		if e := &ms.entries[i]; e.used && e.off > size {
+			e.off = size
 		}
 	}
 }
@@ -93,15 +178,5 @@ func Transform(off int64, g Gravity, e Edit) int64 {
 		return e.Off
 	default:
 		return off - e.Del + e.Ins
-	}
-}
-
-// Clamp moves marks beyond size to size.
-func (ms *Marks) Clamp(size int64) {
-	for id, p := range ms.m {
-		if p.off > size {
-			p.off = size
-			ms.m[id] = p
-		}
 	}
 }
