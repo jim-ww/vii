@@ -66,6 +66,7 @@ type layoutParams struct {
 	// first cell of each tab.
 	tabWidth int
 	tabMark  string
+	words    bool // wrap at blanks
 }
 
 // cellArena reuses cell memory from frame to frame. Cells live only until
@@ -257,7 +258,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 		push(cell{s: " ", w: 1, st: brkStyle, off: end, brk: true})
 	}
-	d.rows = wrap(cells, p.width, p.primary)
+	d.rows = wrap(cells, p.width, p.primary, p.words)
 	for _, dc := range decs {
 		anchored := dc.Range.Start >= ls && dc.Range.Start <= le
 		switch {
@@ -344,21 +345,34 @@ func clusterStyle(c []byte, w int, st, special Style) Style {
 // wrap splits cells into rows of at most width columns; width 0 keeps
 // one row. A wide cell that doesn't fit starts the next row. The line
 // break position only starts a row when the cursor is on it.
-func wrap(cells []cell, width int, cursor int64) [][]cell {
+func wrap(cells []cell, width int, cursor int64, words bool) [][]cell {
 	if width <= 0 {
 		return [][]cell{cells}
 	}
 	rows := make([][]cell, 0, 1+len(cells)/width)
 	start, w := 0, 0
-	for i, c := range cells {
+	space := -1 // the last blank cell in the row, for word wrapping
+	for i := 0; i < len(cells); i++ {
+		c := cells[i]
 		if w+c.w > width && i > start && (!c.brk || c.off == cursor) {
+			// Break after the row's last blank, unless that leaves a
+			// sliver or the next character is itself a blank.
+			if words && space > start && space < i-1 && !isBlankCell(c) && i-space < width/2+1 {
+				i = space + 1
+			}
 			rows = append(rows, cells[start:i:i])
-			start, w = i, 0
+			start, w, space = i, 0, -1
+			c = cells[i]
+		}
+		if isBlankCell(c) && !c.brk {
+			space = i
 		}
 		w += c.w
 	}
 	return append(rows, cells[start:])
 }
+
+func isBlankCell(c cell) bool { return c.s != "" && strings.Trim(c.s, " ") == "" }
 
 // GutterColumn is a column left of the text: line numbers, signs.
 type GutterColumn interface {
@@ -526,7 +540,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		primary = head
 	}
 	w.arena.reset()
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker}
+	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker, words: e.WrapWords}
 	type bounds struct{ ls, le int64 }
 	lines := make(map[int64]bounds, 2*r.H)
 	scratch := make([]byte, 4096)

@@ -67,6 +67,9 @@ type Editor struct {
 	// IgnoreCase makes searches (/, ?, n, :s) case-insensitive; with
 	// SmartCase, patterns containing upper case stay case-sensitive.
 	IgnoreCase, SmartCase bool
+	// WrapWords wraps long lines after a blank rather than at any
+	// character (vim's linebreak), when Wrap is on.
+	WrapWords bool
 	// MessageLine reserves the bottom row for messages and the prompt;
 	// without it they cover the bottom status line while shown.
 	MessageLine bool
@@ -197,6 +200,7 @@ func New(b *Buffer) *Editor {
 	e.CallbackBudget = 50 * time.Millisecond
 	e.SaveHookTimeout = 5 * time.Second
 	e.Theme = DefaultTheme()
+	e.WrapWords = true
 	e.DiagnosticStyle = DefaultDiagnosticStyle()
 	e.loop.init()
 	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {

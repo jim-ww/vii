@@ -179,3 +179,17 @@ func TestTabWidth(t *testing.T) {
 		t.Fatalf("marked tab: %q", r[0])
 	}
 }
+
+func TestWrapWords(t *testing.T) {
+	e := newEditor(t, "|aaa bbb ccc ddd\n")
+	e.Wrap = true
+	r := rows(render(e, 10, 5))
+	if r[0] != "aaa bbb" || r[1] != "ccc ddd" {
+		t.Fatalf("word wrap: %q", r[:2])
+	}
+	e.WrapWords = false
+	r = rows(render(e, 10, 5))
+	if r[0] != "aaa bbb cc" {
+		t.Fatalf("character wrap: %q", r[0])
+	}
+}
