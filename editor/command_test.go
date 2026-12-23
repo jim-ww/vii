@@ -329,3 +329,25 @@ func TestSubstituteConfirmInGlobal(t *testing.T) {
 		t.Fatalf("undo after :g with c: %q", got)
 	}
 }
+
+func TestInspectCommands(t *testing.T) {
+	e := newEditor(t, "|aé\n\tx\n")
+	typeKeys(t, e, "ga")
+	if e.Message() != "<a> 97, Hex 61, Oct 141" {
+		t.Errorf("ga: %q", e.Message())
+	}
+	typeKeys(t, e, "lga")
+	if e.Message() != "<é> 233, Hex 00e9, Oct 351, UTF-8 c3 a9" {
+		t.Errorf("ga on é: %q", e.Message())
+	}
+	typeKeys(t, e, "\"ayyjmb:reg<CR>")
+	g := render(e, 60, 12).String()
+	if !strings.Contains(g, `l  "a   aé^J`) {
+		t.Errorf(":reg shows\n%s", g)
+	}
+	typeKeys(t, e, "<Esc>:marks<CR>")
+	g = render(e, 60, 12).String()
+	if !strings.Contains(g, " b      2    0 ^Ix") {
+		t.Errorf(":marks shows\n%s", g)
+	}
+}
