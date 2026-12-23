@@ -36,6 +36,8 @@ type Editor struct {
 	// Registers holds yanked and deleted text; set Registers.Clipboard
 	// to connect the system clipboard.
 	Registers Registers
+	// Indent is one level of indentation for > and <.
+	Indent string
 
 	mode *Mode
 	win  *Window
@@ -82,6 +84,7 @@ func New(b *Buffer) *Editor {
 		Pending: &Mode{Name: "PENDING", Grammar: true},
 	}
 	e.mode = e.Normal
+	e.Indent = "\t"
 	e.win = NewWindow(b)
 	installDefaults(e)
 	return e

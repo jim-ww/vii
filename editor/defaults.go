@@ -322,16 +322,21 @@ func eachSelection(c *Context, f func(t text.Text, i int, s Selection) edit) {
 	applyEdits(c, edits)
 }
 
-func applyEdits(c *Context, edits []edit) {
+// applyEdits applies non-overlapping edits in buffer order, puts a cursor
+// at each edit's cursor position and returns those positions.
+func applyEdits(c *Context, edits []edit) []int64 {
 	b := c.Buffer()
 	out := make([]Selection, len(edits))
+	pos := make([]int64, len(edits))
 	var shift int64
 	for i, e := range edits {
 		b.Replace(e.R.Start+shift, e.R.End-e.R.Start, e.Ins)
-		out[i] = Cursor(e.Cursor + shift)
+		pos[i] = e.Cursor + shift
+		out[i] = Cursor(pos[i])
 		shift += int64(len(e.Ins)) - (e.R.End - e.R.Start)
 	}
 	c.Window().SetSelections(out, c.Window().Primary())
+	return pos
 }
 
 // Standard operators. Their functions are set in init because they
@@ -552,14 +557,7 @@ var (
 	ActionForward   = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
 	ActionPut       = action("put", func(c *Context, n int) { put(c, n, false) })
 	ActionPutBefore = action("put-before", func(c *Context, n int) { put(c, n, true) })
-	ActionYankLine  = action("yank-line", func(c *Context, _ int) {
-		c.Operate(OpYank, &Motion{Name: "lines", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-			if n <= 1 {
-				return p, true
-			}
-			return vertical(c.Text(), p, n-1)
-		}})
-	})
+	ActionYankLine  = action("yank-line", func(c *Context, _ int) { c.Operate(OpYank, motionLines) })
 	ActionQuit      = action("quit", func(c *Context, _ int) { c.Quit() })
 	ActionWriteQuit = action("write-quit", func(c *Context, _ int) {
 		if b := c.Buffer(); b.Modified() || b.NewFile() {
@@ -703,6 +701,9 @@ func installDefaults(e *Editor) {
 	must(e.Normal.Keys.Bind("d", OpDelete))
 	must(e.Normal.Keys.Bind("c", OpChange))
 	must(e.Normal.Keys.Bind("y", OpYank))
+	for keys, op := range map[string]*Operator{">": OpIndent, "<lt>": OpOutdent, "gu": OpLower, "gU": OpUpper, "g~": OpToggleCase} {
+		must(e.Normal.Keys.Bind(keys, op))
+	}
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
@@ -710,6 +711,8 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
+		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin,
+		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
 		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
 	} {
