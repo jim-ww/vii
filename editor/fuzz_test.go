@@ -17,7 +17,8 @@ var fuzzTokens = strings.Fields(`h j k l w b e W B E 0 ^ $ gg G H M L % f( t) F"
 	x X dd yy p P D C J u <C-r> . ~ r a i A I o O R gi gp g_ ge <Esc> <Esc> <BS> <CR> <Tab> v V <C-v> gv
 	d c y > < = gU gu iw aw i( a( i" a" ip ap 2 3 iX ab <Del>
 	<C-n> <C-x> <C-p> <C-j> <C-k> "a "+ "- qa q @a @@ m a 'a \x60a <C-o> <C-i> <C-d> <C-u> <C-e> <C-y> zz zt
-	/x<CR> ?a<CR> :s/a/b/g<CR> :%s/x/yy/g<CR> :2<CR> :x/a/<CR> :undo<CR> é 日 \t`)
+	/x<CR> ?a<CR> :s/a/b/g<CR> :%s/x/yy/g<CR> :2<CR> :x/a/<CR> :undo<CR> :s/ab*//g<CR> :%s/[a-c]/\n/g<CR> :g/a/norm Ax<CR> :g/b/d<CR> :v/a/m0<CR> :g/^/m0<CR>
+	:sort<CR> :m0<CR> :m$<CR> :t.<CR> :j<CR> :2,3j!<CR> :><CR> :%<lt><CR> :norm dw<CR> :%norm .<CR> é 日 \t`)
 
 func fuzzText(r *rand.Rand) string {
 	parts := []string{"abc", " ", "\n", "\t", "(x)", "\"q\"", "日本", "é", "\r\n", "  ", "foo bar", "\n\n", "{", "}"}
@@ -52,7 +53,8 @@ func TestFuzzKeys(t *testing.T) {
 	if testing.Short() {
 		runs = 300
 	}
-	for seed := range runs {
+	for i := range runs {
+		seed := fuzzSeed + i
 		r := rand.New(rand.NewPCG(uint64(seed), 7))
 		src := fuzzText(r)
 		e := New(NewBuffer("f.go", text.FromBytes([]byte(src))))
@@ -99,6 +101,9 @@ func TestFuzzKeys(t *testing.T) {
 		}()
 	}
 }
+
+// fuzzSeed (VII_FUZZ_SEED) is the first seed, to explore new inputs.
+var fuzzSeed, _ = strconv.Atoi(os.Getenv("VII_FUZZ_SEED"))
 
 var fuzzRuns = func() int {
 	if n, err := strconv.Atoi(os.Getenv("VII_FUZZ")); err == nil {
