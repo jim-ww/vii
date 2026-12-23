@@ -16,9 +16,15 @@ func TestDetection(t *testing.T) {
 		"a/main.go": "go", "go.mod": "gomod", "x.templ": "templ", "app.tsx": "tsx",
 		"tsconfig.json": "jsonc", "p.json": "json", "docker-compose.yml": "dockercompose",
 		"ci.yaml": "yaml", "flake.nix": "nix", "Makefile": "make", "Dockerfile": "dockerfile",
-		"README.md": "markdown", "x.svelte": "svelte",
+		"README.md": "markdown", "x.svelte": "svelte", "notes.md.age": "markdown", "page.gohtml": "html", ".md": "",
 	} {
 		l := e.DetectLanguage(path, nil)
+		if want == "" {
+			if l != nil {
+				t.Errorf("%s: %v, want none", path, l.Name)
+			}
+			continue
+		}
 		if l == nil || l.Name != want {
 			t.Errorf("%s: %v, want %s", path, l, want)
 		}

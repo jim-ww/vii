@@ -100,11 +100,19 @@ func (e *Editor) DetectLanguage(path string, head []byte) *Language {
 			return l
 		}
 	}
-	ext := strings.ToLower(filepath.Ext(base))
+	// The longest matching extension wins, so ".md.age" beats ".age".
+	lower := strings.ToLower(base)
+	var best *Language
+	bestLen := 0
 	for _, l := range e.languages {
-		if ext != "" && slices.Contains(l.Extensions, ext) {
-			return l
+		for _, ext := range l.Extensions {
+			if len(ext) > bestLen && len(ext) < len(lower) && strings.HasSuffix(lower, ext) {
+				best, bestLen = l, len(ext)
+			}
 		}
+	}
+	if best != nil {
+		return best
 	}
 	if bytes.HasPrefix(head, []byte("#!")) {
 		line := string(head[2:])
