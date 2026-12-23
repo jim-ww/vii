@@ -139,3 +139,19 @@ func TestPatternAddress(t *testing.T) {
 		t.Fatalf(":'a,.d: %q", got)
 	}
 }
+
+func TestHyphenatedCommands(t *testing.T) {
+	e := newEditor(t, "|a-b\n")
+	ran := false
+	if err := e.Command(&Action{Name: "x-y", Fn: func(c *Context, _ int) { ran = true }}, "foo-bar"); err != nil {
+		t.Fatal(err)
+	}
+	typeKeys(t, e, ":foo-bar<CR>")
+	if !ran {
+		t.Fatalf(":foo-bar not run (%q)", e.Message())
+	}
+	typeKeys(t, e, ":s-a-x-<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "x-b\n" {
+		t.Fatalf(":s-a-x-: %q", got)
+	}
+}

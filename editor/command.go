@@ -109,10 +109,24 @@ func (e *Editor) execute(c *Context, line string) error {
 		}
 		e.keepVisual = false
 	}()
-	// Name: letters, or a single other character.
+	// Name: letters, or a single other character. Hyphenated names
+	// (lsp-info) are taken when registered, so :s-a-b- still works.
 	n := 0
 	for n < len(s) && unicode.IsLetter(rune(s[n])) {
 		n++
+	}
+	for m := n; m < len(s) && s[m] == '-'; {
+		k := m + 1
+		for k < len(s) && unicode.IsLetter(rune(s[k])) {
+			k++
+		}
+		if k == m+1 {
+			break
+		}
+		if _, ok := e.commands[s[:k]]; ok {
+			n = k
+		}
+		m = k
 	}
 	if n == 0 && len(s) > 0 && s[0] != ' ' {
 		n = 1
