@@ -78,6 +78,9 @@ func TestFuzzKeys(t *testing.T) {
 					e.Handle(k)
 				}
 				e.RunPosted()
+				if r.IntN(8) == 0 {
+					e.Render(NewGrid(1+r.IntN(40), 1+r.IntN(10))) // tiny screens too
+				}
 				e.Render(g)
 				checkInvariants(t, e, fmt.Sprintf("seed %d text %q keys %q", seed, src, strings.Join(keys, "")))
 				if e.Quitting() {
