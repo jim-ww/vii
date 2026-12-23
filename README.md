@@ -52,6 +52,7 @@ Measured with a 200×50 screen on a laptop CPU:
 | open a 1GB file from disk and draw | 2ms; first `G` (counts lines) 0.16s |
 | search a 1GB file | 0.8s |
 | keystroke in a 10MB single-line file | 1ms (wrapped) |
+| typing with 100 cursors + full redraw | 0.8ms (1000 cursors: 2.3ms) |
 | tree-sitter highlighting while typing | 2ms (100KB file), 7ms (1MB), in the background |
 | fuzzy filter 100k items | 3–9ms |
 
