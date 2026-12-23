@@ -188,7 +188,7 @@ func SearchHighlight(st Style) Decorator {
 	return func(c *Context, w *Window, visible Range) []Decoration {
 		e := c.e
 		st := Or(st, e.Theme.Search)
-		if e.lastPattern == "" {
+		if e.lastPattern == "" || e.searchHidden {
 			return nil
 		}
 		re, err := e.compileSearch(e.lastPattern)

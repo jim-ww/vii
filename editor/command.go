@@ -637,6 +637,7 @@ func timeTravel(c *Context, back bool) error {
 
 func (e *Editor) setSearch(pattern string, forward bool) {
 	e.lastPattern, e.searchForward = pattern, forward
+	e.searchHidden = false
 	e.Registers.Set('/', Register{Values: [][]byte{[]byte(pattern)}})
 }
 
@@ -647,6 +648,7 @@ func searchMotion(name string, reverse bool) *Motion {
 			c.Message("no previous pattern")
 			return p, false
 		}
+		e.searchHidden = false
 		re, err := e.compileSearch(e.lastPattern)
 		if err != nil {
 			c.Message("%v", err)

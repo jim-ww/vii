@@ -134,6 +134,7 @@ type Editor struct {
 	cmdHistory    []string
 	searchHistory []string
 	lastPattern   string
+	searchHidden  bool // :nohlsearch until the next search
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
 	suspend       bool

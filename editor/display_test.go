@@ -142,6 +142,14 @@ func TestSearchHighlight(t *testing.T) {
 	if !g.Cell(0, 0).Style.Bold || g.Cell(4, 0).Style.Bold || !g.Cell(10, 0).Style.Bold {
 		t.Fatal("search matches not highlighted")
 	}
+	typeKeys(t, e, ":noh<CR>")
+	if render(e, 20, 4).Cell(0, 0).Style.Bold {
+		t.Fatal(":noh kept the highlight")
+	}
+	typeKeys(t, e, "n")
+	if !render(e, 20, 4).Cell(0, 0).Style.Bold {
+		t.Fatal("n didn't bring the highlight back")
+	}
 }
 
 func TestLineDecoration(t *testing.T) {

@@ -144,7 +144,15 @@ var CmdSort = cmd("sort", func(c *Context) error {
 	return nil
 })
 
+// CmdNoHighlight hides the search highlight until the next search
+// (:nohlsearch).
+var CmdNoHighlight = cmd("no-highlight", func(c *Context) error {
+	c.e.searchHidden = true
+	return nil
+})
+
 func installExCommands(e *Editor, must func(error)) {
+	must(e.Command(CmdNoHighlight, "nohlsearch", "noh", "nohl"))
 	must(e.Command(CmdNormal, "normal", "norm"))
 	must(e.Command(CmdSort, "sort", "sor"))
 	must(e.Command(CmdCopyLines, "t", "copy", "co"))
