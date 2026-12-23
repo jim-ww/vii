@@ -155,3 +155,19 @@ func TestHyphenatedCommands(t *testing.T) {
 		t.Fatalf(":s-a-x-: %q", got)
 	}
 }
+
+func TestNormalCommand(t *testing.T) {
+	e := newEditor(t, "|a\nb\nc\n")
+	typeKeys(t, e, ":%norm A;<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "a;\nb;\nc;\n" {
+		t.Fatalf(":%%norm A;: %q", got)
+	}
+	typeKeys(t, e, ":2norm dd<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "a;\nc;\n" {
+		t.Fatalf(":2norm dd: %q", got)
+	}
+	typeKeys(t, e, "u")
+	if got := e.Window().Buffer().Text().String(); got != "a;\nb;\nc;\n" {
+		t.Fatalf("undo :norm: %q", got)
+	}
+}
