@@ -1,0 +1,601 @@
+package editor
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jim-ww/vii/text"
+)
+
+// Command line: ":[range]name[!] [args]". Commands are Actions registered
+// by name, so anything bindable to keys is also a command.
+
+// LineRange is a range of lines, 0-based and inclusive.
+type LineRange struct {
+	First, Last int64
+}
+
+// cmdArgs is what a command invocation passes beyond the Context.
+type Cmd struct {
+	args   string
+	bang   bool
+	lines  *LineRange
+	visual bool // run from visual mode; the selections are the target
+}
+
+// Command registers a under name and aliases for the command line.
+// Registering a taken name is an error.
+func (e *Editor) Command(a *Action, names ...string) error {
+	if e.commands == nil {
+		e.commands = make(map[string]*Action)
+	}
+	for _, n := range names {
+		if old, ok := e.commands[n]; ok {
+			return fmt.Errorf("command %q: already registered to %s", n, old.Name)
+		}
+	}
+	for _, n := range names {
+		e.commands[n] = a
+	}
+	return nil
+}
+
+// Args returns the command's argument text.
+func (c *Context) Args() string { return c.cmd.args }
+
+// Bang reports whether the command was given with "!".
+func (c *Context) Bang() bool { return c.cmd.bang }
+
+// Lines returns the line range given to the command, if any. From visual
+// mode it is the lines the selections cover.
+func (c *Context) Lines() (LineRange, bool) {
+	if c.cmd.lines == nil {
+		return LineRange{}, false
+	}
+	return *c.cmd.lines, true
+}
+
+// FromVisual reports whether the command was run from visual mode, in
+// which case it should act on the selections.
+func (c *Context) FromVisual() bool { return c.cmd.visual }
+
+// Execute runs a command line.
+func (e *Editor) Execute(line string) {
+	c := e.ctx()
+	c.Count = 0
+	e.Registers.Set(':', Register{Values: [][]byte{[]byte(line)}})
+	if err := e.execute(c, line); err != nil {
+		e.msg = err.Error()
+		e.failed = true
+	}
+	e.finish()
+}
+
+func (e *Editor) execute(c *Context, line string) error {
+	t := c.Text()
+	s := strings.TrimLeft(line, " :")
+	lines, rest, err := parseRange(c, s)
+	if err != nil {
+		return err
+	}
+	s = strings.TrimLeft(rest, " ")
+	visual := e.visual()
+	if lines == nil && visual {
+		sels := e.win.Selections()
+		first, _ := t.LineOf(sels[0].Start())
+		last, _ := t.LineOf(sels[len(sels)-1].End())
+		lines = &LineRange{first, last}
+	}
+	defer func() {
+		if e.visual() {
+			e.leaveVisual()
+		}
+	}()
+	// Name: letters, or a single other character.
+	n := 0
+	for n < len(s) && unicode.IsLetter(rune(s[n])) {
+		n++
+	}
+	if n == 0 && len(s) > 0 && s[0] != ' ' {
+		n = 1
+	}
+	name, s := s[:n], s[n:]
+	if name == "" {
+		if lines == nil {
+			return nil
+		}
+		// ":N" goes to a line.
+		start, err := t.LineStart(lines.Last)
+		if err != nil {
+			return err
+		}
+		e.win.SetSelections([]Selection{Cursor(firstNonBlank(t, start))}, 0)
+		return nil
+	}
+	a, ok := e.commands[name]
+	if !ok {
+		return fmt.Errorf("not a command: %s", name)
+	}
+	bang := strings.HasPrefix(s, "!")
+	if bang {
+		s = s[1:]
+	}
+	c.cmd = Cmd{args: strings.TrimSpace(s), bang: bang, lines: lines, visual: visual}
+	a.Fn(c, 0)
+	return nil
+}
+
+// parseRange parses an optional line range ("%", ".", "$", "N", "a,b",
+// with +N/-N offsets) at the start of s.
+func parseRange(c *Context, s string) (*LineRange, string, error) {
+	t := c.Text()
+	if strings.HasPrefix(s, "%") {
+		return &LineRange{0, lastLine(t)}, s[1:], nil
+	}
+	first, s, ok, err := parseAddress(c, s)
+	if err != nil || !ok {
+		return nil, s, err
+	}
+	last := first
+	if strings.HasPrefix(s, ",") {
+		var ok2 bool
+		last, s, ok2, err = parseAddress(c, s[1:])
+		if err != nil {
+			return nil, s, err
+		}
+		if !ok2 {
+			last = first
+		}
+	}
+	if first > last {
+		first, last = last, first
+	}
+	max := lastLine(t)
+	if first < 0 || last > max {
+		return nil, s, errors.New("invalid range")
+	}
+	return &LineRange{first, last}, s, nil
+}
+
+func parseAddress(c *Context, s string) (int64, string, bool, error) {
+	t := c.Text()
+	cur, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	var line int64
+	ok := true
+	switch {
+	case strings.HasPrefix(s, "."):
+		line, s = cur, s[1:]
+	case strings.HasPrefix(s, "$"):
+		line, s = lastLine(t), s[1:]
+	case len(s) > 0 && '0' <= s[0] && s[0] <= '9':
+		n := 0
+		for n < len(s) && '0' <= s[n] && s[n] <= '9' {
+			n++
+		}
+		v, err := strconv.ParseInt(s[:n], 10, 64)
+		if err != nil {
+			return 0, s, false, err
+		}
+		line, s = max(v-1, 0), s[n:]
+	case len(s) > 0 && (s[0] == '+' || s[0] == '-'):
+		line = cur
+	default:
+		ok = false
+	}
+	if !ok {
+		return 0, s, false, nil
+	}
+	for len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		sign := int64(1)
+		if s[0] == '-' {
+			sign = -1
+		}
+		s = s[1:]
+		n := 0
+		for n < len(s) && '0' <= s[n] && s[n] <= '9' {
+			n++
+		}
+		v := int64(1)
+		if n > 0 {
+			v, _ = strconv.ParseInt(s[:n], 10, 64)
+		}
+		line += sign * v
+		s = s[n:]
+	}
+	return line, s, true, nil
+}
+
+// lineSpanRange returns the byte range of whole lines lr.
+func lineSpanRange(t text.Text, lr LineRange) (Range, error) {
+	a, err := t.LineStart(lr.First)
+	if err != nil {
+		return Range{}, err
+	}
+	b, err := t.LineStart(lr.Last)
+	if err != nil {
+		return Range{}, err
+	}
+	return lineRange(t, a, b), nil
+}
+
+// currentLines returns the command's line range, or the cursor's line.
+func currentLines(c *Context) LineRange {
+	if lr, ok := c.Lines(); ok {
+		return lr
+	}
+	t := c.Text()
+	l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	return LineRange{l, l}
+}
+
+func cmd(name string, fn func(c *Context) error) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
+		if err := fn(c); err != nil {
+			c.Message("%v", err)
+			c.e.failed = true
+		}
+	}}
+}
+
+var errUnsaved = errors.New("unsaved changes (add ! to override)")
+
+var (
+	CmdWrite = cmd("write", func(c *Context) error {
+		return c.writeTo(c.Args())
+	})
+	CmdQuit = cmd("quit", func(c *Context) error {
+		if c.Buffer().Modified() && !c.Bang() {
+			return errUnsaved
+		}
+		c.Quit()
+		return nil
+	})
+	CmdWriteQuit = cmd("write-quit", func(c *Context) error {
+		if err := c.writeTo(c.Args()); err != nil {
+			return err
+		}
+		c.Quit()
+		return nil
+	})
+	CmdExit = cmd("exit", func(c *Context) error {
+		if b := c.Buffer(); b.Modified() || b.NewFile() {
+			if err := c.writeTo(c.Args()); err != nil {
+				return err
+			}
+		}
+		c.Quit()
+		return nil
+	})
+	CmdEdit = cmd("edit", func(c *Context) error {
+		path := c.Args()
+		b := c.Buffer()
+		if path == "" {
+			path = b.Path
+		}
+		if path == "" {
+			return errors.New("no file name")
+		}
+		if b.Modified() && !c.Bang() {
+			return errUnsaved
+		}
+		if c.e.FS == nil {
+			return errors.New("no file access")
+		}
+		nb, err := OpenBuffer(c.e.FS, path)
+		if err != nil {
+			return err
+		}
+		c.e.replaceBuffer(nb)
+		return nil
+	})
+	CmdSubstitute = cmd("substitute", func(c *Context) error { return substitute(c) })
+	CmdDelete     = cmd("delete", func(c *Context) error { return lineOperator(c, OpDelete) })
+	CmdYank       = cmd("yank", func(c *Context) error { return lineOperator(c, OpYank) })
+	CmdEarlier    = cmd("earlier", func(c *Context) error { return timeTravel(c, true) })
+	CmdLater      = cmd("later", func(c *Context) error { return timeTravel(c, false) })
+)
+
+// writeTo saves the buffer, or writes it to path if given. A buffer
+// without a file name takes path as its name.
+func (c *Context) writeTo(path string) error {
+	b := c.Buffer()
+	if path == "" || path == b.Path {
+		return c.Save()
+	}
+	if c.e.FS == nil {
+		return errors.New("no file access")
+	}
+	if b.Path == "" {
+		b.Path = path
+		return c.Save()
+	}
+	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
+		return fmt.Errorf("%s exists (add ! to override)", path)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return b.WriteTo(c.e.FS, path)
+}
+
+func lineOperator(c *Context, op *Operator) error {
+	r, err := lineSpanRange(c.Text(), currentLines(c))
+	if err != nil {
+		return err
+	}
+	saved := c.e.op
+	c.e.op = op
+	op.Fn(c, []Range{r}, true)
+	c.e.op = saved
+	return nil
+}
+
+// substitute implements :s/pattern/replacement/[g], with any delimiter.
+func substitute(c *Context) error {
+	pat, rep, flags, err := splitSubstitute(c.Args())
+	if err != nil {
+		return err
+	}
+	if pat == "" {
+		pat = c.e.lastPattern
+	}
+	if pat == "" {
+		return errors.New("no previous pattern")
+	}
+	re, err := compilePattern(pat)
+	if err != nil {
+		return err
+	}
+	c.e.setSearch(pat, true)
+	global := strings.Contains(flags, "g")
+	t := c.Text()
+	var scopes []Range
+	if c.FromVisual() && c.e.mode == c.e.Visual {
+		ranges, _ := c.e.selectionRanges()
+		scopes = ranges
+	} else {
+		r, err := lineSpanRange(t, currentLines(c))
+		if err != nil {
+			return err
+		}
+		scopes = []Range{r}
+	}
+	var edits []edit
+	prevLine := int64(-1)
+	for _, scope := range scopes {
+		err := eachMatch(t, re, scope.Start, scope.End, func(r Range) bool {
+			if r.End > scope.End {
+				return true
+			}
+			line, _ := t.LineOf(r.Start)
+			if !global && line == prevLine {
+				return true
+			}
+			prevLine = line
+			// Expand with the match's groups, matching on its line.
+			ls := lineStart(t, r.Start)
+			le := max(lineEnd(t, r.End), r.End)
+			src, err := t.Bytes(ls, le-ls)
+			if err != nil {
+				return false
+			}
+			m := re.FindSubmatchIndex(src[r.Start-ls:])
+			if m == nil {
+				return true
+			}
+			for i := range m {
+				if m[i] >= 0 {
+					m[i] += int(r.Start - ls)
+				}
+			}
+			edits = append(edits, edit{R: r, Ins: expandReplacement(rep, src, m), Cursor: lineStart(t, r.Start)})
+			return true
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if len(edits) == 0 {
+		return fmt.Errorf("pattern not found: %s", pat)
+	}
+	pos := applyEdits(c, edits)
+	last := pos[len(pos)-1]
+	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), last))}, 0)
+	if len(edits) > 1 {
+		c.Message("%d substitutions", len(edits))
+	}
+	return nil
+}
+
+// splitSubstitute splits "/pat/rep/flags"; the first character is the
+// delimiter, which a backslash escapes.
+func splitSubstitute(s string) (pat, rep, flags string, err error) {
+	if s == "" {
+		return "", "", "", errors.New("usage: s/pattern/replacement/[g]")
+	}
+	d := s[0]
+	var parts []string
+	var cur strings.Builder
+	for i := 1; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && s[i+1] == d:
+			cur.WriteByte(d)
+			i++
+		case s[i] == d && len(parts) < 2:
+			parts = append(parts, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteByte(s[i])
+		}
+	}
+	parts = append(parts, cur.String())
+	for len(parts) < 3 {
+		parts = append(parts, "")
+	}
+	return parts[0], parts[1], parts[2], nil
+}
+
+// timeTravel implements :earlier/:later N (states), Ns, Nm, Nh.
+func timeTravel(c *Context, back bool) error {
+	arg := c.Args()
+	if arg == "" {
+		arg = "1"
+	}
+	if n, err := strconv.Atoi(arg); err == nil {
+		f := c.Buffer().Forward
+		if back {
+			f = c.Buffer().Back
+		}
+		for range n {
+			if _, ok := f(); !ok {
+				break
+			}
+		}
+		return nil
+	}
+	d, err := time.ParseDuration(arg)
+	if err != nil {
+		return fmt.Errorf("invalid time: %s", arg)
+	}
+	b := c.Buffer()
+	b.Commit()
+	var edits []text.Edit
+	if back {
+		edits = b.hist.Earlier(d)
+	} else {
+		edits = b.hist.Later(d)
+	}
+	b.text = b.hist.Text()
+	b.changed(edits...)
+	return nil
+}
+
+// Search.
+
+func (e *Editor) setSearch(pattern string, forward bool) {
+	e.lastPattern, e.searchForward = pattern, forward
+	e.Registers.Set('/', Register{Values: [][]byte{[]byte(pattern)}})
+}
+
+func searchMotion(name string, reverse bool) *Motion {
+	return &Motion{Name: name, Fn: func(c *Context, p Pos, _ int) (Pos, bool) {
+		e := c.e
+		if e.lastPattern == "" {
+			c.Message("no previous pattern")
+			return p, false
+		}
+		re, err := compilePattern(e.lastPattern)
+		if err != nil {
+			c.Message("%v", err)
+			return p, false
+		}
+		forward := e.searchForward != reverse
+		search := searchForward
+		if !forward {
+			search = searchBackward
+		}
+		n := max(c.Count, 1)
+		off := p.Off
+		for range n {
+			r, ok, wrapped, err := search(c.Text(), re, off)
+			if err != nil {
+				c.Message("%v", err)
+				return p, false
+			}
+			if !ok {
+				c.Message("pattern not found: %s", e.lastPattern)
+				return p, false
+			}
+			if wrapped {
+				if forward {
+					c.Message("search hit BOTTOM, continuing at TOP")
+				} else {
+					c.Message("search hit TOP, continuing at BOTTOM")
+				}
+			}
+			off = r.Start
+		}
+		return Pos{off, -1}, true
+	}}
+}
+
+var (
+	MotionSearchNext = searchMotion("search-next", false)
+	MotionSearchPrev = searchMotion("search-prev", true)
+)
+
+func searchPrompt(forward bool) *Action {
+	prefix := "/"
+	if !forward {
+		prefix = "?"
+	}
+	return &Action{Name: "search", NoRepeat: true, Fn: func(c *Context, _ int) {
+		c.Prompt(prefix, &c.e.searchHistory, func(c *Context, pattern string) {
+			if pattern == "" {
+				pattern = c.e.lastPattern
+			}
+			if _, err := compilePattern(pattern); err != nil {
+				c.Message("%v", err)
+				return
+			}
+			c.e.setSearch(pattern, forward)
+			c.e.move(c, MotionSearchNext)
+		})
+	}}
+}
+
+// searchWord searches for the word under the cursor (* and #).
+func searchWord(forward bool) *Action {
+	return &Action{Name: "search-word", NoRepeat: true, Fn: func(c *Context, count int) {
+		t := c.Text()
+		r := wordObject(t, c.Window().Selections()[c.Window().Primary()].Head, false)
+		w, err := t.Bytes(r.Start, r.End-r.Start)
+		if err != nil || len(strings.TrimSpace(string(w))) == 0 {
+			c.Message("no word under cursor")
+			return
+		}
+		pat := regexp.QuoteMeta(string(w))
+		if rr, _ := runeAt(t, r.Start); class(rr) == classWord {
+			pat = `\b` + pat + `\b`
+		}
+		c.e.setSearch(pat, forward)
+		c.Count = count
+		c.e.move(c, MotionSearchNext)
+	}}
+}
+
+var (
+	ActionCommandLine  = &Action{Name: "command-line", NoRepeat: true, Fn: func(c *Context, _ int) { c.Prompt(":", &c.e.cmdHistory, func(c *Context, s string) { c.e.Execute(s) }) }}
+	ActionSearch       = searchPrompt(true)
+	ActionSearchBack   = searchPrompt(false)
+	ActionSearchWord   = searchWord(true)
+	ActionSearchWordBk = searchWord(false)
+)
+
+func installCommands(e *Editor, must func(error)) {
+	must(e.Command(CmdWrite, "w", "write"))
+	must(e.Command(CmdQuit, "q", "quit"))
+	must(e.Command(CmdWriteQuit, "wq"))
+	must(e.Command(CmdExit, "x", "xit", "exit"))
+	must(e.Command(CmdEdit, "e", "edit"))
+	must(e.Command(CmdSubstitute, "s", "substitute"))
+	must(e.Command(CmdDelete, "d", "delete"))
+	must(e.Command(CmdYank, "y", "yank"))
+	must(e.Command(CmdEarlier, "earlier"))
+	must(e.Command(CmdLater, "later"))
+	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
+		for keys, a := range map[string]*Action{
+			":": ActionCommandLine, "/": ActionSearch, "?": ActionSearchBack,
+			"*": ActionSearchWord, "#": ActionSearchWordBk,
+		} {
+			must(m.Keys.Bind(keys, a))
+		}
+	}
+	must(e.Motion("n", MotionSearchNext))
+	must(e.Motion("N", MotionSearchPrev))
+}

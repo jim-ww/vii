@@ -34,6 +34,8 @@ type Editor struct {
 	// head, operators act on the selections.
 	Visual     *Mode
 	VisualLine *Mode
+	// Prompt edits a line on the message line (":", "/", package prompts).
+	Prompt *Mode
 
 	// FS is used to read and write files; nil means no file access.
 	FS FS
@@ -79,6 +81,13 @@ type Editor struct {
 
 	lastFind   find // for ; and ,
 	fromVisual bool // the command left visual mode
+
+	prompt        *prompt
+	commands      map[string]*Action
+	cmdHistory    []string
+	searchHistory []string
+	lastPattern   string
+	searchForward bool
 }
 
 // New returns an editor showing b, with the standard modes and keys.
@@ -89,6 +98,7 @@ func New(b *Buffer) *Editor {
 		Pending:    &Mode{Name: "PENDING", Grammar: true},
 		Visual:     &Mode{Name: "VISUAL", Grammar: true},
 		VisualLine: &Mode{Name: "VISUAL LINE", Grammar: true},
+		Prompt:     &Mode{Name: "PROMPT", Fallback: promptKey, Cursor: CursorBar},
 	}
 	e.mode = e.Normal
 	e.Indent = "\t"
@@ -158,7 +168,24 @@ func (e *Editor) Operator(keys string, o *Operator) error {
 	return nil
 }
 
-func (e *Editor) visual() bool { return e.mode == e.Visual || e.mode == e.VisualLine }
+// visual reports whether visual mode is active, including under a
+// prompt opened from it.
+func (e *Editor) visual() bool {
+	m := e.mode
+	if m == e.Prompt && e.prompt != nil {
+		m = e.prompt.from
+	}
+	return m == e.Visual || m == e.VisualLine
+}
+
+// replaceBuffer shows b in the window instead of the current buffer,
+// which is closed.
+func (e *Editor) replaceBuffer(b *Buffer) {
+	old := e.win.buf
+	e.win.Close()
+	old.Close()
+	e.win = NewWindow(b)
+}
 
 // Recording returns the register a macro is being recorded into, 0 if
 // none.
@@ -674,6 +701,7 @@ type Context struct {
 	e *Editor
 	// Count is the count typed before the command, 0 if none.
 	Count int
+	cmd   Cmd
 }
 
 // Window returns the current window.

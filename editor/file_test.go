@@ -1,0 +1,90 @@
+package editor
+
+import (
+	"bytes"
+	"io"
+	"io/fs"
+	"testing"
+)
+
+type memFile struct{ *bytes.Reader }
+
+func (f memFile) Close() error { return nil }
+
+type memFS map[string][]byte
+
+func (m memFS) Open(path string) (File, error) {
+	b, ok := m[path]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return memFile{bytes.NewReader(b)}, nil
+}
+
+func (m memFS) Save(path string, write func(io.Writer) error) error {
+	var buf bytes.Buffer
+	if err := write(&buf); err != nil {
+		return err
+	}
+	m[path] = buf.Bytes()
+	return nil
+}
+
+func openTest(t *testing.T, fsys memFS, path string) *Editor {
+	t.Helper()
+	b, err := OpenBuffer(fsys, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := New(b)
+	e.FS = fsys
+	return e
+}
+
+func TestWriteCommands(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("hello\n")}
+	e := openTest(t, fsys, "a.txt")
+	typeKeys(t, e, "x:w<CR>")
+	if string(fsys["a.txt"]) != "ello\n" || e.Window().Buffer().Modified() {
+		t.Fatalf(":w: %q modified=%v", fsys["a.txt"], e.Window().Buffer().Modified())
+	}
+	typeKeys(t, e, ":w b.txt<CR>")
+	if string(fsys["b.txt"]) != "ello\n" || e.Window().Buffer().Path != "a.txt" {
+		t.Fatalf(":w b.txt: %q path %q", fsys["b.txt"], e.Window().Buffer().Path)
+	}
+	typeKeys(t, e, ":w b.txt<CR>")
+	if e.Message() == "" {
+		t.Fatal(":w over existing file without !: no error")
+	}
+	typeKeys(t, e, "x:wq<CR>")
+	if !e.Quitting() || string(fsys["a.txt"]) != "llo\n" {
+		t.Fatalf(":wq: quitting=%v %q", e.Quitting(), fsys["a.txt"])
+	}
+}
+
+func TestEditCommand(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("a\n"), "b.txt": []byte("b\n")}
+	e := openTest(t, fsys, "a.txt")
+	typeKeys(t, e, "x:e b.txt<CR>")
+	if e.Window().Buffer().Path != "a.txt" {
+		t.Fatal(":e with unsaved changes switched buffers")
+	}
+	typeKeys(t, e, ":e! b.txt<CR>")
+	if b := e.Window().Buffer(); b.Path != "b.txt" || b.Text().String() != "b\n" {
+		t.Fatalf(":e! b.txt: %q %q", b.Path, b.Text())
+	}
+	typeKeys(t, e, "x:e!<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "b\n" {
+		t.Fatalf(":e! reload: %q", got)
+	}
+}
+
+func TestExitWritesOnlyWhenModified(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("a\n")}
+	e := openTest(t, fsys, "a.txt")
+	delete(fsys, "a.txt")
+	typeKeys(t, e, ":x<CR>")
+	if _, ok := fsys["a.txt"]; ok || !e.Quitting() {
+		t.Fatal(":x wrote an unmodified buffer")
+	}
+}

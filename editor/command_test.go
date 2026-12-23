@@ -1,0 +1,109 @@
+package editor
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jim-ww/vii/text"
+)
+
+func TestCommandLine(t *testing.T) {
+	tests := []struct {
+		name, in, keys, want string
+	}{
+		{"goto line", "|a\nb\n  c", ":3<CR>", "a\nb\n  |c"},
+		{"s", "|foo foo\nfoo", ":s/foo/bar/<CR>", "|bar foo\nfoo"},
+		{"s g", "|foo foo\nfoo", ":s/foo/bar/g<CR>", "|bar bar\nfoo"},
+		{"%s", "|foo\nx\nfoo", ":%s/foo/bar/<CR>", "bar\nx\n|bar"},
+		{"range s", "|a\na\na", ":2,3s/a/b/<CR>", "a\nb\n|b"},
+		{"s groups", "|key=value", `:s/(\w+)=(\w+)/\2=\1 &/<CR>`, "|value=key key=value"},
+		{"s delimiter", "|a/b", ":s#/#-#<CR>", "|a-b"},
+		{"s newline", "|a,b", `:s/,/\n/<CR>`, "|a\nb"},
+		{"s visual", "|a\na\na", "Vj:s/a/b/<CR>", "b\n|b\na"},
+		{"s visual charwise", "|aaa aaa", "vll:s/a/b/g<CR>", "|bbb aaa"},
+		{"d range", "|a\nb\nc", ":1,2d<CR>", "|c"},
+		{"d current", "a\n|b\nc", ":d<CR>", "a\n|c"},
+		{"relative range", "|a\nb\nc\nd", ":.,+2d<CR>", "|d"},
+		{"$", "|a\nb\nc", ":$<CR>", "a\nb\n|c"},
+		{"cancel", "|a", ":s/a/b/<Esc>", "|a"},
+		{"backspace closes", "|a", ":<BS>x", "|"},
+		{"search", "|foo bar foo", "/foo<CR>", "foo bar |foo"},
+		{"search wraps", "foo bar |foo", "/foo<CR>", "|foo bar foo"},
+		{"n", "|a x a x a", "/x<CR>n", "a x a |x a"},
+		{"N", "|a x a x a", "/x<CR>nN", "a |x a x a"},
+		{"?", "a x a x |a", "?x<CR>", "a x a |x a"},
+		{"regex", "|foo1 foo22", `/o\d{2}<CR>`, "foo1 fo|o22"},
+		{"line anchor", "|xa\na", "/^a<CR>", "xa\n|a"},
+		{"*", "|foo foobar foo", "*", "foo foobar |foo"},
+		{"#", "foo foobar |foo", "#", "|foo foobar foo"},
+		{"d/", "|abc def", "/d<CR>d0", "|def"},
+		{"search history", "|a b a b", "/b<CR>/<Up><CR>", "a b a |b"},
+		{"v search extends", "|abc", "v/c<CR>d", "|"},
+		{"<C-r> register", "|foo bar", `yiw:s/<C-r>"/x/<CR>`, "|x bar"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEditor(t, tt.in)
+			typeKeys(t, e, tt.keys)
+			if got := formatState(e); got != tt.want {
+				t.Errorf("%q + %s = %q, want %q (msg %q)", tt.in, tt.keys, got, tt.want, e.Message())
+			}
+			if e.Mode() != e.Normal {
+				t.Errorf("mode %s, want NORMAL", e.Mode().Name)
+			}
+		})
+	}
+}
+
+func TestCommandErrors(t *testing.T) {
+	e := newEditor(t, "|a")
+	typeKeys(t, e, ":nope<CR>")
+	if !strings.Contains(e.Message(), "not a command") {
+		t.Fatalf("message %q", e.Message())
+	}
+	typeKeys(t, e, "x:q<CR>")
+	if e.Quitting() || !strings.Contains(e.Message(), "unsaved") {
+		t.Fatalf("quit with changes: quitting=%v msg=%q", e.Quitting(), e.Message())
+	}
+	typeKeys(t, e, ":q!<CR>")
+	if !e.Quitting() {
+		t.Fatal(":q! did not quit")
+	}
+	e = newEditor(t, "|a")
+	typeKeys(t, e, "/zzz<CR>")
+	if !strings.Contains(e.Message(), "not found") {
+		t.Fatalf("message %q", e.Message())
+	}
+	typeKeys(t, e, ":s/(/x/<CR>")
+	if !strings.Contains(e.Message(), "error parsing") {
+		t.Fatalf("message %q", e.Message())
+	}
+}
+
+func TestCommandRegistration(t *testing.T) {
+	e := New(NewBuffer("", text.FromBytes(nil)))
+	if err := e.Command(&Action{Name: "mine"}, "w"); err == nil {
+		t.Fatal("taking :w: no error")
+	}
+	called := ""
+	a := &Action{Name: "hello", Fn: func(c *Context, _ int) { called = c.Args() + "|" + map[bool]string{true: "!"}[c.Bang()] }}
+	if err := e.Command(a, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	e.Execute("hello! world")
+	if called != "world|!" {
+		t.Fatalf("called %q", called)
+	}
+}
+
+func TestPromptRender(t *testing.T) {
+	e := newEditor(t, "|a")
+	typeKeys(t, e, ":abc<Left>")
+	g := render(e, 20, 4)
+	if got := strings.Split(g.String(), "\n")[3]; got != ":abc" {
+		t.Fatalf("prompt row %q", got)
+	}
+	if g.CursorX != 3 || g.CursorY != 3 {
+		t.Fatalf("cursor %d,%d", g.CursorX, g.CursorY)
+	}
+}

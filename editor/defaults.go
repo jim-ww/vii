@@ -705,6 +705,8 @@ func installDefaults(e *Editor) {
 		must(e.Operator(keys, op))
 	}
 	installVisual(e, must)
+	installPrompt(e, must)
+	installCommands(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,

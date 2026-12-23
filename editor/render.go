@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
 	"github.com/rivo/uniseg"
@@ -121,8 +122,28 @@ func (e *Editor) Render(g *Grid) {
 	w.scroll(g.W, textH)
 	e.renderText(g, textH)
 	e.renderStatus(g, textH)
-	g.put(0, g.H-1, g.W, e.msg, Style{})
 	g.Cursor = e.Mode().Cursor
+	if p := e.prompt; p != nil {
+		e.renderPrompt(g, p)
+		return
+	}
+	g.put(0, g.H-1, g.W, e.msg, Style{})
+}
+
+// renderPrompt draws the prompt on the message line, scrolled so its
+// cursor is visible, and puts the terminal cursor there.
+func (e *Editor) renderPrompt(g *Grid, p *prompt) {
+	before := p.prefix + string(p.text[:p.cursor])
+	w := uniseg.StringWidth(before)
+	skip := 0
+	for w >= g.W && skip < len(before) {
+		_, size := utf8.DecodeRuneInString(before[skip:])
+		skip += size
+		w = uniseg.StringWidth(before[skip:])
+	}
+	line := (p.prefix + string(p.text))[skip:]
+	g.put(0, g.H-1, g.W, line, Style{})
+	g.CursorX, g.CursorY = min(uniseg.StringWidth(before[skip:]), g.W-1), g.H-1
 }
 
 // scroll keeps the primary cursor visible in a w×h text area.

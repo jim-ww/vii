@@ -51,6 +51,8 @@ func DefaultRegisterPolicy(op RegisterOp) rune {
 //	_      black hole
 //	.      last inserted text (read-only)
 //	%      current file name (read-only)
+//	:      last command line
+//	/      last search pattern
 type Registers struct {
 	Clipboard Clipboard
 	Policy    RegisterPolicy
@@ -63,7 +65,7 @@ type Registers struct {
 
 // Valid reports whether name is a register name.
 func (rs *Registers) Valid(name rune) bool {
-	return name == '"' || name == '0' || name == '-' || name == '_' || name == '.' || name == '%' ||
+	return name == '"' || name == '0' || name == '-' || name == '_' || name == '.' || name == '%' || name == ':' || name == '/' ||
 		'a' <= name && name <= 'z' || 'A' <= name && name <= 'Z'
 }
 

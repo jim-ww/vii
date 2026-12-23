@@ -60,6 +60,16 @@ func (b *Buffer) Save(fsys FS) error {
 	return nil
 }
 
+// WriteTo writes the buffer to path without changing its file name or
+// saved state.
+func (b *Buffer) WriteTo(fsys FS, path string) error {
+	t := b.Text()
+	return fsys.Save(path, func(w io.Writer) error {
+		_, err := io.Copy(w, io.NewSectionReader(t, 0, t.Size()))
+		return err
+	})
+}
+
 // Close releases the buffer's files. The buffer must not be used after.
 func (b *Buffer) Close() error {
 	var errs []error
