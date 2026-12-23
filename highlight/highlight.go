@@ -181,11 +181,15 @@ type Config struct {
 	Margin int64
 	// Delay is how long to wait after an edit before highlighting again.
 	Delay time.Duration
+	// SlowMaxSize and SlowMargin replace MaxSize and Margin for engines
+	// that highlight from scratch every time (chroma): larger files are
+	// highlighted around the visible part only.
+	SlowMaxSize, SlowMargin int64
 }
 
 // Defaults returns a configuration using engine.
 func Defaults(engine Engine) Config {
-	return Config{Engine: engine, MaxSize: 4 << 20, Margin: 64 << 10, Delay: 15 * time.Millisecond}
+	return Config{Engine: engine, MaxSize: 4 << 20, Margin: 64 << 10, Delay: 15 * time.Millisecond, SlowMaxSize: 64 << 10, SlowMargin: 16 << 10}
 }
 
 // state is a buffer's highlighting.
@@ -254,7 +258,7 @@ func (h *highlighter) start(e *editor.Editor, b *editor.Buffer) {
 			return
 		}
 	}
-	if b.Text().Size() <= h.cfg.MaxSize {
+	if b.Text().Size() <= h.slowMax() {
 		st.whole = true
 		h.run(e, b, editor.Range{Start: 0, End: b.Text().Size()})
 	}
@@ -295,7 +299,7 @@ func (h *highlighter) event(c *editor.Context, ev editor.Event) {
 			})
 			return
 		}
-		st.whole = b.Text().Size() <= h.cfg.MaxSize
+		st.whole = b.Text().Size() <= h.slowMax()
 		c.Debounce("highlight", h.cfg.Delay, func(c *editor.Context) {
 			if h.states[b] != st {
 				return
@@ -443,8 +447,9 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 		}
 	} else if !st.whole && (vis.Start < st.region.Start || vis.End > st.region.End) && st.requested == (editor.Range{}) {
 		t := b.Text()
-		start := editor.LineStart(t, max(vis.Start-h.cfg.Margin, 0))
-		h.run(c.Editor(), b, editor.Range{Start: start, End: min(vis.End+h.cfg.Margin, t.Size())})
+		m := h.slowMargin()
+		start := editor.LineStart(t, max(vis.Start-m, 0))
+		h.run(c.Editor(), b, editor.Range{Start: start, End: min(vis.End+m, t.Size())})
 	}
 	palette := h.cfg.Palette
 	if palette == nil {
@@ -479,4 +484,19 @@ func (h *highlighter) Spans(b *editor.Buffer) []Span {
 		return slices.Clone(st.spans)
 	}
 	return nil
+}
+
+// slowMax and slowMargin are the limits for engines without sessions.
+func (h *highlighter) slowMax() int64 {
+	if h.cfg.SlowMaxSize > 0 {
+		return min(h.cfg.SlowMaxSize, h.cfg.MaxSize)
+	}
+	return h.cfg.MaxSize
+}
+
+func (h *highlighter) slowMargin() int64 {
+	if h.cfg.SlowMargin > 0 {
+		return h.cfg.SlowMargin
+	}
+	return h.cfg.Margin
 }
