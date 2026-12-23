@@ -54,19 +54,19 @@ func TestPositions(t *testing.T) {
 
 func TestSnippets(t *testing.T) {
 	for in, want := range map[string]struct {
-		text   string
-		cursor int
+		text      string
+		cursor, n int
 	}{
-		"fmt.Println(${1:a}, $2)$0":   {"fmt.Println(a, )", 12},
-		"func ${1:name}() {\n\t$0\n}": {"func name() {\n\t\n}", 5},
-		"${1|one,two|}":               {"one", 0},
-		"plain":                       {"plain", -1},
-		`a\$b$0`:                      {"a$b", 3},
-		"${TM_FILENAME:x}$0":          {"x", 1},
+		"fmt.Println(${1:a}, $2)$0":   {"fmt.Println(a, )", 12, 1},
+		"func ${1:name}() {\n\t$0\n}": {"func name() {\n\t\n}", 5, 4},
+		"${1|one,two|}":               {"one", 0, 0},
+		"plain":                       {"plain", -1, 0},
+		`a\$b$0`:                      {"a$b", 3, 0},
+		"${TM_FILENAME:x}$0":          {"x", 1, 0},
 	} {
-		got, cur := expandSnippet(in)
-		if got != want.text || cur != want.cursor {
-			t.Errorf("expandSnippet(%q) = %q, %d; want %q, %d", in, got, cur, want.text, want.cursor)
+		got, cur, n := expandSnippet(in)
+		if got != want.text || cur != want.cursor || n != want.n {
+			t.Errorf("expandSnippet(%q) = %q, %d, %d; want %q, %d, %d", in, got, cur, n, want.text, want.cursor, want.n)
 		}
 	}
 }
@@ -310,6 +310,11 @@ func TestFakeServer(t *testing.T) {
 	head := e.Window().Selections()[0].Head
 	if c, _ := b.Text().Bytes(head, 1); string(c) != "a" {
 		t.Fatalf("cursor on %q, want the placeholder a", c)
+	}
+	// Typing replaces the placeholder.
+	press(t, e, "xy")
+	if got := b.Text().String(); !strings.Contains(got, "Println(xy)") {
+		t.Fatalf("typing over the placeholder: %q", got)
 	}
 	press(t, e, "<Esc>")
 

@@ -124,9 +124,9 @@ func (l *LSP) acceptCompletion(c *editor.Context, cl *client, it CompletionItem,
 		newText = te.NewText
 		from = min(toOffset(t, te.Range.Start, cl.enc), head)
 	}
-	cursor := -1
+	cursor, placeholder := -1, 0
 	if it.InsertTextFormat == 2 {
-		newText, cursor = expandSnippet(newText)
+		newText, cursor, placeholder = expandSnippet(newText)
 	}
 	changes := []editor.Change{{Off: from, Del: head - from, Ins: []byte(newText)}}
 	// Additional edits (imports) are in request-time coordinates, which
@@ -152,15 +152,20 @@ func (l *LSP) acceptCompletion(c *editor.Context, cl *client, it CompletionItem,
 		pos = from + shift + int64(cursor)
 	}
 	c.Window().SetSelections([]editor.Selection{editor.Cursor(pos)}, 0)
+	if cursor >= 0 && placeholder > 0 {
+		// Typing replaces the placeholder's default text.
+		c.ReplaceOnType(editor.Range{Start: pos, End: pos + int64(placeholder)})
+	}
 }
 
 // expandSnippet turns LSP snippet syntax into plain text: placeholders
 // keep their default text, choices their first option, variables are
-// dropped. It returns the text and the offset of the first tabstop ($1,
-// else $0), or -1.
-func expandSnippet(s string) (string, int) {
+// dropped. It returns the text, the offset of the first tabstop ($1,
+// else $0) or -1, and the length of its placeholder text.
+func expandSnippet(s string) (string, int, int) {
 	var out strings.Builder
 	stops := map[int]int{}
+	ends := map[int]int{}
 	var parse func(s string, depth int) string
 	parse = func(s string, depth int) string {
 		for i := 0; i < len(s); i++ {
@@ -195,6 +200,9 @@ func expandSnippet(s string) (string, int) {
 					switch {
 					case strings.HasPrefix(rest, ":"):
 						parse(rest[1:], depth+1)
+						if _, ok := ends[n]; !ok {
+							ends[n] = out.Len()
+						}
 					case strings.HasPrefix(rest, "|"):
 						opt, _, _ := strings.Cut(strings.TrimSuffix(rest[1:], "|"), ",")
 						out.WriteString(opt)
@@ -210,13 +218,16 @@ func expandSnippet(s string) (string, int) {
 		return ""
 	}
 	parse(s, 0)
-	cursor := -1
+	cursor, n := -1, 0
 	if p, ok := stops[1]; ok {
 		cursor = p
+		if e, ok := ends[1]; ok && e > p {
+			n = e - p
+		}
 	} else if p, ok := stops[0]; ok {
 		cursor = p
 	}
-	return out.String(), cursor
+	return out.String(), cursor, n
 }
 
 // matchingBrace returns the index of the } closing the { at open.
