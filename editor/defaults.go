@@ -418,6 +418,12 @@ func opYank(c *Context, ranges []Range, linewise bool) {
 	t := c.Text()
 	sels := c.Window().Selections()
 	for i, s := range sels {
+		// A charwise yank after the cursor (an object found ahead, like
+		// ya( outside parentheses) moves there too.
+		if !linewise && len(ranges) == len(sels) && ranges[i].Start > s.Head {
+			sels[i] = Cursor(ranges[i].Start)
+			continue
+		}
 		for _, r := range ranges {
 			if r.Start > s.Head || s.Head > r.End {
 				continue
@@ -772,7 +778,7 @@ func installDefaults(e *Editor) {
 	}{
 		{'(', ')', "b"}, {'[', ']', ""}, {'{', '}', "B"}, {'<', '>', ""},
 	} {
-		in, around := bracketObject(br.open, br.close, false), bracketObject(br.open, br.close, true)
+		in, around := bracketObject(br.open, br.close, false, true), bracketObject(br.open, br.close, true, true)
 		for _, k := range []string{string(br.open), string(br.close), br.alias} {
 			if k == "" {
 				continue

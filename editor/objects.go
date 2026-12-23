@@ -274,14 +274,17 @@ func isBlank(b int) bool { return b == ' ' || b == '\t' }
 // QuoteObject returns the text object for a quote character.
 func QuoteObject(q byte, around bool) *TextObject { return quoteObject(q, around) }
 
-// BracketObject returns the text object for a bracket pair.
+// BracketObject returns the text object for the bracket pair around the
+// cursor (the core's i( and a( also take the next pair when not inside
+// one).
 func BracketObject(open, close byte, around bool) *TextObject {
-	return bracketObject(open, close, around)
+	return bracketObject(open, close, around, false)
 }
 
-// bracketObject selects the count-th enclosing pair of open/close. Inner
-// objects spanning lines leave the brackets' own lines intact.
-func bracketObject(open, close byte, around bool) *TextObject {
+// bracketObject selects the count-th enclosing pair of open/close, or
+// with ahead the next pair when the cursor is in none. Inner objects
+// spanning lines leave the brackets' own lines intact.
+func bracketObject(open, close byte, around, ahead bool) *TextObject {
 	name := "inner-"
 	if around {
 		name = "a-"
@@ -290,8 +293,12 @@ func bracketObject(open, close byte, around bool) *TextObject {
 		t := c.Text()
 		pos := s.Head
 		var o int64 = -1
-		for range n {
+		for i := range n {
 			o = enclosingOpen(t, pos, open, close)
+			if o < 0 && i == 0 && ahead {
+				// Not inside a pair: the next one, as in vim.
+				o = nextOpen(t, s.Head, open, close)
+			}
 			if o < 0 {
 				return Range{}, false
 			}
@@ -320,6 +327,34 @@ func bracketObject(open, close byte, around bool) *TextObject {
 
 // enclosingOpen returns the unmatched open bracket at or before off, or -1.
 // A cursor on a close bracket belongs to the pair it closes.
+// nextOpen returns the next open bracket after off with a match, within
+// a bounded distance.
+func nextOpen(t text.Text, off int64, open, close byte) int64 {
+	const limit = 1 << 20
+	end := min(t.Size(), off+limit)
+	buf := make([]byte, 0)
+	for at := off; at < end; {
+		n := min(int64(32<<10), end-at)
+		if int64(cap(buf)) < n {
+			buf = make([]byte, n)
+		}
+		b := buf[:n]
+		k, _ := t.ReadAt(b, at)
+		for i := 0; i < k; i++ {
+			if b[i] == open {
+				if _, ok := matchPair(t, at+int64(i), open, close, true); ok {
+					return at + int64(i)
+				}
+			}
+		}
+		at += int64(k)
+		if k == 0 {
+			break
+		}
+	}
+	return -1
+}
+
 func enclosingOpen(t text.Text, off int64, open, close byte) int64 {
 	if off < 0 {
 		return -1

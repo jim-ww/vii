@@ -65,3 +65,16 @@ func TestParagraphWhitespaceLines(t *testing.T) {
 		t.Fatalf("dap: %q", got)
 	}
 }
+
+func TestBracketObjectAhead(t *testing.T) {
+	e := newEditor(t, "|x\nf(a, b) g(c)\n")
+	typeKeys(t, e, "ci(z<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "x\nf(z) g(c)\n" {
+		t.Fatalf("ci( ahead: %q", got)
+	}
+	e = newEditor(t, "|x (a)\n")
+	typeKeys(t, e, "ya(")
+	if h := e.Window().Selections()[0].Head; h != 2 {
+		t.Fatalf("ya( ahead left the cursor at %d", h)
+	}
+}
