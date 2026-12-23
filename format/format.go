@@ -13,10 +13,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/jim-ww/vii/diff"
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -168,9 +168,8 @@ func run(ctx context.Context, fm Formatter, path string, src []byte) ([]byte, er
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			first, _, _ := strings.Cut(msg, "\n")
-			return nil, fmt.Errorf("%s", first)
+		if msg := toolout.Summary(stderr.String()); msg != "" {
+			return nil, errors.New(msg)
 		}
 		return nil, err
 	}

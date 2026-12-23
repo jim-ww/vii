@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -144,6 +146,12 @@ func (l *linting) runOne(c *editor.Context, b *editor.Buffer, li Linter) {
 				return nil, err // could not run; findings exit non-zero
 			}
 			issues := li.Parse(append(stdout.Bytes(), stderr.Bytes()...))
+			if err != nil && len(issues) == 0 {
+				// Failed without findings: the tool's own error.
+				if msg := toolout.Summary(stderr.String() + "\n" + stdout.String()); msg != "" {
+					return nil, errors.New(msg)
+				}
+			}
 			// Relative paths are relative to the working directory.
 			for i := range issues {
 				if issues[i].Path != "" && !filepath.IsAbs(issues[i].Path) {

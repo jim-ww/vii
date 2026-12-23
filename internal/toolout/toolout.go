@@ -1,0 +1,39 @@
+// Package toolout turns external tools' error output into messages.
+package toolout
+
+import (
+	"regexp"
+	"strings"
+)
+
+var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+// codeFrame matches lines of source excerpts in error messages: "  |",
+// "2 | code", "  ^^^".
+var codeFrame = regexp.MustCompile(`^\s*(\d+\s*)?[|│]|^\s*[\^~]+\s*$`)
+
+// Summary makes a one-line message of a tool's error output: color codes
+// and source excerpts are dropped, warnings too when there is more, and
+// the rest is joined.
+func Summary(out string) string {
+	out = ansi.ReplaceAllString(out, "")
+	var lines, warnings []string
+	for l := range strings.SplitSeq(out, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "" || codeFrame.MatchString(l):
+		case strings.HasPrefix(strings.ToLower(l), "warning"):
+			warnings = append(warnings, l)
+		default:
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		lines = warnings
+	}
+	msg := strings.Join(lines, " ")
+	if r := []rune(msg); len(r) > 300 {
+		msg = string(r[:300]) + "…"
+	}
+	return msg
+}
