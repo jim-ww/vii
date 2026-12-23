@@ -323,3 +323,11 @@ func TestBundleOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanMarkdown(t *testing.T) {
+	in := "```go\nfunc f(a_b int)\n```\n\n---\n\n\nOpens **path** as a `buffer`.\\_x\n\n[`f` on pkg.go.dev](https://x)"
+	want := "func f(a_b int)\n\n──────\n\nOpens path as a buffer._x\n\nf on pkg.go.dev"
+	if got := cleanMarkdown(in); got != want {
+		t.Fatalf("%q\nwant %q", got, want)
+	}
+}

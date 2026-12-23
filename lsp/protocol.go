@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -290,14 +291,42 @@ func markupText(raw json.RawMessage) string {
 	return ""
 }
 
+var (
+	mdLink     = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	mdEmphasis = regexp.MustCompile(`\*\*([^*]+)\*\*|__([^_]+)__`)
+	mdCode     = regexp.MustCompile("`([^`]+)`")
+	mdEscape   = regexp.MustCompile(`\\([\\` + "`" + `*_{}\[\]()#+\-.!<>|])`)
+)
+
+// cleanMarkdown turns markdown into plain text for info boxes: fence
+// lines and markup go, links keep their text, rules become a short line.
+// Code inside fences is kept as it is.
 func cleanMarkdown(s string) string {
 	var out []string
+	fenced := false
 	for line := range strings.SplitSeq(strings.TrimSpace(s), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			fenced = !fenced
 			continue
 		}
-		line = strings.ReplaceAll(line, "\\_", "_")
-		out = append(out, strings.TrimRight(line, " "))
+		line = strings.TrimRight(line, " ")
+		if !fenced {
+			switch {
+			case trimmed == "---" || trimmed == "***" || trimmed == "___":
+				line = "──────"
+			case strings.HasPrefix(trimmed, "#"):
+				line = strings.TrimLeft(trimmed, "# ")
+			}
+			line = mdLink.ReplaceAllString(line, "$1")
+			line = mdEmphasis.ReplaceAllString(line, "$1$2")
+			line = mdCode.ReplaceAllString(line, "$1")
+			line = mdEscape.ReplaceAllString(line, "$1")
+		}
+		if line == "" && len(out) > 0 && out[len(out)-1] == "" {
+			continue // one blank line between paragraphs
+		}
+		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
 }
