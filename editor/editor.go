@@ -135,6 +135,7 @@ type Editor struct {
 
 	languages     []*Language
 	contributions []*contribution
+	shared        map[any]any
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -204,9 +205,10 @@ func (p pkgFunc) Install(e *Editor) error { return p.install(e) }
 // made from main.go (outside Use) always wins.
 func (e *Editor) Use(pkgs ...Package) error {
 	for _, p := range pkgs {
+		outer := e.installing // a package may install others it needs
 		e.installing = p.Name()
 		err := p.Install(e)
-		e.installing = ""
+		e.installing = outer
 		if err != nil {
 			return fmt.Errorf("%s: %w", p.Name(), err)
 		}
@@ -879,6 +881,31 @@ func (c *Context) Store(op *Operator, ranges []Range, linewise bool) {
 	if err := c.e.Registers.store(c.e.reg, RegisterOp{op, linewise}, r); err != nil {
 		c.Message("clipboard: %v", err)
 	}
+	if op == OpYank {
+		c.e.emit(Yanked{c.Buffer(), slices.Clone(ranges), linewise})
+	}
+}
+
+// Shared returns the per-editor value stored under key, creating it with
+// create on first use. Packages that others add to (a language server
+// client that language packages register servers with) keep their state
+// here, so there is one instance per editor whoever asks first.
+func (e *Editor) Shared(key any, create func() any) any {
+	if e.shared == nil {
+		e.shared = map[any]any{}
+	}
+	if v, ok := e.shared[key]; ok {
+		return v
+	}
+	v := create()
+	e.shared[key] = v
+	return v
+}
+
+// HasShared reports whether a shared value exists under key.
+func (e *Editor) HasShared(key any) bool {
+	_, ok := e.shared[key]
+	return ok
 }
 
 // linewiseValue normalizes whole lines to end with their line break: a

@@ -39,6 +39,12 @@ type (
 	LayoutChanged struct{}
 	// Closing: the editor is shutting down (Editor.Close).
 	Closing struct{}
+	// Yanked: text was yanked from Ranges of Buffer.
+	Yanked struct {
+		Buffer   *Buffer
+		Ranges   []Range
+		Linewise bool
+	}
 )
 
 func (BufferOpened) editorEvent()  {}
@@ -50,6 +56,7 @@ func (WindowClosed) editorEvent()  {}
 func (FocusChanged) editorEvent()  {}
 func (LayoutChanged) editorEvent() {}
 func (Closing) editorEvent()       {}
+func (Yanked) editorEvent()        {}
 
 // Close tells packages the editor is shutting down (they save state and
 // stop servers) and releases the buffers' files. Call it once, after the
