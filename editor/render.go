@@ -268,6 +268,9 @@ func (e *Editor) renderStatus(g *Grid, y int) {
 		name += " [+]"
 	}
 	left := fmt.Sprintf(" %s  %s", e.Mode().Name, name)
+	if e.macroReg != 0 {
+		left += "  recording @" + string(e.macroReg)
+	}
 	t := b.Text()
 	head := e.win.Selections()[e.win.primary].Head
 	line, _ := t.LineOf(head)

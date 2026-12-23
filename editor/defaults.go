@@ -601,8 +601,24 @@ var (
 	ActionInsertTab = action("insert-tab", func(c *Context, _ int) { c.e.insertAtCursors([]byte{'\t'}) })
 )
 
+// Dot-repeat and macro actions. ActionRecordMacro is set in init
+// because the editor compares bindings against it.
+var (
+	ActionRepeat = &Action{Name: "repeat", NoRepeat: true, Fn: func(c *Context, count int) {
+		c.e.repeat(count)
+	}}
+	ActionRecordMacro = &Action{Name: "record-macro", Arg: true, NoRepeat: true}
+	ActionPlayMacro   = &Action{Name: "play-macro", Arg: true, NoRepeat: true, Fn: func(c *Context, count int) {
+		c.e.playMacro(c.Arg(), count)
+	}}
+)
+
+func init() {
+	ActionRecordMacro.Fn = func(c *Context, _ int) { c.e.startMacro(c.Arg()) }
+}
+
 func historyAction(name string, f func(*Buffer) ([]text.Edit, bool), fail string) *Action {
-	return action(name, func(c *Context, count int) {
+	a := action(name, func(c *Context, count int) {
 		for range max(count, 1) {
 			edits, ok := f(c.Buffer())
 			if !ok {
@@ -619,6 +635,8 @@ func historyAction(name string, f func(*Buffer) ([]text.Edit, bool), fail string
 			}
 		}
 	})
+	a.NoRepeat = true
+	return a
 }
 
 // lineBreak returns the line break used at end (a line's end offset):
@@ -665,6 +683,7 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
+		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
 		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))

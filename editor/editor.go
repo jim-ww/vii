@@ -50,6 +50,26 @@ type Editor struct {
 	op      *Operator
 	opKeys  []Key
 	opCount int
+	prefix  int     // count typed before the command, not after an operator
+	argFor  Binding // binding waiting for its character argument
+	arg     rune
+	haveArg bool
+
+	// dot repeat: the events of the command being typed and of the last
+	// command that changed the buffer
+	rec        []Event
+	recVersion uint64
+	recPrefix  int
+	dot        []Event
+	dotPrefix  int
+	dotReplay  bool
+
+	// macros
+	macroReg   rune // register being recorded into, 0 if none
+	macroKeys  []Key
+	macroDepth int
+	lastMacro  rune
+	failed     bool // a command failed; stops macro playback
 }
 
 // New returns an editor showing b, with the standard modes and keys.
@@ -88,7 +108,7 @@ func (e *Editor) PendingKeys() string {
 		s = `"`
 	}
 	if e.count > 0 || e.opCount > 0 {
-		s = fmt.Sprint(max(e.opCount, 1) * max(e.count, 1))
+		s += fmt.Sprint(max(e.opCount, 1) * max(e.count, 1))
 	}
 	return s + formatKeys(e.opKeys) + formatKeys(e.seq)
 }
@@ -109,14 +129,48 @@ func (e *Editor) TextObject(keys string, o *TextObject) error {
 	return e.Pending.Keys.Bind(keys, o)
 }
 
+// Recording returns the register a macro is being recorded into, 0 if
+// none.
+func (e *Editor) Recording() rune { return e.macroReg }
+
 // Handle processes one input event.
 func (e *Editor) Handle(ev Event) {
+	if e.macroReg != 0 && e.macroDepth == 0 {
+		switch ev := ev.(type) {
+		case Key:
+			e.macroKeys = append(e.macroKeys, ev)
+		case Paste:
+			for _, r := range ev.Text {
+				k := Key{Code: KeyRune, Rune: r}
+				if r == '\n' {
+					k = Key{Code: KeyEnter}
+				}
+				e.macroKeys = append(e.macroKeys, k)
+			}
+		}
+	}
+	e.handleEvent(ev)
+}
+
+func (e *Editor) handleEvent(ev Event) {
 	switch ev := ev.(type) {
 	case Key:
 		e.handleKey(ev)
 	case Paste:
+		e.record(ev)
 		e.paste(ev.Text)
 	}
+}
+
+// record adds an event to the command being recorded for dot-repeat.
+func (e *Editor) record(ev Event) {
+	if e.dotReplay {
+		return
+	}
+	if len(e.rec) == 0 {
+		e.recVersion = e.win.buf.Version()
+	}
+	e.rec = append(e.rec, ev)
 }
 
 func (e *Editor) ctx() *Context { return &Context{e: e, Count: e.count} }
@@ -124,16 +178,33 @@ func (e *Editor) ctx() *Context { return &Context{e: e, Count: e.count} }
 func (e *Editor) handleKey(k Key) {
 	e.msg = ""
 	m := e.Mode()
-	if m.Grammar && len(e.seq) == 0 && k.Code == KeyRune && k.Mods == 0 &&
+	if m.Grammar && len(e.seq) == 0 && e.argFor == nil && k.Code == KeyRune && k.Mods == 0 &&
 		('1' <= k.Rune && k.Rune <= '9' || k.Rune == '0' && e.count > 0) {
 		e.count = min(e.count*10+int(k.Rune-'0'), 1<<30)
+		if e.op == nil {
+			e.prefix = e.count
+		} else {
+			e.record(k)
+		}
+		return
+	}
+	e.record(k)
+	if e.argFor != nil {
+		b := e.argFor
+		e.argFor = nil
+		if k.Code != KeyRune || k.Mods&^ModShift != 0 {
+			e.cancel()
+			return
+		}
+		e.arg, e.haveArg = k.Rune, true
+		e.dispatch(b)
 		return
 	}
 	if e.readReg {
 		e.readReg = false
 		if k.Code != KeyRune || k.Mods != 0 || !e.Registers.Valid(k.Rune) {
 			e.msg = "invalid register " + k.String()
-			e.reset()
+			e.fail()
 			return
 		}
 		e.reg = k.Rune
@@ -144,7 +215,7 @@ func (e *Editor) handleKey(k Key) {
 		return
 	}
 	if k.Code == KeyEsc && (e.op != nil || len(e.seq) > 0 || e.count > 0 || e.reg != 0 || e.mode == e.Normal) {
-		e.reset()
+		e.cancel()
 		return
 	}
 	e.seq = append(e.seq, k)
@@ -167,7 +238,7 @@ func (e *Editor) handleKey(k Key) {
 			return
 		}
 		e.msg = "unknown key " + formatKeys(e.seq)
-		e.reset()
+		e.fail()
 		return
 	}
 	e.dispatch(b)
@@ -182,13 +253,35 @@ func (e *Editor) repeatsOperator() bool {
 	return len(e.opKeys) > 1 && len(e.seq) == 1 && e.seq[0] == e.opKeys[len(e.opKeys)-1]
 }
 
+// takesArg reports whether b needs a character typed after its keys.
+func takesArg(b Binding) bool {
+	switch b := b.(type) {
+	case *Motion:
+		return b.Arg
+	case *TextObject:
+		return b.Arg
+	case *Action:
+		return b.Arg
+	}
+	return false
+}
+
 func (e *Editor) dispatch(b Binding) {
+	if b == ActionRecordMacro && e.macroReg != 0 {
+		e.stopMacro()
+		e.cancel()
+		return
+	}
+	if takesArg(b) && !e.haveArg {
+		e.argFor = b
+		return
+	}
 	c := e.ctx()
 	switch b := b.(type) {
 	case *Operator:
 		if e.op != nil {
 			e.msg = "unknown key " + e.PendingKeys()
-			e.reset()
+			e.fail()
 			return
 		}
 		e.op, e.opKeys, e.opCount = b, e.seq, e.count
@@ -214,6 +307,9 @@ func (e *Editor) dispatch(b Binding) {
 		}
 		e.operate(ranges, b.Linewise)
 	case *Action:
+		if b.NoRepeat {
+			e.rec = nil
+		}
 		b.Fn(c, e.count)
 	}
 	e.finish()
@@ -231,12 +327,17 @@ func (e *Editor) move(c *Context, m *Motion) {
 	sels := e.win.Selections()
 	out := make([]Selection, len(sels))
 	cols := make([]int, len(sels))
+	moved := false
 	for i, s := range sels {
 		out[i], cols[i] = s, -1
 		p, ok := m.Fn(c, Pos{s.Head, e.win.col(i)}, max(c.Count, 1))
 		if ok {
 			out[i], cols[i] = Cursor(p.Off), p.Col
+			moved = true
 		}
+	}
+	if !moved {
+		e.failed = true
 	}
 	e.win.SetSelections(out, e.win.Primary())
 	e.win.setCols(cols)
@@ -318,20 +419,124 @@ func mergeRanges(rs []Range) []Range {
 }
 
 func (e *Editor) reset() {
-	e.seq, e.count = nil, 0
+	e.seq, e.count, e.prefix = nil, 0, 0
 	e.reg, e.readReg = 0, false
+	e.argFor, e.arg, e.haveArg = nil, 0, false
 	e.op, e.opKeys, e.opCount = nil, nil, 0
 }
 
+// cancel abandons the command being typed.
+func (e *Editor) cancel() {
+	e.reset()
+	if e.mode != e.Insert {
+		e.rec = nil
+	}
+}
+
+// fail abandons the command being typed as an error, which stops macro
+// playback.
+func (e *Editor) fail() {
+	e.cancel()
+	e.failed = true
+}
+
 // finish ends a command: unless it entered insert mode, its edits become
-// one undo state and cursors are kept on characters.
+// one undo state, cursors are kept on characters, and a command that
+// changed the buffer becomes the one dot repeats.
 func (e *Editor) finish() {
+	prefix := e.prefix
 	e.reset()
 	if e.mode == e.Insert {
+		e.recPrefix = max(e.recPrefix, prefix)
 		return
 	}
 	e.win.buf.Commit()
 	e.clampCursors()
+	if len(e.rec) > 0 && e.win.buf.Version() != e.recVersion {
+		e.dot, e.dotPrefix = e.rec, max(prefix, e.recPrefix)
+	}
+	e.rec, e.recPrefix = nil, 0
+}
+
+// repeat replays the last change, with count replacing its count.
+func (e *Editor) repeat(count int) {
+	if len(e.dot) == 0 {
+		return
+	}
+	if count > 0 {
+		e.dotPrefix = count
+	}
+	e.reset()
+	e.dotReplay = true
+	defer func() { e.dotReplay = false }()
+	if e.dotPrefix > 0 {
+		for _, r := range fmt.Sprint(e.dotPrefix) {
+			e.handleKey(Key{Code: KeyRune, Rune: r})
+		}
+	}
+	for _, ev := range e.dot {
+		e.handleEvent(ev)
+	}
+}
+
+// maxMacroDepth bounds macros calling macros.
+const maxMacroDepth = 100
+
+func (e *Editor) startMacro(reg rune) {
+	if !('a' <= reg && reg <= 'z' || 'A' <= reg && reg <= 'Z') {
+		e.msg = "invalid register " + string(reg)
+		return
+	}
+	e.macroReg, e.macroKeys = reg, nil
+}
+
+func (e *Editor) stopMacro() {
+	keys := e.macroKeys
+	if n := len(keys); n > 0 {
+		keys = keys[:n-1] // the q that stopped recording
+	}
+	e.Registers.Set(e.macroReg, Register{Values: [][]byte{[]byte(formatKeys(keys))}})
+	e.macroReg, e.macroKeys = 0, nil
+}
+
+// playMacro runs the keys in a register count times, stopping at the
+// first failing command.
+func (e *Editor) playMacro(reg rune, count int) {
+	if reg == '@' {
+		reg = e.lastMacro
+	}
+	if reg == 0 {
+		e.msg = "no previous macro"
+		return
+	}
+	if e.macroDepth >= maxMacroDepth {
+		e.msg = "macro recursion too deep"
+		e.failed = true
+		return
+	}
+	r, err := e.ctx().GetRegister(reg)
+	if err != nil {
+		e.msg = err.Error()
+		return
+	}
+	keys, err := ParseKeys(string(r.Joined()))
+	if err != nil {
+		e.msg = err.Error()
+		return
+	}
+	e.lastMacro = reg
+	e.reset()
+	e.macroDepth++
+	defer func() { e.macroDepth-- }()
+	e.failed = false
+	for range max(count, 1) {
+		for _, k := range keys {
+			e.handleKey(k)
+			if e.failed {
+				return
+			}
+		}
+	}
 }
 
 // clampCursors keeps normal-mode cursors on a character: not on a line
@@ -424,6 +629,9 @@ func (c *Context) Text() text.Text { return c.e.win.buf.Text() }
 // Operator returns the operator a motion is computed for, or nil when
 // the motion moves the cursor.
 func (c *Context) Operator() *Operator { return c.e.op }
+
+// Arg returns the character typed after a binding that takes one.
+func (c *Context) Arg() rune { return c.e.arg }
 
 // Register returns the register named for this command, 0 if none.
 func (c *Context) Register() rune { return c.e.reg }

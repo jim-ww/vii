@@ -33,6 +33,9 @@ type Motion struct {
 	// Inclusive motions include the target character in an operator's
 	// range (e, $); exclusive ones stop before it (w, h, l).
 	Inclusive bool
+	// Arg motions take a character typed after their keys (f, t),
+	// available as Context.Arg.
+	Arg bool
 	// Fn returns the target position, or false if the motion fails.
 	// count is at least 1. Motions that keep the column (j, k) read and
 	// return p.Col; others return Col -1.
@@ -43,6 +46,7 @@ type Motion struct {
 type TextObject struct {
 	Name     string
 	Linewise bool
+	Arg      bool
 	Fn       func(c *Context, s Selection, count int) (Range, bool)
 }
 
@@ -59,7 +63,12 @@ type Operator struct {
 // line.
 type Action struct {
 	Name string
-	Fn   func(c *Context, count int)
+	// Arg actions take a character typed after their keys (r, q, @).
+	Arg bool
+	// NoRepeat actions are never what dot repeats, even when they
+	// change the buffer (undo, dot itself).
+	NoRepeat bool
+	Fn       func(c *Context, count int)
 }
 
 func (*Motion) binding()     {}
