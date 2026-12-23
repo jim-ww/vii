@@ -88,6 +88,7 @@ type Editor struct {
 	searchHistory []string
 	lastPattern   string
 	searchForward bool
+	keepVisual    bool // the command made selections; stay in visual mode
 }
 
 // New returns an editor showing b, with the standard modes and keys.
@@ -273,6 +274,12 @@ func (e *Editor) handleKey(k Key) {
 		return
 	}
 	if k.Code == KeyEsc && (e.op != nil || len(e.seq) > 0 || e.count > 0 || e.reg != 0 || e.mode == e.Normal) {
+		if e.mode == e.Normal && e.op == nil && len(e.seq) == 0 && e.count == 0 && e.reg == 0 {
+			// Esc with nothing pending drops all but the primary selection.
+			if sels := e.win.Selections(); len(sels) > 1 {
+				e.win.SetSelections([]Selection{sels[e.win.primary]}, 0)
+			}
+		}
 		e.cancel()
 		return
 	}

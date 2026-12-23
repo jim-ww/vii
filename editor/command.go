@@ -25,6 +25,7 @@ type LineRange struct {
 type Cmd struct {
 	args   string
 	bang   bool
+	raw    string // arguments as typed, before trimming
 	lines  *LineRange
 	visual bool // run from visual mode; the selections are the target
 }
@@ -93,9 +94,10 @@ func (e *Editor) execute(c *Context, line string) error {
 		lines = &LineRange{first, last}
 	}
 	defer func() {
-		if e.visual() {
+		if e.visual() && !e.keepVisual {
 			e.leaveVisual()
 		}
+		e.keepVisual = false
 	}()
 	// Name: letters, or a single other character.
 	n := 0
@@ -126,7 +128,7 @@ func (e *Editor) execute(c *Context, line string) error {
 	if bang {
 		s = s[1:]
 	}
-	c.cmd = Cmd{args: strings.TrimSpace(s), bang: bang, lines: lines, visual: visual}
+	c.cmd = Cmd{args: strings.TrimSpace(s), raw: s, bang: bang, lines: lines, visual: visual}
 	a.Fn(c, 0)
 	return nil
 }
@@ -581,11 +583,13 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdWrite, "w", "write"))
 	must(e.Command(CmdQuit, "q", "quit"))
 	must(e.Command(CmdWriteQuit, "wq"))
-	must(e.Command(CmdExit, "x", "xit", "exit"))
+	must(e.Command(orStructural('x', CmdExit), "x"))
+	must(e.Command(CmdExit, "xit", "exit"))
 	must(e.Command(CmdEdit, "e", "edit"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdDelete, "d", "delete"))
-	must(e.Command(CmdYank, "y", "yank"))
+	must(e.Command(orStructural('y', CmdYank), "y"))
+	must(e.Command(CmdYank, "yank"))
 	must(e.Command(CmdEarlier, "earlier"))
 	must(e.Command(CmdLater, "later"))
 	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {

@@ -1,0 +1,423 @@
+package editor
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/jim-ww/vii/text"
+)
+
+// Multiple selections: keys to add and remove selections, and sam-style
+// structural regular expressions.
+
+// selectionsFromRanges turns half-open ranges into inclusive selections
+// and enters visual mode.
+func (e *Editor) selectRanges(ranges []Range, primary int) {
+	t := e.win.buf.Text()
+	sels := make([]Selection, 0, len(ranges))
+	for _, r := range ranges {
+		if r.End <= r.Start {
+			continue
+		}
+		sels = append(sels, Selection{r.Start, prevCluster(t, r.End)})
+	}
+	if len(sels) == 0 {
+		return
+	}
+	e.win.SetSelections(sels, min(primary, len(sels)-1))
+	if !e.visual() {
+		e.mode = e.Visual
+	} else if e.mode == e.Prompt {
+		e.prompt.from = e.Visual
+	}
+}
+
+// nextMatch finds the next occurrence of the primary selection's text
+// after the last selection, wrapping, skipping existing selections.
+func (e *Editor) nextMatch() (Range, bool) {
+	t := e.win.buf.Text()
+	sels := e.win.Selections()
+	p := sels[e.win.primary]
+	b, err := t.Bytes(p.Start(), nextCluster(t, p.End())-p.Start())
+	if err != nil || len(b) == 0 {
+		return Range{}, false
+	}
+	re := regexp.MustCompile(regexp.QuoteMeta(string(b)))
+	from := p.End()
+	for range len(sels) + 1 {
+		r, ok, _, err := searchForward(t, re, from)
+		if err != nil || !ok {
+			return Range{}, false
+		}
+		taken := false
+		for _, s := range sels {
+			if s.Start() == r.Start {
+				taken = true
+			}
+		}
+		if !taken {
+			return r, true
+		}
+		from = r.Start
+	}
+	return Range{}, false
+}
+
+func (e *Editor) addSelection(r Range) {
+	t := e.win.buf.Text()
+	s := Selection{r.Start, prevCluster(t, r.End)}
+	sels := append(e.win.Selections(), s)
+	e.win.SetSelections(sels, len(sels)-1)
+}
+
+var (
+	// ActionSelectWord selects the word under each cursor.
+	ActionSelectWord = &Action{Name: "select-word", NoRepeat: true, Fn: func(c *Context, _ int) {
+		t := c.Text()
+		var ranges []Range
+		for _, s := range c.Window().Selections() {
+			ranges = append(ranges, wordObject(t, s.Head, false))
+		}
+		c.e.selectRanges(ranges, c.Window().Primary())
+	}}
+	// ActionSelectNext adds the next occurrence of the primary
+	// selection's text as the new primary selection.
+	ActionSelectNext = &Action{Name: "select-next", NoRepeat: true, Fn: func(c *Context, _ int) {
+		if r, ok := c.e.nextMatch(); ok {
+			c.e.addSelection(r)
+		} else {
+			c.Message("no more matches")
+		}
+	}}
+	// ActionSkipNext replaces the primary selection with the next
+	// occurrence of its text.
+	ActionSkipNext = &Action{Name: "skip-next", NoRepeat: true, Fn: func(c *Context, _ int) {
+		r, ok := c.e.nextMatch()
+		if !ok {
+			c.Message("no more matches")
+			return
+		}
+		w := c.Window()
+		sels := w.Selections()
+		if len(sels) == 1 {
+			w.SetSelections([]Selection{{r.Start, prevCluster(c.Text(), r.End)}}, 0)
+			return
+		}
+		sels = append(sels[:w.primary], sels[w.primary+1:]...)
+		w.SetSelections(sels, 0)
+		c.e.addSelection(r)
+	}}
+	// ActionRemovePrimary removes the primary selection; the previous
+	// one becomes primary.
+	ActionRemovePrimary = &Action{Name: "remove-primary", NoRepeat: true, Fn: func(c *Context, _ int) {
+		w := c.Window()
+		sels := w.Selections()
+		if len(sels) < 2 {
+			return
+		}
+		i := w.primary
+		sels = append(sels[:i], sels[i+1:]...)
+		w.SetSelections(sels, max(i-1, 0))
+	}}
+	ActionCursorBelow = &Action{Name: "cursor-below", NoRepeat: true, Fn: func(c *Context, n int) { c.e.addCursorVertical(max(n, 1)) }}
+	ActionCursorAbove = &Action{Name: "cursor-above", NoRepeat: true, Fn: func(c *Context, n int) { c.e.addCursorVertical(-max(n, 1)) }}
+	// ActionKeepPrimary drops every selection but the primary one.
+	ActionKeepPrimary = &Action{Name: "keep-primary", NoRepeat: true, Fn: func(c *Context, _ int) {
+		w := c.Window()
+		w.SetSelections([]Selection{w.Selections()[w.primary]}, 0)
+	}}
+)
+
+// addCursorVertical adds a cursor n lines below the last selection (or
+// above the first), at the primary cursor's column.
+func (e *Editor) addCursorVertical(n int) {
+	t := e.win.buf.Text()
+	sels := e.win.Selections()
+	from := sels[len(sels)-1]
+	if n < 0 {
+		from = sels[0]
+	}
+	col := e.win.col(e.win.primary)
+	if col < 0 {
+		col = column(t, sels[e.win.primary].Head)
+	}
+	p, ok := vertical(t, Pos{from.Head, col}, n)
+	if !ok {
+		e.failed = true
+		return
+	}
+	cols := make([]int, len(sels)+1)
+	for i := range cols {
+		cols[i] = col
+	}
+	sels = append(sels, Cursor(p.Off))
+	e.win.SetSelections(sels, len(sels)-1)
+	e.win.setCols(cols)
+}
+
+// Structural regular expressions (sam, vis):
+//
+//	x/re/ cmd   select each match of re in each range
+//	x cmd       select each line in each range
+//	y/re/ cmd   select the text between matches
+//	g/re/ cmd   keep ranges containing a match
+//	v/re/ cmd   keep ranges without a match
+//	c/text/     replace each range with text
+//	i/text/     insert text before each range
+//	a/text/     append text after each range
+//	d           delete each range
+//
+// From visual mode the ranges are the selections. Otherwise x and y start
+// from the whole text, and g and v from its lines (so :g/re/d deletes
+// matching lines, as in vim). Without a final c, i, a or d the resulting
+// ranges become selections.
+
+type structural struct {
+	op   byte
+	arg  string
+	re   *regexp.Regexp
+	next *structural
+}
+
+func parseStructural(op byte, s string) (*structural, error) {
+	st := &structural{op: op}
+	s = strings.TrimLeft(s, " ")
+	switch op {
+	case 'x', 'y', 'g', 'v', 'c', 'i', 'a':
+		if s == "" || isAlnum(s[0]) || s[0] == ' ' {
+			if op != 'x' {
+				return nil, fmt.Errorf("%c needs /text/", op)
+			}
+			break
+		}
+		arg, rest, err := splitDelimited(s)
+		if err != nil {
+			return nil, err
+		}
+		st.arg, s = arg, rest
+		if op == 'x' || op == 'y' || op == 'g' || op == 'v' {
+			if st.re, err = compilePattern(arg); err != nil {
+				return nil, err
+			}
+		}
+	case 'd':
+	default:
+		return nil, fmt.Errorf("unknown structural command %c", op)
+	}
+	s = strings.TrimLeft(s, " ")
+	if s == "" {
+		return st, nil
+	}
+	if op == 'c' || op == 'i' || op == 'a' || op == 'd' {
+		return nil, fmt.Errorf("unexpected %q after %c", s, op)
+	}
+	next, err := parseStructural(s[0], s[1:])
+	if err != nil {
+		return nil, err
+	}
+	st.next = next
+	return st, nil
+}
+
+func isAlnum(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9'
+}
+
+// splitDelimited splits "/text/rest" on its first character; a backslash
+// escapes the delimiter. A missing closing delimiter ends at the string end.
+func splitDelimited(s string) (string, string, error) {
+	d := s[0]
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && s[i+1] == d:
+			b.WriteByte(d)
+			i++
+		case s[i] == d:
+			return b.String(), s[i+1:], nil
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String(), "", nil
+}
+
+func (st *structural) apply(t text.Text, ranges []Range) ([]Range, error) {
+	var out []Range
+	for _, r := range ranges {
+		switch st.op {
+		case 'x', 'y':
+			if st.re == nil {
+				out = append(out, linesIn(t, r)...)
+				continue
+			}
+			prev := r.Start
+			err := eachMatch(t, st.re, r.Start, r.End, func(m Range) bool {
+				if m.End > r.End {
+					return false
+				}
+				if st.op == 'x' && m.End > m.Start {
+					out = append(out, m)
+				}
+				if st.op == 'y' {
+					out = append(out, Range{prev, m.Start})
+					prev = m.End
+				}
+				return true
+			})
+			if err != nil {
+				return nil, err
+			}
+			if st.op == 'y' {
+				out = append(out, Range{prev, r.End})
+			}
+		case 'g', 'v':
+			found := false
+			err := eachMatch(t, st.re, r.Start, r.End, func(m Range) bool {
+				found = m.End <= r.End
+				return !found
+			})
+			if err != nil {
+				return nil, err
+			}
+			if found == (st.op == 'g') {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
+
+// linesIn returns the lines (without their breaks) within r.
+func linesIn(t text.Text, r Range) []Range {
+	var out []Range
+	for pos := r.Start; pos < r.End; {
+		end := min(lineEnd(t, pos), r.End)
+		out = append(out, Range{pos, end})
+		if end >= t.Size() {
+			break
+		}
+		pos = nextCluster(t, end)
+	}
+	return out
+}
+
+// orStructural runs the structural command op when a delimiter directly
+// follows the name (":x/re/"), and a otherwise (":x", ":x file").
+func orStructural(op byte, a *Action) *Action {
+	st := structuralCommand(op)
+	return &Action{Name: a.Name, NoRepeat: true, Fn: func(c *Context, n int) {
+		if raw := c.cmd.raw; raw != "" && raw[0] != ' ' && !isAlnum(raw[0]) {
+			st.Fn(c, n)
+			return
+		}
+		a.Fn(c, n)
+	}}
+}
+
+// structuralCommand runs a structural command line from :x, :y, :g, :v.
+func structuralCommand(op byte) *Action {
+	return cmd(string(op), func(c *Context) error {
+		st, err := parseStructural(op, c.Args())
+		if err != nil {
+			return err
+		}
+		e := c.e
+		t := c.Text()
+		var ranges []Range
+		lines := false // ranges are the lines of the text (vim's :g)
+		switch {
+		case c.FromVisual():
+			ranges, _ = e.selectionRanges()
+		case op == 'g' || op == 'v':
+			lines = true
+			lr, ok := c.Lines()
+			if !ok {
+				lr = LineRange{0, lastLine(t)}
+			}
+			for l := lr.First; l <= lr.Last; l++ {
+				s, err := t.LineStart(l)
+				if err != nil {
+					break
+				}
+				ranges = append(ranges, lineRange(t, s, s))
+			}
+		default:
+			ranges = []Range{{0, t.Size()}}
+			if lr, ok := c.Lines(); ok {
+				r, err := lineSpanRange(t, lr)
+				if err != nil {
+					return err
+				}
+				ranges = []Range{r}
+			}
+		}
+		for ; st != nil; st = st.next {
+			if st.op == 'c' || st.op == 'i' || st.op == 'a' || st.op == 'd' {
+				return structuralEdit(c, st, ranges, lines)
+			}
+			if ranges, err = st.apply(t, ranges); err != nil {
+				return err
+			}
+			if len(ranges) == 0 {
+				return errors.New("no matches")
+			}
+		}
+		e.selectRanges(mergeRanges(ranges), 0)
+		e.keepVisual = true
+		return nil
+	})
+}
+
+// structuralEdit applies a final c, i, a or d to ranges. Edits of lines
+// selected by :g or :v from normal mode leave one cursor, as in vim;
+// otherwise there is a cursor per edit.
+func structuralEdit(c *Context, st *structural, ranges []Range, lines bool) error {
+	ranges = mergeRanges(ranges)
+	text := []byte(expandEscapes(st.arg))
+	edits := make([]edit, len(ranges))
+	for i, r := range ranges {
+		switch st.op {
+		case 'c':
+			edits[i] = edit{R: r, Ins: text, Cursor: r.Start}
+		case 'i':
+			edits[i] = edit{R: Range{r.Start, r.Start}, Ins: text, Cursor: r.Start}
+		case 'a':
+			edits[i] = edit{R: Range{r.End, r.End}, Ins: text, Cursor: r.End}
+		case 'd':
+			edits[i] = edit{R: r, Cursor: r.Start}
+		}
+	}
+	pos := applyEdits(c, edits)
+	if lines {
+		last := firstNonBlank(c.Text(), min(pos[len(pos)-1], max(c.Text().Size()-1, 0)))
+		c.Window().SetSelections([]Selection{Cursor(last)}, 0)
+	}
+	if len(edits) > 1 {
+		c.Message("%d changes", len(edits))
+	}
+	return nil
+}
+
+// expandEscapes interprets \n, \t and \\ in inserted text.
+func expandEscapes(s string) string {
+	return string(expandReplacement(strings.ReplaceAll(s, "&", `\&`), nil, nil))
+}
+
+func installMulti(e *Editor, must func(error)) {
+	must(e.Normal.Keys.Bind("<C-n>", ActionSelectWord))
+	for _, m := range []*Mode{e.Visual, e.VisualLine} {
+		must(m.Keys.Bind("<C-n>", ActionSelectNext))
+		must(m.Keys.Bind("<C-x>", ActionSkipNext))
+		must(m.Keys.Bind("<C-p>", ActionRemovePrimary))
+	}
+	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
+		must(m.Keys.Bind("<C-j>", ActionCursorBelow))
+		must(m.Keys.Bind("<C-k>", ActionCursorAbove))
+	}
+	for _, op := range []byte("gv") {
+		must(e.Command(structuralCommand(op), string(op)))
+	}
+}
