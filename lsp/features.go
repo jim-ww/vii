@@ -172,15 +172,7 @@ func (l *LSP) codeActions(c *editor.Context) {
 	var actions []action
 	pending := len(cs)
 	for _, cl := range cs {
-		var diags []Diagnostic
-		for _, d := range l.current(b) {
-			if d.start <= sel.End() && d.end >= sel.Start() || editor.LineStart(t, d.start) == editor.LineStart(t, sel.Head) {
-				diags = append(diags, d.raw)
-			}
-		}
-		if diags == nil {
-			diags = []Diagnostic{}
-		}
+		diags := serverDiagnostics(b, cl, sel.Start(), sel.End(), sel.Head)
 		cl.call("textDocument/codeAction", map[string]any{
 			"textDocument": map[string]any{"uri": cl.docs[b].uri},
 			"range":        toRange(t, sel.Start(), sel.End(), cl.enc),
@@ -482,15 +474,11 @@ func (l *LSP) bind(e *editor.Editor) error {
 		k.References: func(c *editor.Context) {
 			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
 		},
-		k.Rename:          l.rename,
-		k.CodeAction:      l.codeActions,
-		k.Symbols:         l.symbols,
-		k.Format:          func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
-		k.NextDiagnostic:  func(c *editor.Context) { l.gotoDiagnostic(c, true) },
-		k.PrevDiagnostic:  func(c *editor.Context) { l.gotoDiagnostic(c, false) },
-		k.LineDiagnostics: l.lineDiagnostics,
-		k.Diagnostics:     l.diagnosticsPicker,
-		k.ToggleHints:     l.toggleHints,
+		k.Rename:      l.rename,
+		k.CodeAction:  l.codeActions,
+		k.Symbols:     l.symbols,
+		k.Format:      func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
+		k.ToggleHints: l.toggleHints,
 	}
 	for keys, fn := range normal {
 		if keys == "" {
@@ -509,7 +497,6 @@ func (l *LSP) bind(e *editor.Editor) error {
 		"lsp-info":    l.info,
 		"lsp-restart": l.restart,
 		"format":      func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
-		"diagnostics": l.diagnosticsPicker,
 		"lsp-hints":   l.toggleHints,
 	} {
 		if err := e.Command(&editor.Action{Name: name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}, name); err != nil {

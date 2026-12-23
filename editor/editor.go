@@ -61,6 +61,8 @@ type Editor struct {
 	CallbackBudget time.Duration
 	// SaveHookTimeout bounds how long a save waits for its hooks.
 	SaveHookTimeout time.Duration
+	// DiagnosticStyle is how diagnostics are shown.
+	DiagnosticStyle DiagnosticStyle
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// StatusLine draws each window's status line; nil means
@@ -161,6 +163,7 @@ func New(b *Buffer) *Editor {
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
 	e.SaveHookTimeout = 5 * time.Second
+	e.DiagnosticStyle = DefaultDiagnosticStyle()
 	e.loop.init()
 	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {
 		m.Keys.owner = e

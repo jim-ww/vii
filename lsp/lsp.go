@@ -48,11 +48,10 @@ type Server struct {
 }
 
 // Keys are the default bindings; an empty string leaves a command
-// unbound.
+// unbound. Diagnostics navigation (]d [d) is part of the editor.
 type Keys struct {
 	Hover, Definition, Declaration, TypeDefinition, Implementation, References string
-	Rename, CodeAction, Symbols, Format, Complete                              string
-	NextDiagnostic, PrevDiagnostic, LineDiagnostics, Diagnostics, ToggleHints  string
+	Rename, CodeAction, Symbols, Format, Complete, ToggleHints                 string
 }
 
 // Config configures the client.
@@ -68,39 +67,21 @@ type Config struct {
 	MaxCompletions int
 	// InlayHints shows inlay hints (toggled with Keys.ToggleHints).
 	InlayHints bool
-	// DiagnosticText shows the first line of each diagnostic at the end
-	// of its line.
-	DiagnosticText bool
-	// Styles and signs per severity (1 error … 4 hint).
-	Underline  [5]editor.Style
-	Text       [5]editor.Style
-	Signs      [5]string
-	SignStyles [5]editor.Style
 	HintStyle  editor.Style
 }
 
 // Defaults returns the default configuration, without servers.
 func Defaults() Config {
-	c := func(n int) editor.Color { return editor.Color(n + 1) }
 	return Config{
 		Keys: Keys{
 			Hover: "K", Definition: "gd", Declaration: "gD", TypeDefinition: "grt", Implementation: "gri",
 			References: "grr", Rename: "grn", CodeAction: "gra", Symbols: "gO", Format: "<Space>f", Complete: "<C-Space>",
-			NextDiagnostic: "]d", PrevDiagnostic: "[d", LineDiagnostics: "<Space>q", Diagnostics: "<Space>sd", ToggleHints: "<Space>ih",
+			ToggleHints: "<Space>ih",
 		},
 		AutoComplete:   true,
 		CompleteDelay:  30 * time.Millisecond,
 		MaxCompletions: 200,
-		InlayHints:     false,
-		DiagnosticText: true,
-		Underline: [5]editor.Style{
-			{}, {Underline: editor.UnderlineCurly, UnderlineColor: c(1)}, {Underline: editor.UnderlineCurly, UnderlineColor: c(3)},
-			{Underline: editor.UnderlineDotted, UnderlineColor: c(4)}, {Underline: editor.UnderlineDotted, UnderlineColor: c(8)},
-		},
-		Text:       [5]editor.Style{{}, {Fg: c(1), Italic: true}, {Fg: c(3), Italic: true}, {Fg: c(4), Italic: true}, {Fg: c(8), Italic: true}},
-		Signs:      [5]string{"", "E", "W", "I", "H"},
-		SignStyles: [5]editor.Style{{}, {Fg: c(1), Bold: true}, {Fg: c(3), Bold: true}, {Fg: c(4)}, {Fg: c(8)}},
-		HintStyle:  editor.Style{Fg: c(8), Italic: true},
+		HintStyle:      editor.Style{Fg: editor.Color(9), Italic: true},
 	}
 }
 
@@ -111,7 +92,6 @@ type LSP struct {
 	e        *editor.Editor
 	clients  map[string]*client // name + root
 	byBuf    map[*editor.Buffer][]*client
-	diags    map[*editor.Buffer]map[*client][]diag
 	hints    bool
 	quitting bool
 	complete struct {
@@ -122,7 +102,7 @@ type LSP struct {
 // New returns the client package.
 func New(cfg Config) *LSP {
 	return &LSP{cfg: cfg, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{},
-		diags: map[*editor.Buffer]map[*client][]diag{}, hints: cfg.InlayHints}
+		hints: cfg.InlayHints}
 }
 
 func (l *LSP) Name() string { return "lsp" }
@@ -250,14 +230,7 @@ func (l *LSP) forget(ctx *editor.Context, c *client) {
 	}
 	for b, cs := range l.byBuf {
 		l.byBuf[b] = slices.DeleteFunc(cs, func(x *client) bool { return x == c })
-		if l.diags[b] != nil {
-			for _, d := range l.diags[b][c] {
-				b.Marks().Remove(d.marks[0])
-				b.Marks().Remove(d.marks[1])
-			}
-			delete(l.diags[b], c)
-			l.showDiagnostics(b)
-		}
+		b.SetDiagnostics("lsp:"+c.cfg.Name, nil)
 		b.ClearDecorations("hints:" + c.cfg.Name)
 	}
 }
@@ -284,7 +257,6 @@ func (l *LSP) event(ctx *editor.Context, ev editor.Event) {
 			}
 		}
 		delete(l.byBuf, ev.Buffer)
-		delete(l.diags, ev.Buffer)
 	}
 }
 
@@ -449,12 +421,7 @@ func (l *LSP) Status(b *editor.Buffer) string {
 		}
 		parts = append(parts, name)
 	}
-	counts := [5]int{}
-	for _, ds := range l.diags[b] {
-		for _, d := range ds {
-			counts[min(max(d.severity, 1), 4)]++
-		}
-	}
+	counts := b.DiagnosticCounts()
 	s := strings.Join(parts, " ")
 	if counts[1] > 0 {
 		s += fmt.Sprintf(" E:%d", counts[1])

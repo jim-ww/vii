@@ -2,26 +2,19 @@ package lsp
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jim-ww/vii/editor"
-	"github.com/jim-ww/vii/text"
 )
 
-// diag is a diagnostic in a buffer. Its range is held by marks, so it
-// follows edits made after it was published.
-type diag struct {
-	start, end int64 // at publish time; current positions via marks
-	marks      [2]text.Mark
-	severity   int
-	message    string
-	source     string
-	raw        Diagnostic
+// lspDiag ties a stored diagnostic to its server, for code actions.
+type lspDiag struct {
+	c   *client
+	raw Diagnostic
 }
 
-// publish replaces a server's diagnostics for a document.
+// publish replaces a server's diagnostics for a document in the buffer's
+// diagnostics store.
 func (l *LSP) publish(c *client, uri string, ds []Diagnostic) {
 	var b *editor.Buffer
 	for buf, d := range c.docs {
@@ -33,173 +26,40 @@ func (l *LSP) publish(c *client, uri string, ds []Diagnostic) {
 		return // not open; ignore
 	}
 	t := b.Text()
-	for _, old := range l.diags[b][c] {
-		b.Marks().Remove(old.marks[0])
-		b.Marks().Remove(old.marks[1])
-	}
-	out := make([]diag, 0, len(ds))
+	out := make([]editor.Diagnostic, 0, len(ds))
 	for _, d := range ds {
 		start, end := toOffset(t, d.Range.Start, c.enc), toOffset(t, d.Range.End, c.enc)
-		sev := d.Severity
-		if sev < 1 || sev > 4 {
-			sev = 1
-		}
 		src := d.Source
 		if src == "" {
 			src = c.cfg.Name
 		}
-		end = max(end, start)
-		marks := [2]text.Mark{b.Marks().Add(start, text.Left), b.Marks().Add(end, text.Left)}
-		out = append(out, diag{start, end, marks, sev, d.Message, src, d})
+		out = append(out, editor.Diagnostic{
+			Range: editor.Range{Start: start, End: max(end, start)}, Severity: editor.Severity(d.Severity),
+			Message: d.Message, Source: src, Data: lspDiag{c, d},
+		})
 	}
-	slices.SortFunc(out, func(a, b diag) int { return cmp.Compare(a.start, b.start) })
-	if l.diags[b] == nil {
-		l.diags[b] = map[*client][]diag{}
-	}
-	l.diags[b][c] = out
-	l.showDiagnostics(b)
+	b.SetDiagnostics("lsp:"+c.cfg.Name, out)
 }
 
-// showDiagnostics rebuilds the buffer's diagnostic decorations from all
-// servers.
-func (l *LSP) showDiagnostics(b *editor.Buffer) {
-	var decs []editor.Decoration
+// serverDiagnostics returns a server's diagnostics in b touching [from,
+// to] or the line of at, for code action requests.
+func serverDiagnostics(b *editor.Buffer, c *client, from, to, at int64) []Diagnostic {
 	t := b.Text()
-	eolDone := map[int64]bool{}
-	for _, ds := range l.diags[b] {
-		for _, d := range ds {
-			end := d.end
-			if end == d.start {
-				end = min(d.start+1, t.Size()) // mark at least one character
-			}
-			decs = append(decs,
-				editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: d.start, End: end}, Style: l.cfg.Underline[d.severity], Priority: 10 - d.severity},
-				editor.Decoration{Kind: editor.Sign, Range: editor.Range{Start: d.start, End: d.start}, Text: l.cfg.Signs[d.severity], Style: l.cfg.SignStyles[d.severity], Priority: 10 - d.severity},
-			)
-			if l.cfg.DiagnosticText && d.severity <= 2 {
-				ls := editor.LineStart(t, d.start)
-				if !eolDone[ls] {
-					eolDone[ls] = true
-					decs = append(decs, editor.Decoration{Kind: editor.EOL, Range: editor.Range{Start: d.start, End: d.start}, Text: "■ " + firstLine(d.message), Style: l.cfg.Text[d.severity]})
-				}
-			}
+	line := editor.LineStart(t, at)
+	out := []Diagnostic{}
+	for _, d := range b.Diagnostics() {
+		ld, ok := d.Data.(lspDiag)
+		if !ok || ld.c != c {
+			continue
+		}
+		if d.Range.Start <= to && d.Range.End >= from || editor.LineStart(t, d.Range.Start) == line {
+			out = append(out, ld.raw)
 		}
 	}
-	b.SetDecorations("diagnostics", decs)
-}
-
-// current returns the buffer's diagnostics at their current positions,
-// sorted.
-func (l *LSP) current(b *editor.Buffer) []diag {
-	var out []diag
-	for _, ds := range l.diags[b] {
-		for _, d := range ds {
-			d.start, _ = b.Marks().Get(d.marks[0])
-			d.end, _ = b.Marks().Get(d.marks[1])
-			out = append(out, d)
-		}
-	}
-	slices.SortFunc(out, func(a, b diag) int { return cmp.Compare(a.start, b.start) })
 	return out
 }
 
-func (l *LSP) gotoDiagnostic(c *editor.Context, forward bool) {
-	b := c.Buffer()
-	ds := l.current(b)
-	if len(ds) == 0 {
-		c.Message("no diagnostics")
-		return
-	}
-	head := c.Window().Selections()[c.Window().Primary()].Head
-	line := editor.LineStart(c.Text(), head)
-	target := -1
-	if forward {
-		for i, d := range ds {
-			if editor.LineStart(c.Text(), d.start) > line {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			target = 0
-		}
-	} else {
-		for i := len(ds) - 1; i >= 0; i-- {
-			if editor.LineStart(c.Text(), ds[i].start) < line {
-				target = i
-				break
-			}
-		}
-		if target < 0 {
-			target = len(ds) - 1
-		}
-	}
-	d := ds[target]
-	c.Jump(b, d.start)
-	c.Message("%s: %s", d.source, firstLine(d.message))
-}
-
-func (l *LSP) lineDiagnostics(c *editor.Context) {
-	b := c.Buffer()
-	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
-	line := editor.LineStart(t, head)
-	var lines []string
-	for _, d := range l.current(b) {
-		if editor.LineStart(t, d.start) == line {
-			label := map[int]string{1: "error", 2: "warning", 3: "info", 4: "hint"}[d.severity]
-			lines = append(lines, fmt.Sprintf("%s %s: %s", label, d.source, strings.Split(d.message, "\n")[0]))
-			for _, more := range strings.Split(d.message, "\n")[1:] {
-				lines = append(lines, "  "+more)
-			}
-		}
-	}
-	if len(lines) == 0 {
-		c.Message("no diagnostics on this line")
-		return
-	}
-	c.ShowInfo(&editor.Info{Lines: lines})
-}
-
-// diagnosticsPicker lists the diagnostics of all buffers.
-func (l *LSP) diagnosticsPicker(c *editor.Context) {
-	type loc struct {
-		b   *editor.Buffer
-		off int64
-	}
-	var items []editor.ListItem
-	for _, b := range c.Editor().Buffers() {
-		t := b.Text()
-		for _, d := range l.current(b) {
-			line, _ := t.LineOf(d.start)
-			sev := map[int]string{1: "E", 2: "W", 3: "I", 4: "H"}[d.severity]
-			items = append(items, editor.ListItem{
-				Text:   fmt.Sprintf("%s %s:%d %s", sev, b.DisplayName(), line+1, firstLine(d.message)),
-				Detail: d.source,
-				Value:  loc{b, d.start},
-			})
-		}
-	}
-	if len(items) == 0 {
-		c.Message("no diagnostics")
-		return
-	}
-	c.Pick(&editor.Picker{
-		Title: "diagnostics",
-		Items: items,
-		Preview: func(it editor.ListItem) ([]string, int) {
-			lc := it.Value.(loc)
-			line, _ := lc.b.Text().LineOf(lc.off)
-			return editor.FilePreview(lc.b.Text(), line, 20)
-		},
-		Accept: func(c *editor.Context, it editor.ListItem) {
-			lc := it.Value.(loc)
-			c.Jump(lc.b, lc.off)
-		},
-	})
-}
-
-// applyEdits applies text edits computed for a buffer's current text.
+// applyTextEdits applies text edits computed for a buffer's current text.
 func applyTextEdits(b *editor.Buffer, edits []TextEdit, enc encoding) {
 	t := b.Text()
 	cs := make([]editor.Change, 0, len(edits))
@@ -232,8 +92,7 @@ func (l *LSP) applyWorkspaceEdit(ctx *editor.Context, c *client, we WorkspaceEdi
 			ctx.Message("%v", err)
 			return err
 		}
-		enc := c.enc
-		applyTextEdits(b, edits, enc)
+		applyTextEdits(b, edits, c.enc)
 		files++
 	}
 	if files > 1 {

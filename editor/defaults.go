@@ -777,6 +777,7 @@ func installDefaults(e *Editor) {
 	installScroll(e, must)
 	installMarks(e, must)
 	installWindows(e, must)
+	installDiagnostics(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
