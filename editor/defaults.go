@@ -593,7 +593,7 @@ func action(name string, fn func(c *Context, count int)) *Action {
 func (c *Context) Operate(op *Operator, m *Motion) {
 	saved := c.e.op
 	c.e.op = op
-	c.e.operate(c.e.motionRanges(c, m), m.Linewise)
+	c.e.operate(c.e.motionRangesLinewise(c, m))
 	c.e.op = saved
 }
 

@@ -692,6 +692,33 @@ func searchPrompt(forward bool) *Action {
 	}}
 }
 
+// operatorSearch is / or ? after an operator (d/foo): the operator
+// applies up to the match once the pattern is entered.
+func operatorSearch(forward bool) *Action {
+	prefix := "/"
+	if !forward {
+		prefix = "?"
+	}
+	return &Action{Name: "operator-search", Fn: func(c *Context, count int) {
+		op := c.Operator()
+		if op == nil {
+			return
+		}
+		c.Prompt(prefix, &c.e.searchHistory, func(c *Context, pattern string) {
+			if pattern == "" {
+				pattern = c.e.lastPattern
+			}
+			if _, err := c.e.compileSearch(pattern); err != nil {
+				c.Message("%v", err)
+				return
+			}
+			c.e.setSearch(pattern, forward)
+			c.Count = count
+			c.Operate(op, MotionSearchNext)
+		})
+	}}
+}
+
 // searchWord searches for the word under the cursor (* and #; g* and g#
 // without word boundaries).
 func searchWord(forward bool) *Action { return searchWordAction(forward, true) }
@@ -793,6 +820,8 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdYank, "yank"))
 	must(e.Command(CmdEarlier, "earlier"))
 	must(e.Command(CmdLater, "later"))
+	must(e.Pending.Keys.Bind("/", operatorSearch(true)))
+	must(e.Pending.Keys.Bind("?", operatorSearch(false)))
 	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
 		for keys, a := range map[string]*Action{
 			":": ActionCommandLine, "/": ActionSearch, "?": ActionSearchBack,

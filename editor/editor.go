@@ -525,7 +525,7 @@ func (e *Editor) dispatch(b Binding) {
 	case *Motion:
 		if e.op != nil {
 			c.Count = e.totalCount()
-			e.operate(e.motionRanges(c, b), b.Linewise)
+			e.operate(e.motionRangesLinewise(c, b))
 		} else {
 			e.move(c, b)
 		}
@@ -617,6 +617,41 @@ func (e *Editor) motionRanges(c *Context, m *Motion) []Range {
 		ranges = append(ranges, r)
 	}
 	return ranges
+}
+
+// motionRangesLinewise returns the ranges of m from every cursor and
+// whether to operate on whole lines, with vim's rules for exclusive
+// motions ending at a line start (d}, c/pat): the end moves back to the
+// end of the previous line, and when every range also starts at or
+// before its line's first non-blank, the operation is linewise.
+func (e *Editor) motionRangesLinewise(c *Context, m *Motion) ([]Range, bool) {
+	ranges := e.motionRanges(c, m)
+	if m.Linewise || m.Inclusive || len(ranges) == 0 {
+		return ranges, m.Linewise
+	}
+	t := e.win.buf.Text()
+	linewise := true
+	adjusted := false
+	for i, r := range ranges {
+		if r.End <= r.Start || r.End >= t.Size() || lineStart(t, r.End) != r.End || lineStart(t, r.Start) == lineStart(t, r.End) {
+			linewise = false
+			continue
+		}
+		adjusted = true
+		ranges[i].End = lineEnd(t, r.End-1)
+		if r.Start > firstNonBlank(t, r.Start) {
+			linewise = false
+		}
+	}
+	if !adjusted {
+		return ranges, false
+	}
+	if linewise {
+		for i, r := range ranges {
+			ranges[i] = lineRange(t, r.Start, max(r.End-1, r.Start))
+		}
+	}
+	return ranges, linewise
 }
 
 // operateLines applies the pending operator to count lines from each

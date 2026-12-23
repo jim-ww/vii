@@ -168,3 +168,36 @@ func TestMoreVimCommands(t *testing.T) {
 		t.Errorf("g#: %d", h)
 	}
 }
+
+func TestExclusiveMotionAtLineStart(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|a\nb\n\nc\n", "d}", "\nc\n"},
+		{"|a\nb\n\nc\n", "c}x<Esc>", "x\n\nc\n"},
+		{"x |a\nb\n\nc\n", "d}", "x \n\nc\n"},
+		{"|a b\nfoo\n", "d/foo<CR>", "foo\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+		}
+	}
+}
+
+func TestOperatorSearchModes(t *testing.T) {
+	e := newEditor(t, "|abc foo\n")
+	typeKeys(t, e, "d/foo<CR>")
+	if e.Mode() != e.Normal || e.Window().Buffer().Text().String() != "foo\n" {
+		t.Fatalf("d/foo: mode %s, %q", e.Mode().Name, e.Window().Buffer().Text().String())
+	}
+	e = newEditor(t, "|abc foo\n")
+	typeKeys(t, e, "c/foo<CR>x<Esc>")
+	if got := e.Window().Buffer().Text().String(); got != "xfoo\n" || e.Mode() != e.Normal {
+		t.Fatalf("c/foo: mode %s, %q", e.Mode().Name, got)
+	}
+	e = newEditor(t, "|abc foo\n")
+	typeKeys(t, e, "d/foo<Esc>")
+	if e.Mode() != e.Normal || e.Window().Buffer().Text().String() != "abc foo\n" {
+		t.Fatalf("d/ cancelled: mode %s, %q", e.Mode().Name, e.Window().Buffer().Text().String())
+	}
+}
