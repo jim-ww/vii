@@ -36,3 +36,26 @@ func TestRender(t *testing.T) {
 		}
 	}
 }
+
+func TestTable(t *testing.T) {
+	src := "x\n| a | long header |\n|---|:-:|\n| `ccc` | d |\n|e|f|\n"
+	e := editor.New(editor.NewBuffer("a.md", text.FromBytes([]byte(src))))
+	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	g := editor.NewGrid(40, 6)
+	e.Render(g)
+	rows := strings.Split(g.String(), "\n")
+	want := []string{
+		"x",
+		"│ a   │ long header │",
+		"├─────┼─────────────┤",
+		"│ ccc │ d           │",
+		"│ e   │ f           │",
+	}
+	for i, w := range want {
+		if got := strings.TrimRight(rows[i], " "); got != w {
+			t.Errorf("row %d: %q, want %q", i, got, w)
+		}
+	}
+}

@@ -1,14 +1,17 @@
 // Package markdown renders markdown in place: on lines without a cursor,
 // heading marks, list bullets, emphasis and code markers and link
-// targets are concealed or drawn as symbols, and fence and rule lines
-// become lines. The text itself is never changed; a line with a cursor
-// shows as written.
+// targets are concealed or drawn as symbols, fence and rule lines become
+// lines, and pipe tables are aligned in boxes. The text itself is never
+// changed; a line with a cursor shows as written.
 package markdown
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/rivo/uniseg"
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
@@ -36,6 +39,13 @@ type fences struct {
 	version uint64
 	lines   map[int64]bool // fence lines
 	inside  map[int64]bool // lines inside fenced code
+	tables  map[int64]*table
+}
+
+// table is a pipe table; rows start with |.
+type table struct {
+	widths []int // shown width of each column's widest cell
+	header int64 // the header line; the delimiter row follows it
 }
 
 // Bundle installs this configuration.
@@ -88,14 +98,31 @@ var fenceRe = regexp.MustCompile("^\\s{0,3}(```+|~~~+)\\s*([\\w+-]*)")
 
 // scanFences finds fence lines and the lines between them.
 func scanFences(t text.Text, version uint64) *fences {
-	f := &fences{version: version, lines: map[int64]bool{}, inside: map[int64]bool{}}
+	f := &fences{version: version, lines: map[int64]bool{}, inside: map[int64]bool{}, tables: map[int64]*table{}}
 	src, err := t.Bytes(0, t.Size())
 	if err != nil {
 		return f
 	}
 	var open string
 	line := int64(0)
+	var tb *table
+	var prev string
 	for l := range strings.Lines(string(src)) {
+		if open == "" {
+			row := strings.TrimRight(l, "\r\n")
+			switch {
+			case tb != nil && isRow(row):
+				f.tables[line] = tb
+				tb.measure(row)
+			case isRow(prev) && delimRe.MatchString(row) && !f.inside[line-1]:
+				tb = &table{header: line - 1}
+				f.tables[line-1], f.tables[line] = tb, tb
+				tb.measure(prev)
+			default:
+				tb = nil
+			}
+			prev = row
+		}
 		if m := fenceRe.FindStringSubmatch(l); m != nil && (open == "" || strings.HasPrefix(m[1], open[:1]) && len(m[1]) >= len(open)) {
 			f.lines[line] = true
 			if open == "" {
@@ -109,6 +136,133 @@ func scanFences(t text.Text, version uint64) *fences {
 		line++
 	}
 	return f
+}
+
+var delimRe = regexp.MustCompile(`^\s*\|(\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$`)
+
+func isRow(s string) bool { return strings.HasPrefix(strings.TrimLeft(s, " "), "|") }
+
+// cells returns the byte ranges of a row's cell contents, trimmed, and
+// whether the row ends with a pipe. Escaped pipes don't separate.
+func cells(s string) (rs [][2]int, closed bool) {
+	start := strings.IndexByte(s, '|') + 1
+	for i := start; i <= len(s); i++ {
+		if i < len(s) && s[i] == '\\' {
+			i++
+			continue
+		}
+		if i == len(s) || s[i] == '|' {
+			a, b := start, i
+			for a < b && s[a] == ' ' {
+				a++
+			}
+			for b > a && s[b-1] == ' ' {
+				b--
+			}
+			if i == len(s) {
+				if a < b {
+					rs = append(rs, [2]int{a, b})
+				}
+				return rs, false
+			}
+			rs = append(rs, [2]int{a, b})
+			start = i + 1
+			if strings.TrimSpace(s[start:]) == "" {
+				return rs, true
+			}
+		}
+	}
+	return rs, false
+}
+
+// shown returns how s looks with its inline markup rendered.
+func shown(s string) string {
+	type cut struct {
+		a, b int
+		text string
+	}
+	var cuts []cut
+	inline(s, 0, 0, func(string) editor.Style { return editor.Style{} },
+		func(a, b int64, t string, _ editor.Style) { cuts = append(cuts, cut{int(a), int(b), t}) },
+		func(int64, int64, editor.Style) {})
+	if len(cuts) == 0 {
+		return s
+	}
+	slices.SortFunc(cuts, func(x, y cut) int { return x.a - y.a })
+	var out strings.Builder
+	at := 0
+	for _, c := range cuts {
+		if c.a < at {
+			continue
+		}
+		out.WriteString(s[at:c.a])
+		out.WriteString(c.text)
+		at = c.b
+	}
+	out.WriteString(s[at:])
+	return out.String()
+}
+
+func (tb *table) measure(row string) {
+	if delimRe.MatchString(row) {
+		return
+	}
+	rs, _ := cells(row)
+	for i, r := range rs {
+		w := uniseg.StringWidth(shown(row[r[0]:r[1]]))
+		if i < len(tb.widths) {
+			tb.widths[i] = max(tb.widths[i], w)
+		} else {
+			tb.widths = append(tb.widths, w)
+		}
+	}
+}
+
+// renderRow draws a table row's pipes as box lines and pads its cells
+// to the column widths.
+func renderRow(s string, ls, le int64, line int64, tb *table, style func(string) editor.Style,
+	conceal func(int64, int64, string, editor.Style), high func(int64, int64, editor.Style)) {
+	border := style("comment")
+	if delimRe.MatchString(s) {
+		var out strings.Builder
+		out.WriteString(s[:strings.IndexByte(s, '|')])
+		for i, w := range tb.widths {
+			if i == 0 {
+				out.WriteString("├")
+			} else {
+				out.WriteString("┼")
+			}
+			out.WriteString(strings.Repeat("─", w+2))
+		}
+		out.WriteString("┤")
+		conceal(ls, le, out.String(), border)
+		return
+	}
+	rs, closed := cells(s)
+	if len(rs) == 0 {
+		return
+	}
+	at := func(i int) int64 { return ls + int64(i) }
+	// Each conceal covers a pipe with the blanks around it.
+	conceal(at(strings.IndexByte(s, '|')), at(rs[0][0]), "│ ", border)
+	for i, r := range rs {
+		if line == tb.header {
+			high(at(r[0]), at(r[1]), editor.Style{Bold: true})
+		}
+		inline(s[:r[1]], r[0], ls, style, conceal, high)
+		if i == len(rs)-1 && !closed {
+			return
+		}
+		pad := " "
+		if i < len(tb.widths) {
+			pad = strings.Repeat(" ", max(tb.widths[i]-uniseg.StringWidth(shown(s[r[0]:r[1]])), 0)+1)
+		}
+		if i == len(rs)-1 {
+			conceal(at(r[1]), le, pad+"│", border)
+			return
+		}
+		conceal(at(r[1]), at(rs[i+1][0]), pad+"│ ", border)
+	}
 }
 
 var (
@@ -161,6 +315,9 @@ func render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width i
 			conceal(ls, le, label+strings.Repeat("─", fill), style("comment"))
 			continue
 		case f.inside[line]:
+			continue
+		case f.tables[line] != nil && isRow(s):
+			renderRow(s, ls, le, line, f.tables[line], style, conceal, high)
 			continue
 		case ruleRe.MatchString(s):
 			conceal(ls, le, strings.Repeat("─", max(width-1, 1)), style("comment"))
