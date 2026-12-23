@@ -1058,7 +1058,9 @@ func (e *Editor) saveBuffer(b *Buffer, then func(c *Context, err error)) {
 func (c *Context) Execute(line string) {
 	saved := c.e.prompt
 	c.e.Execute(line)
-	c.e.prompt = saved
+	if c.e.prompt == nil { // a command opening a picker keeps its prompt
+		c.e.prompt = saved
+	}
 }
 
 // Quit quits the editor at once, discarding unsaved changes.

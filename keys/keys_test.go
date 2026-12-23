@@ -32,3 +32,15 @@ func TestKeys(t *testing.T) {
 		t.Fatal("unbound x still deletes")
 	}
 }
+
+func TestCommandOpeningPicker(t *testing.T) {
+	e := editor.New(editor.NewBuffer("", text.FromBytes([]byte("a\n"))))
+	if err := e.Use(Config{Normal: map[string]string{"<Space>?": ":keys"}}.Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	ks, _ := editor.ParseKeys("<Space>?")
+	for _, k := range ks {
+		e.Handle(k)
+	}
+	e.Render(editor.NewGrid(80, 20))
+}

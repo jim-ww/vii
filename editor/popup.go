@@ -323,6 +323,9 @@ func (e *Editor) renderPicker(g *Grid, area Rect) {
 	// Query line at the bottom of the list.
 	qy := in.Y + in.H - 1
 	p := e.prompt
+	if p == nil {
+		return
+	}
 	before := p.prefix + string(p.text[:p.cursor])
 	g.put(in.X, qy, in.X+listW, p.prefix+string(p.text), Style{Bold: true})
 	g.CursorX, g.CursorY = in.X+min(uniseg.StringWidth(before), listW-1), qy
