@@ -32,6 +32,16 @@ func (c *Context) Prompt(prefix string, history *[]string, submit func(c *Contex
 	e.mode = e.Prompt
 }
 
+// PromptText is Prompt with initial text and no history.
+func (c *Context) PromptText(prefix, initial string, submit func(c *Context, text string)) {
+	c.Prompt(prefix, nil, submit)
+	c.e.prompt.text = []rune(initial)
+	c.e.prompt.cursor = len(c.e.prompt.text)
+}
+
+// InInsert reports whether insert mode is active.
+func (c *Context) InInsert() bool { return c.e.mode == c.e.Insert }
+
 // PromptFrom returns the mode the current prompt was opened from.
 func (c *Context) PromptFrom() *Mode {
 	if c.e.prompt == nil {

@@ -147,6 +147,13 @@ func (e *Editor) detect(b *Buffer) {
 	e.attach(b)
 }
 
+// Reattach runs b's contributions again (after a server restart).
+func (e *Editor) Reattach(b *Buffer) {
+	b.attached = []string{}
+	b.attachedSet = map[*contribution]bool{}
+	e.attach(b)
+}
+
 // attach runs the contributions that apply to b and are not attached yet.
 func (e *Editor) attach(b *Buffer) {
 	if b.attachedSet == nil {
