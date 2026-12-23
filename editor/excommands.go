@@ -145,6 +145,14 @@ var CmdNoHighlight = cmd("no-highlight", func(c *Context) error {
 	return nil
 })
 
+// cursorAtLastLine puts the cursor on the first non-blank of the line
+// containing off (vim leaves it on the last line :m, :t and :> touch).
+func cursorAtLastLine(c *Context, off int64) {
+	t := c.Text()
+	off = min(max(off, 0), max(t.Size()-1, 0))
+	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(t, off))}, 0)
+}
+
 // cmdLines returns the command's range, or the cursor line.
 func cmdLines(c *Context) LineRange {
 	if r, ok := c.Lines(); ok {
@@ -168,6 +176,9 @@ func cmdShift(name string, outdent bool) *Action {
 				return err
 			}
 			shift(c, []Range{r}, outdent)
+		}
+		if start, err := c.Text().LineStart(lr.Last); err == nil {
+			cursorAtLastLine(c, start)
 		}
 		return nil
 	})
@@ -264,7 +275,7 @@ var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
 		return err
 	}
 	off := insertLinesAt(c.Buffer(), at, block)
-	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), off))}, 0)
+	cursorAtLastLine(c, off+int64(len(block))-1)
 	return nil
 })
 
@@ -277,7 +288,11 @@ var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 		return err
 	}
 	if at > r.First && at <= r.Last+1 {
-		return nil // onto itself
+		// Onto itself: only the cursor moves.
+		if start, err := t.LineStart(r.Last); err == nil {
+			cursorAtLastLine(c, start)
+		}
+		return nil
 	}
 	block, rg, err := lineBlock(t, r.First, r.Last)
 	if err != nil {
@@ -295,7 +310,7 @@ var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 		at -= n
 	}
 	off := insertLinesAt(b, at, block)
-	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(b.Text(), off))}, 0)
+	cursorAtLastLine(c, off+int64(len(block))-1)
 	return nil
 })
 
