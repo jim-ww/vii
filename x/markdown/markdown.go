@@ -56,8 +56,9 @@ func (f *fences) kind(line int64) uint8 {
 }
 
 type table struct {
-	header, last int64 // the header line (the delimiter row follows) and the last row
-	widths       []int // shown width of each column's widest cell; measured when first drawn
+	header, last int64  // the header line (the delimiter row follows) and the last row
+	widths       []int  // shown width of each column's widest cell; measured when first drawn
+	align        []byte // per column: 'l', 'r' or 'c', from the delimiter row
 }
 
 // Bundle installs this configuration.
@@ -272,6 +273,18 @@ func (tb *table) measure(t text.Text) {
 
 func (tb *table) measureRow(row string) {
 	if isDelim(row) {
+		rs, _ := cells(row)
+		for _, r := range rs {
+			c := row[r[0]:r[1]]
+			switch {
+			case strings.HasPrefix(c, ":") && strings.HasSuffix(c, ":") && len(c) > 1:
+				tb.align = append(tb.align, 'c')
+			case strings.HasSuffix(c, ":"):
+				tb.align = append(tb.align, 'r')
+			default:
+				tb.align = append(tb.align, 'l')
+			}
+		}
 		return
 	}
 	rs, _ := cells(row)
@@ -311,7 +324,19 @@ func renderRow(s string, ls, le int64, line int64, tb *table, style func(string)
 	}
 	at := func(i int) int64 { return ls + int64(i) }
 	// Each conceal covers a pipe with the blanks around it.
-	conceal(at(strings.IndexByte(s, '|')), at(rs[0][0]), "│ ", border)
+	// left is the padding a cell gets before its text (right and centered
+	// columns), drawn by the conceal before it.
+	left := func(i int) string {
+		if i >= len(tb.widths) || i >= len(tb.align) || tb.align[i] == 'l' {
+			return ""
+		}
+		free := max(tb.widths[i]-uniseg.StringWidth(shown(s[rs[i][0]:rs[i][1]])), 0)
+		if tb.align[i] == 'c' {
+			free /= 2
+		}
+		return strings.Repeat(" ", free)
+	}
+	conceal(at(strings.IndexByte(s, '|')), at(rs[0][0]), "│ "+left(0), border)
 	for i, r := range rs {
 		if line == tb.header {
 			high(at(r[0]), at(r[1]), editor.Style{Bold: true})
@@ -322,13 +347,13 @@ func renderRow(s string, ls, le int64, line int64, tb *table, style func(string)
 		}
 		pad := " "
 		if i < len(tb.widths) {
-			pad = strings.Repeat(" ", max(tb.widths[i]-uniseg.StringWidth(shown(s[r[0]:r[1]])), 0)+1)
+			pad = strings.Repeat(" ", max(tb.widths[i]-uniseg.StringWidth(shown(s[r[0]:r[1]]))-len(left(i)), 0)+1)
 		}
 		if i == len(rs)-1 {
 			conceal(at(r[1]), le, pad+"│", border)
 			return
 		}
-		conceal(at(r[1]), at(rs[i+1][0]), pad+"│ ", border)
+		conceal(at(r[1]), at(rs[i+1][0]), pad+"│ "+left(i+1), border)
 	}
 }
 

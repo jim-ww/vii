@@ -38,7 +38,7 @@ func TestRender(t *testing.T) {
 }
 
 func TestTable(t *testing.T) {
-	src := "x\n| a | long header |\n|---|:-:|\n| `ccc` | d |\n|e|f|\n"
+	src := "x\n| a | long header | n |\n|---|:-:|--:|\n| `ccc` | d | 1 |\n|e|f|100|\n"
 	e := editor.New(editor.NewBuffer("a.md", text.FromBytes([]byte(src))))
 	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
 		t.Fatal(err)
@@ -48,10 +48,10 @@ func TestTable(t *testing.T) {
 	rows := strings.Split(g.String(), "\n")
 	want := []string{
 		"x",
-		"│ a   │ long header │",
-		"├─────┼─────────────┤",
-		"│ ccc │ d           │",
-		"│ e   │ f           │",
+		"│ a   │ long header │   n │",
+		"├─────┼─────────────┼─────┤",
+		"│ ccc │      d      │   1 │",
+		"│ e   │      f      │ 100 │",
 	}
 	for i, w := range want {
 		if got := strings.TrimRight(rows[i], " "); got != w {
