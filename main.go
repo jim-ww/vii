@@ -36,11 +36,7 @@ func run(args []string) error {
 			return err
 		}
 	}
-	defer func() {
-		for _, b := range e.Buffers() {
-			b.Close()
-		}
-	}()
+	defer e.Close()
 	if c := osclip.Detect(); c != nil {
 		e.Registers.Clipboard = c
 	}

@@ -243,6 +243,8 @@ func (l *LSP) event(ctx *editor.Context, ev editor.Event) {
 			l.change(c, ev)
 		}
 		l.changed(ctx, ev)
+	case editor.Closing:
+		l.Shutdown()
 	case editor.BufferSaved:
 		for _, c := range l.byBuf[ev.Buffer] {
 			if d := c.docs[ev.Buffer]; d != nil {

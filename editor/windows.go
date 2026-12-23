@@ -37,6 +37,8 @@ type (
 	FocusChanged struct{ Window *Window }
 	// LayoutChanged: the layout was replaced or changed.
 	LayoutChanged struct{}
+	// Closing: the editor is shutting down (Editor.Close).
+	Closing struct{}
 )
 
 func (BufferOpened) editorEvent()  {}
@@ -47,6 +49,26 @@ func (WindowOpened) editorEvent()  {}
 func (WindowClosed) editorEvent()  {}
 func (FocusChanged) editorEvent()  {}
 func (LayoutChanged) editorEvent() {}
+func (Closing) editorEvent()       {}
+
+// Close tells packages the editor is shutting down (they save state and
+// stop servers) and releases the buffers' files. Call it once, after the
+// terminal loop ends.
+func (e *Editor) Close() {
+	e.emit(Closing{})
+	for _, b := range e.buffers {
+		b.Close()
+	}
+}
+
+// LastCursor returns where the cursor was when b was last shown, for a
+// buffer not shown in any window.
+func (b *Buffer) LastCursor() (int64, bool) {
+	if b.saved == nil || len(b.saved.sels) == 0 {
+		return 0, false
+	}
+	return b.marks.Get(b.saved.sels[min(b.saved.primary, len(b.saved.sels)-1)].head)
+}
 
 // Subscribe registers fn to receive editor events.
 func (e *Editor) Subscribe(fn func(c *Context, ev Event)) {
