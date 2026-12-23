@@ -56,8 +56,8 @@ func (cfg Config) line(c *editor.Context, w *editor.Window) []editor.Span {
 	}
 	parts = append(parts, name)
 	if l := lsp.Get(e); l != nil {
-		if s := l.Status(b); s != "" {
-			parts = append(parts, "["+s+"]")
+		if names := l.Servers(b); len(names) > 0 {
+			parts = append(parts, "["+strings.Join(names, "+")+"]")
 		}
 	}
 	counts := b.DiagnosticCounts()

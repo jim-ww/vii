@@ -444,18 +444,8 @@ func (l *LSP) clientsFor(b *editor.Buffer, capability func(capabilities) json.Ra
 // Status describes a buffer's servers and diagnostics for a status
 // line: "gopls … E:1 W:2".
 func (l *LSP) Status(b *editor.Buffer) string {
-	var parts []string
-	for _, c := range l.byBuf[b] {
-		name := c.cfg.Name
-		if !c.ready {
-			name += "…"
-		} else if c.status != "" {
-			name += "*"
-		}
-		parts = append(parts, name)
-	}
 	counts := b.DiagnosticCounts()
-	s := strings.Join(parts, " ")
+	s := strings.Join(l.Servers(b), " ")
 	if counts[1] > 0 {
 		s += fmt.Sprintf(" E:%d", counts[1])
 	}
@@ -463,6 +453,22 @@ func (l *LSP) Status(b *editor.Buffer) string {
 		s += fmt.Sprintf(" W:%d", counts[2])
 	}
 	return strings.TrimSpace(s)
+}
+
+// Servers returns the names of b's servers: "…" marks one starting,
+// "*" one reporting progress.
+func (l *LSP) Servers(b *editor.Buffer) []string {
+	var names []string
+	for _, c := range l.byBuf[b] {
+		name := c.cfg.Name
+		if !c.ready {
+			name += "…"
+		} else if c.status != "" {
+			name += "*"
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // Shutdown asks all servers to exit (call before the editor exits).
