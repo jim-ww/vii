@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -375,6 +376,7 @@ type GutterRow struct {
 	Row         int
 	Decorations []Decoration // decorations on the line
 	Cursor      bool         // the line has the primary cursor
+	CursorLine  int64        // the primary cursor's line
 }
 
 // LineNumbers is a gutter column of line numbers; Relative shows
@@ -405,8 +407,7 @@ func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
 		st = Or(n.Current, c.e.Theme.CurrentLineNumber)
 	}
 	if n.Relative && !r.Cursor {
-		cur, _ := w.Buffer().Text().LineOf(w.Selections()[w.primary].Head)
-		num = r.Line - cur
+		num = r.Line - r.CursorLine
 		if num < 0 {
 			num = -num
 		}
@@ -517,6 +518,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker}
 	type bounds struct{ ls, le int64 }
 	lines := make(map[int64]bounds, 2*r.H)
+	scratch := make([]byte, 4096)
 	// Line bounds with one index lookup per line: a line starts where
 	// the previous one's break ends.
 	lineBounds := func(line int64) (int64, int64, bool) {
@@ -535,12 +537,15 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		if line > 0 && ls >= t.Size() && byteAt(t, t.Size()-1) == '\n' {
 			return 0, 0, false // no line after a final newline
 		}
-		le := t.Size()
-		if next, err := t.LineStart(line + 1); err == nil {
-			le = next - 1
-			if le > ls && byteAt(t, le-1) == '\r' {
-				le--
+		le, ok := shortLineEnd(t, ls, scratch)
+		if !ok {
+			le = t.Size()
+			if next, err := t.LineStart(line + 1); err == nil {
+				le = next - 1
 			}
+		}
+		if le > ls && le < t.Size() && byteAt(t, le-1) == '\r' {
+			le--
 		}
 		b := bounds{ls, le}
 		lines[line] = b
@@ -582,7 +587,8 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		if u.seg+1 < segments(ls, le) {
 			return unit{u.line, u.seg + 1}, true
 		}
-		return unit{u.line + 1, 0}, u.line+1 <= lastLineBefore(t, u.line+2)
+		_, _, ok := lineBounds(u.line + 1)
+		return unit{u.line + 1, 0}, ok
 	}
 	prev := func(u unit) (unit, bool) {
 		if u.seg > 0 {
@@ -634,7 +640,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		}
 		for i := skip; i < d.height() && y < r.H; i++ {
 			textRow := i - len(d.above)
-			gr := GutterRow{Line: u.line, Row: textRow, Decorations: lineDecs, Cursor: u.line == cur.line}
+			gr := GutterRow{Line: u.line, Row: textRow, Decorations: lineDecs, Cursor: u.line == cur.line, CursorLine: cur.line}
 			if u.seg > 0 {
 				gr.Row = textRow + 1 // a continuation, like a wrapped row
 			}
@@ -779,3 +785,21 @@ func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (uni
 
 // spaces pads marked tabs.
 var spaces = strings.Repeat(" ", 256)
+
+// shortLineEnd returns the offset of the line break ending the line
+// starting at ls, if it is within a few KB; long lines are left to the
+// newline index, which finds their end without reading them.
+func shortLineEnd(t text.Text, ls int64, buf []byte) (int64, bool) {
+	at := ls
+	for _, n := range [...]int64{128, 1024, 4096} {
+		k, _ := t.ReadAt(buf[:min(n, t.Size()-at)], at)
+		if i := bytes.IndexByte(buf[:k], '\n'); i >= 0 {
+			return at + int64(i), true
+		}
+		at += int64(k)
+		if at >= t.Size() {
+			return t.Size(), true
+		}
+	}
+	return 0, false
+}
