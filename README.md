@@ -15,21 +15,31 @@ go run . file.txt                       # in the repo
 go install github.com/jim-ww/vii@latest # minimal default editor
 ```
 
-The root `main.go` is the minimal default. For your own setup, write a `main.go` that imports the packages you want:
+The root `main.go` is the minimal default. For your own setup, write a `main.go` passing the packages you want to `app.Run`; nothing is enabled unless you add it. Each package installs with `Bundle()` for its defaults, or `Defaults()` changed and then `.Bundle()`. See [examples](examples): a minimal setup, an IDE, and adding a language of your own.
 
 | Package | What |
 |---|---|
-| `editor` | the core: buffers, windows, modes, grammar, commands, rendering, tasks |
+| `app` | starting the editor: arguments, files, clipboard, terminal |
+| `editor` | the core: buffers, windows, modes, grammar, commands, rendering, tasks, theme |
 | `text` | persistent piece tree, marks, undo tree |
 | `term`, `osfs`, `osclip` | terminal, files and clipboard |
+| `options` | numbers, signs, search case, tab marker, search and bracket highlights |
 | `lang` | language definitions |
+| `lang/golang`, `templ`, `typescript`, `svelte`, `web`, `tailwind`, `nix`, `lua`, `python`, `sql`, `docker` | languages with their servers, formatters and linters |
 | `highlight`, `highlight/treesitter`, `highlight/chroma` | syntax highlighting (tree-sitter needs cgo; chroma is pure Go) |
-| `lsp` | language server client |
-| `format`, `lint` | external formatters and linters |
+| `lsp`, `format`, `lint` | language server client, external formatters and linters |
 | `pick` | file, grep, buffer and line pickers |
 | `git` | change signs, hunks, blame |
-| `session` | cursor positions and recent files |
+| `session`, `autoreload` | cursor positions and recent files; reloading files changed elsewhere |
 | `comment`, `pairs`, `surround` | editing helpers |
+| `keys` | binding keys to actions and commands by name |
+| `x/…` | small extras: `base16`, `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` |
+
+### Nix
+
+The flake's home-manager module, `programs.vii`, configures vii from Nix: enable languages and packages, change their settings, theme it (from stylix if enabled), bind keys. It generates the `main.go`, builds it, and puts the tools each package runs on vii's PATH. Settings apply over the Go defaults and are checked at build time. For anything else, add Go files (`extraGo`) or use your own `main.go` (`configFile`). See [examples/home-manager](examples/home-manager/vii.nix).
+
+The first build compiles all of vii into a Go build cache (about a minute); after that, configuration changes rebuild in seconds.
 
 ## Performance
 
