@@ -21,7 +21,7 @@ func Defaults() Config {
 			Name: "nil", Command: []string{"nil"}, Languages: []string{"nix"}, Roots: []string{"flake.nix", ".git"},
 			Settings: map[string]any{"nil": map[string]any{"nix": map[string]any{"flake": map[string]any{"autoArchive": false}}}},
 		},
-		Format: &format.Formatter{Name: "nixfmt", Languages: []string{"nix"}, Command: func(string) []string { return []string{"nixfmt"} }},
+		Format: &format.Formatter{Name: "nixfmt", Languages: []string{"nix"}, Command: func(path string) []string { return []string{"nixfmt", "--filename=" + path, "-"} }},
 	}
 }
 
