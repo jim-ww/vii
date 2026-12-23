@@ -12,6 +12,7 @@ import (
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
+	"github.com/jim-ww/vii/text"
 )
 
 func applyChanges(old []byte, cs []editor.Change) []byte {
@@ -107,6 +108,22 @@ func TestFormatOnSave(t *testing.T) {
 		case <-e.Wake():
 			e.RunPosted()
 		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestFinalNewline(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"a  ", "a\n"},
+		{"a\r\nb", "a\r\nb\r\n"},
+		{"", ""},
+		{"a\n\n\n", "a\n"},
+	} {
+		b := editor.NewBuffer("x.txt", text.FromBytes([]byte(tt.in)))
+		f := &formatter{cfg: Defaults()}
+		f.trim(b)
+		if got := b.Text().String(); got != tt.want {
+			t.Errorf("%q: %q, want %q", tt.in, got, tt.want)
 		}
 	}
 }

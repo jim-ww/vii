@@ -39,16 +39,18 @@ type Config struct {
 	// OnSave formats before writing.
 	OnSave bool
 	// TrimTrailingSpace removes blanks at line ends on save;
-	// TrimFinalNewlines removes extra newlines at the end.
+	// TrimFinalNewlines removes extra newlines at the end; FinalNewline
+	// adds one where a non-empty file has none (vim's fixeol).
 	TrimTrailingSpace bool
 	TrimFinalNewlines bool
+	FinalNewline      bool
 	// Key formats the buffer without saving.
 	Key string
 }
 
 // Defaults formats on save and trims, with no formatters.
 func Defaults() Config {
-	return Config{OnSave: true, TrimTrailingSpace: true, TrimFinalNewlines: true, Key: ""}
+	return Config{OnSave: true, TrimTrailingSpace: true, TrimFinalNewlines: true, FinalNewline: true, Key: ""}
 }
 
 type sharedKey struct{}
@@ -83,7 +85,7 @@ func of(e *editor.Editor) *formatter {
 func install(e *editor.Editor, cfg Config) error {
 	f := &formatter{cfg: cfg}
 	e.Shared(sharedKey{}, func() any { return f })
-	if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines {
+	if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines || cfg.FinalNewline {
 		e.AddSaveHook("format", f.saveHook)
 	}
 	run := func(c *editor.Context, _ int) { f.format(c, c.Buffer(), func() {}) }
@@ -191,7 +193,7 @@ func apply(b *editor.Buffer, new []byte) {
 
 // trim removes trailing blanks on each line and extra final newlines.
 func (f *formatter) trim(b *editor.Buffer) {
-	if !f.cfg.TrimTrailingSpace && !f.cfg.TrimFinalNewlines {
+	if !f.cfg.TrimTrailingSpace && !f.cfg.TrimFinalNewlines && !f.cfg.FinalNewline {
 		return
 	}
 	t := b.Text()
@@ -231,6 +233,13 @@ func (f *formatter) trim(b *editor.Buffer) {
 			}
 			cs = append(cs, editor.Change{Off: start, Del: int64(len(src)) - start})
 		}
+	}
+	if f.cfg.FinalNewline && len(src) > 0 && src[len(src)-1] != '\n' {
+		nl := "\n"
+		if i := bytes.IndexByte(src, '\n'); i > 0 && src[i-1] == '\r' {
+			nl = "\r\n"
+		}
+		cs = append(cs, editor.Change{Off: int64(len(src)), Ins: []byte(nl)})
 	}
 	if len(cs) > 0 {
 		b.ReplaceMany(cs)
