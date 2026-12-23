@@ -34,6 +34,7 @@ type Window struct {
 
 	top  int64 // first visible line
 	left int   // first visible display column
+	rows int   // text height at the last render
 }
 
 type selMarks struct {

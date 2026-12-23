@@ -36,6 +36,9 @@ type Motion struct {
 	// Arg motions take a character typed after their keys (f, t),
 	// available as Context.Arg.
 	Arg bool
+	// Jump motions record the position they leave in the jumplist
+	// (G, /, %).
+	Jump bool
 	// Fn returns the target position, or false if the motion fails.
 	// count is at least 1. Motions that keep the column (j, k) read and
 	// return p.Col; others return Col -1.

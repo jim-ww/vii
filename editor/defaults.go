@@ -708,6 +708,7 @@ func installDefaults(e *Editor) {
 	installPrompt(e, must)
 	installCommands(e, must)
 	installMulti(e, must)
+	installScroll(e, must)
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,

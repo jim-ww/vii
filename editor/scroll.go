@@ -1,0 +1,137 @@
+package editor
+
+// Scrolling and screen-relative motions. They use the text height of the
+// window's last render.
+
+// height returns the window's text height, or a default before the first
+// render.
+func (w *Window) height() int64 {
+	if w.rows > 0 {
+		return int64(w.rows)
+	}
+	return 24
+}
+
+// followCursor scrolls vertically so the primary cursor is visible.
+func (w *Window) followCursor() {
+	line, err := w.buf.Text().LineOf(w.Selections()[w.primary].Head)
+	if err != nil {
+		return
+	}
+	if line < w.top {
+		w.top = line
+	} else if line >= w.top+w.height() {
+		w.top = line - w.height() + 1
+	}
+}
+
+// scrollBy moves the view n lines (down if positive) and keeps cursors on
+// screen; with moveCursors they move by n lines too (<C-d>, <C-f>).
+func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
+	w := e.win
+	w.followCursor()
+	t := c.Text()
+	last := lastLine(t)
+	top := min(max(w.top+n, 0), max(last-w.height()+1, 0))
+	bottom := min(top+w.height()-1, last)
+	sels := w.Selections()
+	cols := make([]int, len(sels))
+	for i, s := range sels {
+		cols[i] = w.col(i)
+		if cols[i] < 0 {
+			cols[i] = column(t, s.Head)
+		}
+		line, _ := t.LineOf(s.Head)
+		target := line
+		if moveCursors {
+			target += n
+		}
+		target = min(max(target, top), bottom)
+		if target == line {
+			continue
+		}
+		if start, err := t.LineStart(target); err == nil {
+			sels[i] = Cursor(atColumn(t, start, cols[i]))
+		}
+	}
+	w.top = top
+	w.SetSelections(sels, w.primary)
+	w.setCols(cols)
+}
+
+func scrollAction(name string, lines func(w *Window, count int) int64, moveCursors bool) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, count int) {
+		c.e.scrollBy(c, lines(c.Window(), count), moveCursors)
+	}}
+}
+
+func halfPage(w *Window, count int) int64 { return max(w.height()/2, 1) }
+func fullPage(w *Window, count int) int64 {
+	return max(w.height()-2, 1) * int64(max(count, 1))
+}
+
+// placeLine scrolls so the primary cursor's line is at frac of the
+// screen (0 top, 1/2 middle, 1 bottom).
+func placeLine(name string, num, den int64) *Action {
+	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
+		w := c.Window()
+		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
+		w.top = max(line-(w.height()-1)*num/den, 0)
+	}}
+}
+
+// screenLine moves to a line on screen: top (H), middle (M), bottom (L).
+func screenLine(name string, which int) *Motion {
+	return &Motion{Name: name, Linewise: true, Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		w := c.Window()
+		w.followCursor()
+		t := c.Text()
+		last := min(w.top+w.height()-1, lastLine(t))
+		var line int64
+		switch which {
+		case 0:
+			line = min(w.top+int64(n-1), last)
+		case 1:
+			line = w.top + (last-w.top)/2
+		case 2:
+			line = max(last-int64(n-1), w.top)
+		}
+		start, err := t.LineStart(line)
+		if err != nil {
+			return p, false
+		}
+		return Pos{firstNonBlank(t, start), -1}, true
+	}}
+}
+
+var (
+	ActionScrollDown   = scrollAction("scroll-down", func(_ *Window, n int) int64 { return int64(max(n, 1)) }, false)
+	ActionScrollUp     = scrollAction("scroll-up", func(_ *Window, n int) int64 { return -int64(max(n, 1)) }, false)
+	ActionHalfPageDown = scrollAction("half-page-down", halfPage, true)
+	ActionHalfPageUp   = scrollAction("half-page-up", func(w *Window, n int) int64 { return -halfPage(w, n) }, true)
+	ActionPageDown     = scrollAction("page-down", fullPage, true)
+	ActionPageUp       = scrollAction("page-up", func(w *Window, n int) int64 { return -fullPage(w, n) }, true)
+	ActionCursorTop    = placeLine("cursor-top", 0, 1)
+	ActionCursorMiddle = placeLine("cursor-middle", 1, 2)
+	ActionCursorBottom = placeLine("cursor-bottom", 1, 1)
+	MotionScreenTop    = screenLine("screen-top", 0)
+	MotionScreenMiddle = screenLine("screen-middle", 1)
+	MotionScreenBottom = screenLine("screen-bottom", 2)
+)
+
+func installScroll(e *Editor, must func(error)) {
+	for _, m := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
+		for keys, a := range map[string]*Action{
+			"<C-e>": ActionScrollDown, "<C-y>": ActionScrollUp,
+			"<C-d>": ActionHalfPageDown, "<C-u>": ActionHalfPageUp,
+			"<C-f>": ActionPageDown, "<C-b>": ActionPageUp,
+			"<PageDown>": ActionPageDown, "<PageUp>": ActionPageUp,
+			"zt": ActionCursorTop, "zz": ActionCursorMiddle, "zb": ActionCursorBottom,
+		} {
+			must(m.Keys.Bind(keys, a))
+		}
+	}
+	must(e.Motion("H", MotionScreenTop))
+	must(e.Motion("M", MotionScreenMiddle))
+	must(e.Motion("L", MotionScreenBottom))
+}

@@ -148,17 +148,10 @@ func (e *Editor) renderPrompt(g *Grid, p *prompt) {
 
 // scroll keeps the primary cursor visible in a w×h text area.
 func (w *Window) scroll(width, height int) {
+	w.rows = height
+	w.followCursor()
 	t := w.buf.Text()
 	head := w.Selections()[w.primary].Head
-	line, err := t.LineOf(head)
-	if err != nil {
-		return
-	}
-	if line < w.top {
-		w.top = line
-	} else if line >= w.top+int64(height) {
-		w.top = line - int64(height) + 1
-	}
 	col := column(t, head)
 	if col < w.left {
 		w.left = col
