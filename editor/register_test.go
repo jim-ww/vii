@@ -1,0 +1,101 @@
+package editor
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestYankPut(t *testing.T) {
+	tests := []struct {
+		name, in, keys, want string
+	}{
+		{"yw P", "|foo bar", "ywP", "foo| foo bar"},
+		{"yw p", "|foo bar", "yw$p", "foo barfoo| "},
+		{"yy p", "|a\nb\n", "yyp", "a\n|a\nb\n"},
+		{"yy P", "a\n|b\n", "yyP", "a\n|b\nb\n"},
+		{"Y p indent", "|  a\nb", "Yjp", "  a\nb\n  |a"},
+		{"yy p last line no newline", "a\n|b", "yyp", "a\nb\n|b"},
+		{"2yy", "|a\nb\nc\n", "2yyGp", "a\nb\nc\n|a\nb\n"},
+		{"yj keeps cursor", "|a\nb\n", "yj", "|a\nb\n"},
+		{"yk moves up", "a\n|b\n", "yk", "|a\nb\n"},
+		{"yiw", "foo b|ar", "yiw0P", "ba|rfoo bar"},
+		{"count p", "|a", "yl3p", "aaa|a"},
+		{"dd p", "|a\nb\nc\n", "ddp", "b\n|a\nc\n"},
+		{"x goes to small delete register", "|ab", "yl" + "x" + "p", "b|a"},
+		{"small delete register", "|ab", "x" + `"-p`, "b|a"},
+		{"named register", "|ab", `"ayl` + "x" + `"ap`, "b|a"},
+		{"append register", "|ab", `"ayl` + "l" + `"Ayl` + `$"ap`, "aba|b"},
+		{"black hole", "|ab", "yl" + `"_x` + "p", "b|a"},
+		{"0 register keeps yank", "|ab", "yl" + "dd" + `"0p`, "|a"},
+		{"empty register", "|a", `"bp`, "|a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEditor(t, tt.in)
+			typeKeys(t, e, tt.keys)
+			if got := formatState(e); got != tt.want {
+				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+			}
+		})
+	}
+}
+
+type fakeClipboard struct {
+	data []byte
+	err  error
+}
+
+func (c *fakeClipboard) Read() ([]byte, error) { return c.data, c.err }
+func (c *fakeClipboard) Write(b []byte) error {
+	if c.err != nil {
+		return c.err
+	}
+	c.data = append([]byte(nil), b...)
+	return nil
+}
+
+func TestClipboard(t *testing.T) {
+	clip := &fakeClipboard{}
+	e := newEditor(t, "|a\nb\n")
+	e.Registers.Clipboard = clip
+	typeKeys(t, e, "yy")
+	if string(clip.data) != "a\n" {
+		t.Fatalf("clipboard %q", clip.data)
+	}
+	// Read back unchanged: still linewise.
+	typeKeys(t, e, "jp")
+	if got := formatState(e); got != "a\nb\n|a\n" {
+		t.Fatalf("after p: %q", got)
+	}
+	// Copied elsewhere: charwise unless it ends with a newline.
+	clip.data = []byte("xy")
+	typeKeys(t, e, "ggP")
+	if got := formatState(e); got != "x|ya\nb\na\n" {
+		t.Fatalf("external paste: %q", got)
+	}
+	// Small deletes don't touch the clipboard.
+	typeKeys(t, e, "x")
+	if string(clip.data) != "xy" {
+		t.Fatalf("x replaced clipboard: %q", clip.data)
+	}
+	clip.err = errors.New("no display")
+	typeKeys(t, e, "p")
+	if e.Message() != "clipboard: no display" {
+		t.Fatalf("message %q", e.Message())
+	}
+}
+
+func TestMultiCursorRegister(t *testing.T) {
+	e := newEditor(t, "|ab |cd")
+	typeKeys(t, e, "yl$p")
+	// Two cursors yanked a and c; $ merges them into one cursor at the
+	// end, which gets both values joined.
+	if got := formatState(e); got != "ab cda\n|c" {
+		t.Fatalf("got %q", got)
+	}
+	e = newEditor(t, "|ab |cd")
+	typeKeys(t, e, "ylp")
+	if got := formatState(e); got != "a|ab c|cd" {
+		t.Fatalf("distributed: %q", got)
+	}
+}

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -32,6 +33,9 @@ type Editor struct {
 
 	// FS is used to read and write files; nil means no file access.
 	FS FS
+	// Registers holds yanked and deleted text; set Registers.Clipboard
+	// to connect the system clipboard.
+	Registers Registers
 
 	mode *Mode
 	win  *Window
@@ -41,6 +45,8 @@ type Editor struct {
 	// command being typed
 	seq     []Key
 	count   int
+	reg     rune // register named with "x, 0 if none
+	readReg bool // the next key names a register
 	op      *Operator
 	opKeys  []Key
 	opCount int
@@ -76,6 +82,11 @@ func (e *Editor) Message() string { return e.msg }
 // PendingKeys returns the keys of the command being typed.
 func (e *Editor) PendingKeys() string {
 	s := ""
+	if e.reg != 0 {
+		s = `"` + string(e.reg)
+	} else if e.readReg {
+		s = `"`
+	}
 	if e.count > 0 || e.opCount > 0 {
 		s = fmt.Sprint(max(e.opCount, 1) * max(e.count, 1))
 	}
@@ -118,7 +129,21 @@ func (e *Editor) handleKey(k Key) {
 		e.count = min(e.count*10+int(k.Rune-'0'), 1<<30)
 		return
 	}
-	if k.Code == KeyEsc && (e.op != nil || len(e.seq) > 0 || e.count > 0 || e.mode == e.Normal) {
+	if e.readReg {
+		e.readReg = false
+		if k.Code != KeyRune || k.Mods != 0 || !e.Registers.Valid(k.Rune) {
+			e.msg = "invalid register " + k.String()
+			e.reset()
+			return
+		}
+		e.reg = k.Rune
+		return
+	}
+	if m.Grammar && e.op == nil && len(e.seq) == 0 && k == (Key{Code: KeyRune, Rune: '"'}) {
+		e.readReg = true
+		return
+	}
+	if k.Code == KeyEsc && (e.op != nil || len(e.seq) > 0 || e.count > 0 || e.reg != 0 || e.mode == e.Normal) {
 		e.reset()
 		return
 	}
@@ -294,6 +319,7 @@ func mergeRanges(rs []Range) []Range {
 
 func (e *Editor) reset() {
 	e.seq, e.count = nil, 0
+	e.reg, e.readReg = 0, false
 	e.op, e.opKeys, e.opCount = nil, nil, 0
 }
 
@@ -398,6 +424,56 @@ func (c *Context) Text() text.Text { return c.e.win.buf.Text() }
 // Operator returns the operator a motion is computed for, or nil when
 // the motion moves the cursor.
 func (c *Context) Operator() *Operator { return c.e.op }
+
+// Register returns the register named for this command, 0 if none.
+func (c *Context) Register() rune { return c.e.reg }
+
+// Store saves the text of ranges taken by op in the named register, or
+// where the register policy says.
+func (c *Context) Store(op *Operator, ranges []Range, linewise bool) {
+	t := c.Text()
+	r := Register{Linewise: linewise}
+	for _, rg := range ranges {
+		b, err := t.Bytes(rg.Start, rg.End-rg.Start)
+		if err != nil {
+			c.Message("%v", err)
+			return
+		}
+		if linewise {
+			b = linewiseValue(b)
+		}
+		r.Values = append(r.Values, b)
+	}
+	if err := c.e.Registers.store(c.e.reg, RegisterOp{op, linewise}, r); err != nil {
+		c.Message("clipboard: %v", err)
+	}
+}
+
+// linewiseValue normalizes whole lines to end with their line break: a
+// range at the end of the text starts with the break before its lines.
+func linewiseValue(b []byte) []byte {
+	switch {
+	case bytes.HasPrefix(b, []byte("\r\n")) && !bytes.HasSuffix(b, []byte("\n")):
+		return append(b[2:], "\r\n"...)
+	case bytes.HasPrefix(b, []byte("\n")) && !bytes.HasSuffix(b, []byte("\n")):
+		return append(b[1:], '\n')
+	case !bytes.HasSuffix(b, []byte("\n")):
+		return append(b, '\n')
+	}
+	return b
+}
+
+// GetRegister returns the content of a register, including the
+// read-only ones that depend on editor state.
+func (c *Context) GetRegister(name rune) (Register, error) {
+	switch name {
+	case '%':
+		return Register{Values: [][]byte{[]byte(c.Buffer().Path)}}, nil
+	case 0:
+		name = '"'
+	}
+	return c.e.Registers.Get(name)
+}
 
 // SetMode switches the mode.
 func (c *Context) SetMode(m *Mode) { c.e.mode = m }

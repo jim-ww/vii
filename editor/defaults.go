@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"bytes"
+
 	"github.com/jim-ww/vii/text"
 )
 
@@ -332,41 +334,144 @@ func applyEdits(c *Context, edits []edit) {
 	c.Window().SetSelections(out, c.Window().Primary())
 }
 
+// Standard operators. Their functions are set in init because they
+// refer to the operators themselves.
 var (
-	OpDelete = &Operator{Name: "delete", Fn: func(c *Context, ranges []Range, linewise bool) {
-		edits := make([]edit, len(ranges))
-		for i, r := range ranges {
-			edits[i] = edit{R: r, Cursor: r.Start}
-		}
-		applyEdits(c, edits)
-		if linewise {
-			t := c.Text()
-			sels := c.Window().Selections()
-			for i, s := range sels {
-				p := s.Head
-				// Deleting the last lines leaves the cursor on the line break
-				// before them; go to the start of that line.
-				if p > 0 && p == t.Size() {
-					p--
-				}
-				sels[i] = Cursor(firstNonBlank(t, p))
-			}
-			c.Window().SetSelections(sels, c.Window().Primary())
-		}
-	}}
-	OpChange = &Operator{Name: "change", Fn: func(c *Context, ranges []Range, linewise bool) {
-		t := c.Text()
-		edits := make([]edit, len(ranges))
-		for i, r := range ranges {
-			if linewise {
-				r = innerLines(t, r)
-			}
-			edits[i] = edit{R: r, Cursor: r.Start}
-		}
-		applyEdits(c, edits)
-		c.SetMode(c.e.Insert)
-	}}
+	OpDelete = &Operator{Name: "delete"}
+	OpChange = &Operator{Name: "change"}
+	OpYank   = &Operator{Name: "yank"}
 )
+
+func init() {
+	OpDelete.Fn = opDelete
+	OpChange.Fn = opChange
+	OpYank.Fn = opYank
+}
+
+func opDelete(c *Context, ranges []Range, linewise bool) {
+	c.Store(OpDelete, ranges, linewise)
+	edits := make([]edit, len(ranges))
+	for i, r := range ranges {
+		edits[i] = edit{R: r, Cursor: r.Start}
+	}
+	applyEdits(c, edits)
+	if linewise {
+		t := c.Text()
+		sels := c.Window().Selections()
+		for i, s := range sels {
+			p := s.Head
+			// Deleting the last lines leaves the cursor on the line break
+			// before them; go to the start of that line.
+			if p > 0 && p == t.Size() {
+				p--
+			}
+			sels[i] = Cursor(firstNonBlank(t, p))
+		}
+		c.Window().SetSelections(sels, c.Window().Primary())
+	}
+}
+
+func opChange(c *Context, ranges []Range, linewise bool) {
+	c.Store(OpChange, ranges, linewise)
+	t := c.Text()
+	edits := make([]edit, len(ranges))
+	for i, r := range ranges {
+		if linewise {
+			r = innerLines(t, r)
+		}
+		edits[i] = edit{R: r, Cursor: r.Start}
+	}
+	applyEdits(c, edits)
+	c.SetMode(c.e.Insert)
+}
+
+// opYank stores text in a register. The cursor goes to the start of
+// the yanked text, except that linewise yanks keep it on its line when
+// the line is the first one yanked (yy, yj).
+func opYank(c *Context, ranges []Range, linewise bool) {
+	c.Store(OpYank, ranges, linewise)
+	t := c.Text()
+	sels := c.Window().Selections()
+	for i, s := range sels {
+		for _, r := range ranges {
+			if r.Start > s.Head || s.Head > r.End {
+				continue
+			}
+			if !linewise || lineStart(t, s.Head) != lineStart(t, r.Start) && byteAt(t, r.Start) != '\n' {
+				sels[i] = Cursor(r.Start)
+			}
+			break
+		}
+	}
+	c.Window().SetSelections(sels, c.Window().Primary())
+}
+
+// put inserts a register's content at every cursor, count times; after
+// the cursor (or below the line) unless before.
+func put(c *Context, count int, before bool) {
+	r, err := c.GetRegister(c.Register())
+	if err != nil {
+		c.Message("clipboard: %v", err)
+		return
+	}
+	if len(r.Values) == 0 {
+		c.Message("register is empty")
+		return
+	}
+	n := len(c.Window().Selections())
+	eachSelection(c, func(t text.Text, i int, s Selection) edit {
+		v := r.Joined()
+		if len(r.Values) == n {
+			v = r.Values[i]
+		}
+		v = bytes.Repeat(v, max(count, 1))
+		if r.Linewise {
+			return putLines(t, s.Head, v, before)
+		}
+		at := s.Head
+		if !before && at < lineEnd(t, at) {
+			at = nextCluster(t, at)
+		}
+		cur := at
+		if len(v) > 0 {
+			cur = at + int64(len(v)) - int64(lastClusterLen(v))
+		}
+		return edit{R: Range{at, at}, Ins: v, Cursor: cur}
+	})
+}
+
+// putLines inserts whole lines (v ends with a line break) below or above
+// the line containing off; the cursor goes to the first non-blank.
+func putLines(t text.Text, off int64, v []byte, above bool) edit {
+	at := lineStart(t, off)
+	if !above {
+		end := lineEnd(t, off)
+		if end == t.Size() {
+			// Last line without a break: add one before the lines
+			// instead of after them.
+			v = append(lineBreak(t, end), bytes.TrimSuffix(v, []byte("\n"))...)
+			v = bytes.TrimSuffix(v, []byte("\r"))
+			at = end
+			cur := at + int64(len(lineBreak(t, end)))
+			return edit{R: Range{at, at}, Ins: v, Cursor: cur + indentLen(v[len(lineBreak(t, end)):])}
+		}
+		at = nextCluster(t, end)
+	}
+	return edit{R: Range{at, at}, Ins: v, Cursor: at + indentLen(v)}
+}
+
+func indentLen(b []byte) int64 {
+	n := 0
+	for n < len(b) && (b[n] == ' ' || b[n] == '\t') {
+		n++
+	}
+	return int64(n)
+}
+
+func lastClusterLen(b []byte) int {
+	t := text.FromBytes(b)
+	return int(t.Size() - prevCluster(t, t.Size()))
+}
 
 // innerLines narrows a linewise range to the line contents, keeping the
 // first line's indentation and the final line break.
@@ -445,6 +550,16 @@ var (
 	ActionRedo      = historyAction("redo", (*Buffer).Redo, "already at newest change")
 	ActionBack      = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
 	ActionForward   = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
+	ActionPut       = action("put", func(c *Context, n int) { put(c, n, false) })
+	ActionPutBefore = action("put-before", func(c *Context, n int) { put(c, n, true) })
+	ActionYankLine  = action("yank-line", func(c *Context, _ int) {
+		c.Operate(OpYank, &Motion{Name: "lines", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+			if n <= 1 {
+				return p, true
+			}
+			return vertical(c.Text(), p, n-1)
+		}})
+	})
 	ActionQuit      = action("quit", func(c *Context, _ int) { c.Quit() })
 	ActionWriteQuit = action("write-quit", func(c *Context, _ int) {
 		if b := c.Buffer(); b.Modified() || b.NewFile() {
@@ -542,12 +657,14 @@ func installDefaults(e *Editor) {
 	must(e.TextObject("aw", TextObjectAWord))
 	must(e.Normal.Keys.Bind("d", OpDelete))
 	must(e.Normal.Keys.Bind("c", OpChange))
+	must(e.Normal.Keys.Bind("y", OpYank))
 	for keys, a := range map[string]*Action{
 		"x": ActionDeleteChar, "<Del>": ActionDeleteChar, "X": ActionDeleteCharBack,
 		"D": ActionDeleteToEnd, "C": ActionChangeToEnd,
 		"i": ActionInsert, "a": ActionAppend, "I": ActionInsertLineStart, "A": ActionAppendLineEnd,
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
+		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
 		"ZQ": ActionQuit, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))

@@ -1,0 +1,131 @@
+package editor
+
+import (
+	"bytes"
+	"slices"
+)
+
+// Clipboard is the system clipboard. Implementations bound their own
+// time: an unavailable clipboard returns an error quickly.
+type Clipboard interface {
+	Read() ([]byte, error)
+	Write([]byte) error
+}
+
+// Register is a register's content: one value per selection it was
+// taken from.
+type Register struct {
+	Values   [][]byte
+	Linewise bool
+}
+
+// Joined returns the values joined by newlines.
+func (r Register) Joined() []byte { return bytes.Join(r.Values, []byte("\n")) }
+
+// RegisterOp describes an operation storing text, for RegisterPolicy.
+type RegisterOp struct {
+	Op       *Operator
+	Linewise bool
+}
+
+// RegisterPolicy names the register an operation writes to when the user
+// named none.
+type RegisterPolicy func(RegisterOp) rune
+
+// DefaultRegisterPolicy sends yanks and linewise deletes to the unnamed
+// register (the clipboard, when there is one) and small deletes and
+// changes to "-, so they don't replace what was copied.
+func DefaultRegisterPolicy(op RegisterOp) rune {
+	if op.Op == OpYank || op.Linewise {
+		return '"'
+	}
+	return '-'
+}
+
+// Registers holds the vim registers:
+//
+//	"      unnamed; backed by the clipboard when one is set
+//	a–z    named; A–Z appends to a–z
+//	0      last yank
+//	-      last small delete or change
+//	_      black hole
+//	.      last inserted text (read-only)
+//	%      current file name (read-only)
+type Registers struct {
+	Clipboard Clipboard
+	Policy    RegisterPolicy
+
+	regs map[rune]Register
+	// clip is what was last written to the clipboard, to recover
+	// linewise and per-selection values when it is read back unchanged.
+	clip Register
+}
+
+// Valid reports whether name is a register name.
+func (rs *Registers) Valid(name rune) bool {
+	return name == '"' || name == '0' || name == '-' || name == '_' || name == '.' || name == '%' ||
+		'a' <= name && name <= 'z' || 'A' <= name && name <= 'Z'
+}
+
+// Get returns a register's content. The unnamed register reads the
+// clipboard when there is one; err reports a clipboard failure.
+func (rs *Registers) Get(name rune) (Register, error) {
+	if 'A' <= name && name <= 'Z' {
+		name += 'a' - 'A'
+	}
+	if name == '"' && rs.Clipboard != nil {
+		b, err := rs.Clipboard.Read()
+		if err != nil {
+			return Register{}, err
+		}
+		if bytes.Equal(b, rs.clip.Joined()) && len(rs.clip.Values) > 0 {
+			return rs.clip, nil
+		}
+		return Register{Values: [][]byte{b}, Linewise: bytes.HasSuffix(b, []byte("\n"))}, nil
+	}
+	return rs.regs[name], nil
+}
+
+// Set stores r in a register. Uppercase names append; the black hole
+// discards. Writes to the unnamed register go to the clipboard when there
+// is one.
+func (rs *Registers) Set(name rune, r Register) error {
+	if rs.regs == nil {
+		rs.regs = make(map[rune]Register)
+	}
+	switch {
+	case name == '_':
+		return nil
+	case 'A' <= name && name <= 'Z':
+		name += 'a' - 'A'
+		old := rs.regs[name]
+		if len(old.Values) == len(r.Values) {
+			vals := make([][]byte, len(r.Values))
+			for i := range vals {
+				vals[i] = append(slices.Clone(old.Values[i]), r.Values[i]...)
+			}
+			r = Register{Values: vals, Linewise: old.Linewise || r.Linewise}
+		}
+	case name == '"' && rs.Clipboard != nil:
+		rs.clip = r
+		return rs.Clipboard.Write(r.Joined())
+	}
+	rs.regs[name] = r
+	return nil
+}
+
+// store saves text taken by op: in the named register, or where the
+// policy says. Yanks also go to "0.
+func (rs *Registers) store(name rune, op RegisterOp, r Register) error {
+	if name == 0 {
+		policy := rs.Policy
+		if policy == nil {
+			policy = DefaultRegisterPolicy
+		}
+		name = policy(op)
+	}
+	if op.Op == OpYank && name != '_' {
+		rs.Set('0', r)
+	}
+	return rs.Set(name, r)
+}

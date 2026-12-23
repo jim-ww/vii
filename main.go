@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/osclip"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/term"
 	"github.com/jim-ww/vii/text"
@@ -36,5 +37,8 @@ func run(args []string) error {
 	defer b.Close()
 	e := editor.New(b)
 	e.FS = fsys
+	if c := osclip.Detect(); c != nil {
+		e.Registers.Clipboard = c
+	}
 	return term.Run(e)
 }
