@@ -13,8 +13,7 @@ import (
 )
 
 // More vim ex commands: undo states, jumps, marks, :put, :retab,
-// :update, :saveas, the quickfix list, and running a command in every
-// buffer, window or quickfix file.
+// :update, :saveas, and running a command in every buffer or window.
 
 var (
 	// CmdUndo undoes once, or goes to undo state N (:undo N, 0 being
@@ -262,46 +261,6 @@ var (
 		})
 		return nil
 	})
-	CmdQuickfixFirst = cmd("quickfix-first", func(c *Context) error { c.quickfixGo(quickfixArg(c, 0)); return nil })
-	CmdQuickfixLast  = cmd("quickfix-last", func(c *Context) error {
-		c.quickfixGo(quickfixArg(c, len(c.e.quickfix)-1))
-		return nil
-	})
-	// CmdQuickfixGo goes to entry N, or the current one (:cc N).
-	CmdQuickfixGo = cmd("quickfix-go", func(c *Context) error {
-		c.quickfixGo(quickfixArg(c, max(c.e.qfIndex, 0)))
-		return nil
-	})
-	// CmdQuickfixClose closes the quickfix picker if it is open
-	// (:cclose); the list itself stays.
-	CmdQuickfixClose = cmd("quickfix-close", func(c *Context) error {
-		if c.e.picker != nil {
-			c.e.closePicker()
-		}
-		return nil
-	})
-	// CmdQuickfixFileDo runs a command once in each file of the quickfix
-	// list (:cfdo).
-	CmdQuickfixFileDo = cmd("quickfix-file-do", func(c *Context) error {
-		line := c.Args()
-		if line == "" {
-			return errorf("usage: cfdo command")
-		}
-		var paths []string
-		for _, it := range c.e.quickfix {
-			if it.Loc != nil && !slices.Contains(paths, it.Loc.Path) {
-				paths = append(paths, it.Loc.Path)
-			}
-		}
-		if len(paths) == 0 {
-			return errorf("quickfix list is empty")
-		}
-		for _, p := range paths {
-			c.jumpLocation(Location{Path: p})
-			c.e.Execute(line)
-		}
-		return nil
-	})
 	// CmdBufDo runs a command in each buffer (:bufdo).
 	CmdBufDo = cmd("bufdo", func(c *Context) error {
 		line := c.Args()
@@ -334,18 +293,6 @@ var (
 		return nil
 	})
 )
-
-// quickfixArg returns the entry a command's count or argument names
-// (from 1), or def.
-func quickfixArg(c *Context, def int) int {
-	if n, err := strconv.Atoi(strings.TrimSpace(c.Args())); err == nil {
-		return n - 1
-	}
-	if lr, ok := c.Lines(); ok {
-		return int(lr.Last)
-	}
-	return def
-}
 
 // appendTo appends the buffer's lines in lr to the file at path
 // (:w >> file).
@@ -408,11 +355,6 @@ func installExCommands2(e *Editor, must func(error)) {
 		{CmdRetab, []string{"retab", "ret"}},
 		{CmdUpdate, []string{"update", "up"}},
 		{CmdSaveAs, []string{"saveas", "sav"}},
-		{CmdQuickfixFirst, []string{"cfirst", "cfir", "crewind", "cr"}},
-		{CmdQuickfixLast, []string{"clast", "cla"}},
-		{CmdQuickfixGo, []string{"cc"}},
-		{CmdQuickfixClose, []string{"cclose", "ccl"}},
-		{CmdQuickfixFileDo, []string{"cfdo"}},
 		{CmdBufDo, []string{"bufdo"}},
 		{CmdWinDo, []string{"windo"}},
 		{CmdBufferDelete, []string{"bwipeout", "bw"}},

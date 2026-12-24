@@ -215,8 +215,7 @@ type Editor struct {
 	messages      []loggedMessage // :messages
 	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
-	quickfix      []ListItem
-	qfIndex       int
+	qf            placeList
 	argList       []string
 	argIndex      int
 	// area is the windows' screen area at the last render.

@@ -45,7 +45,8 @@ type Window struct {
 	arena cellArena
 
 	alt  *Buffer // alternate buffer (<C-^>)
-	rect Rect    // screen area at the last render, including the status line
+	loc  placeList
+	rect Rect // screen area at the last render, including the status line
 }
 
 // view is a window's state in a buffer, kept by the buffer while it is

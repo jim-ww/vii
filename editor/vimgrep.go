@@ -89,7 +89,7 @@ var CmdVimgrep = cmd("vimgrep", func(c *Context) error {
 	return c.vimgrep(func(c *Context, items []ListItem, jump bool) {
 		c.e.SetQuickfix(items)
 		if jump {
-			c.quickfixGo(0)
+			quickfixKind.goTo(c, 0)
 		} else {
 			c.Message("%d matches in the quickfix list", len(items))
 		}
