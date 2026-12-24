@@ -30,6 +30,8 @@ type pattern struct {
 	lit  []byte // every match starts with lit; nil if unknown
 	fold bool   // lit is matched ignoring ASCII case
 	bol  bool   // every match starts at a line start
+	// inLine: no match can span lines, so a line can be tested alone.
+	inLine bool
 }
 
 // compilePattern compiles a search pattern in multi-line mode.
@@ -64,6 +66,7 @@ func compilePattern(p string) (*pattern, error) {
 	if ast, err := syntax.Parse(p, syntax.Perl&^syntax.OneLine); err == nil {
 		ast = ast.Simplify()
 		if !matchesNewline(ast) {
+			pt.inLine = true
 			pt.lit, pt.fold, pt.bol = literalStart(ast)
 		}
 	}

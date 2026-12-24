@@ -290,11 +290,20 @@ func (st *structural) apply(t text.Text, ranges []Range) ([]Range, error) {
 			}
 		case 'g', 'v':
 			found := false
-			err := eachMatch(t, st.re, r.Start, r.End, func(m Range) bool {
+			wholeLines := (r.Start == 0 || byteAt(t, r.Start-1) == '\n') &&
+				(r.End == t.Size() || byteAt(t, r.End-1) == '\n' || byteAt(t, r.End) == '\n' || byteAt(t, r.End) == '\r')
+			if st.re.inLine && wholeLines && r.End-r.Start <= 64<<10 {
+				// One line (or a short range): match its bytes alone
+				// instead of a search window around it.
+				b, err := t.Bytes(r.Start, r.End-r.Start)
+				if err != nil {
+					return nil, err
+				}
+				found = st.re.re.Match(b)
+			} else if err := eachMatch(t, st.re, r.Start, r.End, func(m Range) bool {
 				found = m.End <= r.End
 				return !found
-			})
-			if err != nil {
+			}); err != nil {
 				return nil, err
 			}
 			if found == (st.op == 'g') {
