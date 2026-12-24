@@ -21,7 +21,7 @@ func Lines(a, b []string) []Hunk {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	ops := Ops(a[pre:len(a)-suf], b[pre:len(b)-suf])
+	ops := anchored(a[pre:len(a)-suf], b[pre:len(b)-suf])
 	var hunks []Hunk
 	i, j := pre, pre
 	for k := 0; k < len(ops); {
@@ -53,11 +53,26 @@ func Lines(a, b []string) []Hunk {
 // reached, so memory grows with the square of the differences, not with
 // the file size.
 func Ops(a, b []string) []byte {
+	if ops, ok := ops(a, b, 4096); ok {
+		return ops
+	}
+	// Too different: delete all, insert all.
+	out := make([]byte, 0, len(a)+len(b))
+	for range a {
+		out = append(out, 'd')
+	}
+	for range b {
+		out = append(out, 'i')
+	}
+	return out
+}
+
+// ops is Myers' diff giving up (false) beyond maxD differences.
+func ops(a, b []string, maxD int) ([]byte, bool) {
 	n, m := len(a), len(b)
 	if n == 0 && m == 0 {
-		return nil
+		return nil, true
 	}
-	const maxD = 4096
 	limit := min(n+m, maxD)
 	off := limit + 1
 	v := make([]int, 2*limit+3)
@@ -78,19 +93,11 @@ func Ops(a, b []string) []byte {
 			}
 			v[off+k] = x
 			if x >= n && y >= m {
-				return backtrack(trace, n, m, d)
+				return backtrack(trace, n, m, d), true
 			}
 		}
 	}
-	// Too different: delete all, insert all.
-	out := make([]byte, 0, n+m)
-	for range n {
-		out = append(out, 'd')
-	}
-	for range m {
-		out = append(out, 'i')
-	}
-	return out
+	return nil, false
 }
 
 func backtrack(trace [][]int, n, m, d int) []byte {
@@ -127,4 +134,91 @@ func backtrack(trace [][]int, n, m, d int) []byte {
 	}
 	slices.Reverse(rev)
 	return rev
+}
+
+// anchored is Ops for long inputs split at anchors first: lines that
+// occur once in each, kept in order (the longest increasing run of their
+// positions, as patience diff does). The gaps between them are diffed
+// with Ops, so scattered changes over a large file stay cheap instead of
+// making one diff with thousands of differences.
+func anchored(a, b []string) []byte {
+	if len(a)+len(b) < 1024 {
+		return Ops(a, b)
+	}
+	// Few differences: Myers directly, giving up early otherwise.
+	if ops, ok := ops(a, b, 256); ok {
+		return ops
+	}
+	type seen struct{ na, nb, ia, ib int }
+	count := make(map[string]*seen, len(a))
+	for i, l := range a {
+		s := count[l]
+		if s == nil {
+			s = &seen{}
+			count[l] = s
+		}
+		s.na++
+		s.ia = i
+	}
+	for i, l := range b {
+		if s := count[l]; s != nil {
+			s.nb++
+			s.ib = i
+		}
+	}
+	// Unique pairs in order of a.
+	var pa, pb []int
+	for i, l := range a {
+		if s := count[l]; s.na == 1 && s.nb == 1 && s.ia == i {
+			pa, pb = append(pa, i), append(pb, s.ib)
+		}
+	}
+	keep := lis(pb)
+	if len(keep) == 0 {
+		return Ops(a, b)
+	}
+	var out []byte
+	ia, ib := 0, 0
+	for _, k := range keep {
+		out = append(out, Ops(a[ia:pa[k]], b[ib:pb[k]])...)
+		out = append(out, 'e')
+		ia, ib = pa[k]+1, pb[k]+1
+	}
+	return append(out, Ops(a[ia:], b[ib:])...)
+}
+
+// lis returns the indices of a longest strictly increasing subsequence
+// of xs.
+func lis(xs []int) []int {
+	var tails []int // tails[l]: index of the smallest tail of a run of length l+1
+	prev := make([]int, len(xs))
+	for i, x := range xs {
+		lo, hi := 0, len(tails)
+		for lo < hi {
+			m := (lo + hi) / 2
+			if xs[tails[m]] < x {
+				lo = m + 1
+			} else {
+				hi = m
+			}
+		}
+		prev[i] = -1
+		if lo > 0 {
+			prev[i] = tails[lo-1]
+		}
+		if lo == len(tails) {
+			tails = append(tails, i)
+		} else {
+			tails[lo] = i
+		}
+	}
+	out := make([]int, len(tails))
+	for i, k := len(tails)-1, -1; i >= 0; i-- {
+		if k < 0 {
+			k = tails[len(tails)-1]
+		}
+		out[i] = k
+		k = prev[k]
+	}
+	return out
 }
