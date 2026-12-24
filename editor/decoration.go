@@ -88,6 +88,7 @@ func (b *Buffer) SetDecorations(source string, ds []Decoration) {
 		}
 	}
 	b.decor[source] = stored
+	delete(b.decorCache, source)
 }
 
 // ClearDecorations removes a source's decorations.
@@ -97,6 +98,40 @@ func (b *Buffer) ClearDecorations(source string) {
 		b.marks.Remove(s.end)
 	}
 	delete(b.decor, source)
+	delete(b.decorCache, source)
+}
+
+// resolvedDecorations is a source's decorations at their positions for
+// one buffer version, sorted, with the running maximum of their ends.
+type resolvedDecorations struct {
+	version uint64
+	decs    []Decoration
+	ends    []int64
+}
+
+// resolved returns a source's decorations resolved for the current
+// version: once per change instead of once per frame.
+func (b *Buffer) resolved(source string) *resolvedDecorations {
+	if rd := b.decorCache[source]; rd != nil && rd.version == b.version {
+		return rd
+	}
+	stored := b.decor[source]
+	rd := &resolvedDecorations{version: b.version, decs: make([]Decoration, len(stored)), ends: make([]int64, len(stored))}
+	for i, s := range stored {
+		rd.decs[i] = b.resolve(s)
+		rd.decs[i].Source = source
+	}
+	slices.SortStableFunc(rd.decs, cmpDecoration)
+	var m int64 = -1
+	for i, d := range rd.decs {
+		m = max(m, d.Range.End)
+		rd.ends[i] = m
+	}
+	if b.decorCache == nil {
+		b.decorCache = map[string]*resolvedDecorations{}
+	}
+	b.decorCache[source] = rd
+	return rd
 }
 
 // Decorations returns a source's decorations at their current positions.
@@ -137,11 +172,15 @@ func (e *Editor) visibleDecorations(w *Window, r Range) []Decoration {
 	}
 	slices.Sort(names) // a fixed order for ties
 	for _, name := range names {
+		rd := w.buf.resolved(name)
+		// The first that can reach r, by the running maximum of ends.
+		i, _ := slices.BinarySearch(rd.ends, r.Start)
 		var ds []Decoration
-		for _, s := range w.buf.decor[name] {
-			d := w.buf.resolve(s)
-			if d.Range.Start <= r.End && d.Range.End >= r.Start {
-				d.Source = name
+		for _, d := range rd.decs[i:] {
+			if d.Range.Start > r.End {
+				break
+			}
+			if d.Range.End >= r.Start {
 				ds = append(ds, d)
 			}
 		}

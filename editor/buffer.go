@@ -34,6 +34,7 @@ type Buffer struct {
 	attachedSet map[*contribution]bool
 	onChange    func(old, new text.Text, edits []text.Edit)
 	decor       map[string][]storedDecoration
+	decorCache  map[string]*resolvedDecorations
 	diags       map[string][]storedDiagnostic
 	diagStyle   *DiagnosticStyle // the editor's DiagnosticStyle
 	tabWidth    int
