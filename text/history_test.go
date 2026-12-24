@@ -209,3 +209,27 @@ func TestMarkHandles(t *testing.T) {
 		t.Fatal("stale remove changed the set")
 	}
 }
+
+func TestHistoryGotoLeaves(t *testing.T) {
+	t0 := FromBytes([]byte("a"))
+	h := NewHistory(t0)
+	t1 := t0.Insert(1, []byte("b"))
+	h.Commit(t1, []Edit{{1, 0, 1}})
+	t2 := t1.Insert(2, []byte("c"))
+	h.Commit(t2, []Edit{{2, 0, 1}})
+	h.Undo()
+	t3 := t1.Insert(2, []byte("d"))
+	h.Commit(t3, []Edit{{2, 0, 1}})
+	if l := h.Leaves(); len(l) != 2 || l[0].Seq != 2 || l[1].Seq != 3 || l[1].Changes != 2 {
+		t.Fatalf("leaves %+v", l)
+	}
+	if _, ok := h.Goto(2); !ok || h.Text().String() != "abc" || h.Seq() != 2 {
+		t.Fatalf("goto 2: %q", h.Text().String())
+	}
+	if _, ok := h.Goto(0); !ok || h.Text().String() != "a" {
+		t.Fatalf("goto 0: %q", h.Text().String())
+	}
+	if _, ok := h.Goto(9); ok {
+		t.Fatal("goto 9 ok")
+	}
+}

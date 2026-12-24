@@ -104,6 +104,47 @@ func (h *History) Later(d time.Duration) []Edit {
 	return h.moveTo(target)
 }
 
+// Goto moves to state seq (0 is the root, then in creation order). It
+// returns false if there is no such state.
+func (h *History) Goto(seq int) ([]Edit, bool) {
+	if seq < 0 || seq >= len(h.states) {
+		return nil, false
+	}
+	return h.moveTo(h.states[seq]), true
+}
+
+// Seq returns the current state's number.
+func (h *History) Seq() int { return h.cur.seq }
+
+// Leaf describes a state no other was made from: an end of a branch.
+type Leaf struct {
+	Seq     int
+	Changes int // states from the root to it
+	Time    time.Time
+}
+
+// Leaves returns the ends of the branches, in creation order.
+func (h *History) Leaves() []Leaf {
+	parent := make(map[*state]bool, len(h.states))
+	for _, s := range h.states {
+		if s.parent != nil {
+			parent[s.parent] = true
+		}
+	}
+	var out []Leaf
+	for _, s := range h.states[1:] {
+		if parent[s] {
+			continue
+		}
+		n := 0
+		for p := s; p.parent != nil; p = p.parent {
+			n++
+		}
+		out = append(out, Leaf{s.seq, n, s.time})
+	}
+	return out
+}
+
 // MarkSaved records the current state as the one on disk.
 func (h *History) MarkSaved() { h.saved = h.cur }
 
