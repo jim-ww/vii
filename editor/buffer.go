@@ -3,7 +3,12 @@
 // is reached through interfaces implemented by other packages.
 package editor
 
-import "github.com/jim-ww/vii/text"
+import (
+	"cmp"
+	"slices"
+
+	"github.com/jim-ww/vii/text"
+)
 
 // Buffer is an open text with its undo history and marks.
 //
@@ -112,6 +117,7 @@ type Change struct {
 // for all of them, so editing at many cursors costs little more than at
 // one.
 func (b *Buffer) ReplaceMany(cs []Change) {
+	cs = sanitizeChanges(cs, b.text.Size())
 	edits := make([]text.Edit, 0, len(cs))
 	for _, c := range cs {
 		if c.Del > 0 || len(c.Ins) > 0 {
@@ -225,3 +231,33 @@ func (b *Buffer) TabWidth() int {
 
 // SetTabWidth sets the display width of tabs; 0 returns to the default.
 func (b *Buffer) SetTabWidth(n int) { b.tabWidth = max(n, 0) }
+
+// sanitizeChanges returns cs in ascending order without changes out of
+// range or overlapping an earlier one (from a misbehaving package or
+// language server), which would otherwise corrupt the text or panic.
+func sanitizeChanges(cs []Change, size int64) []Change {
+	ok := true
+	var end int64
+	for _, c := range cs {
+		if c.Off < end || c.Del < 0 || c.Off+c.Del > size {
+			ok = false
+			break
+		}
+		end = c.Off + c.Del
+	}
+	if ok {
+		return cs
+	}
+	sorted := slices.Clone(cs)
+	slices.SortStableFunc(sorted, func(a, b Change) int { return cmp.Compare(a.Off, b.Off) })
+	out := sorted[:0]
+	end = 0
+	for _, c := range sorted {
+		if c.Off < end || c.Off < 0 || c.Del < 0 || c.Off+c.Del > size {
+			continue
+		}
+		out = append(out, c)
+		end = c.Off + c.Del
+	}
+	return out
+}

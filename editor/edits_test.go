@@ -1,6 +1,10 @@
 package editor
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/jim-ww/vii/text"
+)
 
 func TestSmallEdits(t *testing.T) {
 	tests := []struct {
@@ -295,6 +299,22 @@ func TestDotWithinRepeat(t *testing.T) {
 	e.dot = []Input{Key{Code: KeyRune, Rune: '.'}}
 	typeKeys(t, e, ".")
 	if got := e.Window().Buffer().Text().String(); got != "abc\n" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// TestReplaceManyBadChanges checks invalid and overlapping changes are
+// dropped instead of corrupting the text.
+func TestReplaceManyBadChanges(t *testing.T) {
+	b := NewBuffer("x", text.FromBytes([]byte("abcdef")))
+	b.ReplaceMany([]Change{
+		{Off: 4, Del: 1, Ins: []byte("E")},
+		{Off: 0, Del: 2, Ins: []byte("AB")},
+		{Off: 1, Del: 2, Ins: []byte("overlap")},
+		{Off: 5, Del: 9, Ins: []byte("past end")},
+		{Off: 3, Del: -1, Ins: []byte("negative")},
+	})
+	if got := b.Text().String(); got != "ABcdEf" {
 		t.Fatalf("%q", got)
 	}
 }
