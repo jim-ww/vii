@@ -38,6 +38,21 @@ type pattern struct {
 // compilePattern compiles a search pattern in multi-line mode.
 // compileSearch compiles a search pattern (/, ?, n, :s) with the
 // editor's case settings.
+// SearchRegexp compiles a pattern as / does: the last search pattern if
+// p is empty, ignoring case as IgnoreCase and SmartCase say.
+func (e *Editor) SearchRegexp(p string) (*regexp.Regexp, error) {
+	if p == "" {
+		p = e.lastPattern
+	}
+	if p == "" {
+		return nil, errorf("no previous pattern")
+	}
+	if e.IgnoreCase && !(e.SmartCase && hasUpper(p)) {
+		p = "(?i)" + p
+	}
+	return regexp.Compile(p)
+}
+
 func (e *Editor) compileSearch(p string) (*pattern, error) {
 	if e.IgnoreCase && !(e.SmartCase && hasUpper(p)) {
 		p = "(?i)" + p

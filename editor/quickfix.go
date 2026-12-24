@@ -205,24 +205,25 @@ func (k placeKind) actions(prefix string) PlaceCommands {
 }
 
 var (
-	quickfixActions = quickfixKind.actions("quickfix")
+	// QuickfixCommands are the quickfix list's commands.
+	QuickfixCommands = quickfixKind.actions("quickfix")
 
-	ActionQuickfixNext = quickfixActions.Next
-	ActionQuickfixPrev = quickfixActions.Prev
+	ActionQuickfixNext = QuickfixCommands.Next
+	ActionQuickfixPrev = QuickfixCommands.Prev
 	// ActionQuickfixList shows the quickfix list in a picker (:copen).
-	ActionQuickfixList = quickfixActions.List
-	CmdQuickfixFirst   = quickfixActions.First
-	CmdQuickfixLast    = quickfixActions.Last
+	ActionQuickfixList = QuickfixCommands.List
+	CmdQuickfixFirst   = QuickfixCommands.First
+	CmdQuickfixLast    = QuickfixCommands.Last
 	// CmdQuickfixGo goes to entry N, or the current one (:cc N).
-	CmdQuickfixGo = quickfixActions.Go
+	CmdQuickfixGo = QuickfixCommands.Go
 	// CmdQuickfixClose closes the quickfix picker if it is open
 	// (:cclose); the list itself stays.
-	CmdQuickfixClose = quickfixActions.Close
+	CmdQuickfixClose = QuickfixCommands.Close
 	// CmdQuickfixDo runs a command at every quickfix entry (:cdo s/a/b/g).
-	CmdQuickfixDo = quickfixActions.Do
+	CmdQuickfixDo = QuickfixCommands.Do
 	// CmdQuickfixFileDo runs a command once in each file of the quickfix
 	// list (:cfdo).
-	CmdQuickfixFileDo = quickfixActions.FileDo
+	CmdQuickfixFileDo = QuickfixCommands.FileDo
 
 	// ActionPickerQuickfix sends the picker's matching items that have a
 	// location to the quickfix list (<C-q>).
