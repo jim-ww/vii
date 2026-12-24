@@ -16,6 +16,7 @@ import (
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/keys"
 	"github.com/jim-ww/vii/lang"
+	"github.com/jim-ww/vii/loclist"
 	"github.com/jim-ww/vii/options"
 	"github.com/jim-ww/vii/pairs"
 	"github.com/jim-ww/vii/surround"
@@ -31,7 +32,8 @@ import (
 var tokens = strings.Fields(`h j k l w b e 0 $ gg G % f( ; x dd yy p P u <C-r> . a i A o O <Esc> <Esc> <Esc> <BS> <CR> v V <C-v>
 	d c y gc gcc ds( ds" cs([ cs"' S( S" ( ) [ ] { } " ' \x60 <M-b> <M-f> <M-BS> iw i( a( i" 2
 	<C-n> <C-x> <C-j> <C-k> <C-w>v <C-w>s <C-w>w <C-w>q <C-w>o 5<C-w>+ <C-w>- <C-w><lt> 3<C-w>> <C-w>_ <C-w>| <C-w>= :bn<CR> :e<Space>other.go<CR> <C-^>
-	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q :tabnew<CR> gt gT :tabclose<CR> :q<CR> :tabo<CR>`)
+	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q :tabnew<CR> gt gT :tabclose<CR> :q<CR> :tabo<CR>
+	]l [l :ll<CR> :lopen<CR> :ldo\ norm\ x<CR>`)
 
 func TestFuzzPackages(t *testing.T) {
 	runs := 2000
@@ -48,9 +50,10 @@ func TestFuzzPackages(t *testing.T) {
 			src.WriteString(parts[r.IntN(len(parts))])
 		}
 		e := editor.New(editor.NewBuffer("f.go", text.FromBytes([]byte(src.String()))))
+		loclist.Set(e.Window(), []editor.ListItem{{Text: "f", Loc: &editor.Location{Path: "f.go", Line: 2, Col: 3}}, {Text: "g", Loc: &editor.Location{Path: "f.go", Line: 1}}})
 		err := e.Use(options.Bundle(), lang.Bundle(), comment.Bundle(), pairs.Bundle(), surround.Bundle(),
 			readline.Bundle(), statusline.Bundle(), cursorline.Bundle(), trailing.Bundle(), ruler.Bundle(), yankflash.Bundle(), tabs.Bundle(),
-			keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
+			loclist.Bundle(), keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
 		if err != nil {
 			t.Fatal(err)
 		}

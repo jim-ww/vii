@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// Place lists: the quickfix list, and each window's location list.
+// Place lists: the quickfix list, and lists packages keep (PlaceList).
 // Places collected from a picker (grep results, references,
 // diagnostics), :vimgrep or :make are stepped through with ]q [q
-// (]l [l) and the :c… (:l…) commands.
+// and the :c… commands.
 
 // PlaceList is a list of places and the current one (-1 before any).
 type PlaceList struct {
@@ -26,12 +26,6 @@ func (e *Editor) SetQuickfix(items []ListItem) { e.qf.Set(items) }
 
 // Quickfix returns the quickfix list.
 func (e *Editor) Quickfix() []ListItem { return e.qf.Items }
-
-// SetLocList replaces w's location list.
-func (w *Window) SetLocList(items []ListItem) { w.loc.Set(items) }
-
-// LocList returns w's location list.
-func (w *Window) LocList() []ListItem { return w.loc.Items }
 
 // jumpLocation opens loc's file and moves there.
 func (c *Context) jumpLocation(loc Location) {
@@ -62,7 +56,6 @@ type placeKind struct {
 
 var (
 	quickfixKind = placeKind{"quickfix list", func(c *Context) *PlaceList { return &c.e.qf }}
-	locListKind  = placeKind{"location list", func(c *Context) *PlaceList { return &c.Window().loc }}
 )
 
 // goTo moves to entry i of the list.
@@ -101,6 +94,8 @@ func argIndex(c *Context, def int) int {
 // :cfdo).
 type PlaceCommands struct {
 	Next, Prev, List, First, Last, Go, Close, Do, FileDo *Action
+	// GoTo moves to entry i, from 0.
+	GoTo func(c *Context, i int)
 }
 
 // NewPlaceCommands returns the commands of the list returned by list;
@@ -113,6 +108,7 @@ func NewPlaceCommands(name, prefix string, list func(c *Context) *PlaceList) Pla
 func (k placeKind) actions(prefix string) PlaceCommands {
 	name := func(s string) string { return prefix + "-" + s }
 	return PlaceCommands{
+		GoTo: k.goTo,
 		Next: &Action{Name: name("next"), NoRepeat: true, Fn: func(c *Context, n int) {
 			k.goTo(c, k.list(c).Index+max(n, 1))
 		}},
@@ -210,7 +206,6 @@ func (k placeKind) actions(prefix string) PlaceCommands {
 
 var (
 	quickfixActions = quickfixKind.actions("quickfix")
-	locListActions  = locListKind.actions("loclist")
 
 	ActionQuickfixNext = quickfixActions.Next
 	ActionQuickfixPrev = quickfixActions.Prev
@@ -228,16 +223,6 @@ var (
 	// CmdQuickfixFileDo runs a command once in each file of the quickfix
 	// list (:cfdo).
 	CmdQuickfixFileDo = quickfixActions.FileDo
-
-	ActionLocListNext = locListActions.Next
-	ActionLocListPrev = locListActions.Prev
-	ActionLocListList = locListActions.List
-	CmdLocListFirst   = locListActions.First
-	CmdLocListLast    = locListActions.Last
-	CmdLocListGo      = locListActions.Go
-	CmdLocListClose   = locListActions.Close
-	CmdLocListDo      = locListActions.Do
-	CmdLocListFileDo  = locListActions.FileDo
 
 	// ActionPickerQuickfix sends the picker's matching items that have a
 	// location to the quickfix list (<C-q>).
@@ -263,8 +248,6 @@ func errorf(format string, args ...any) error { return fmt.Errorf(format, args..
 func installQuickfix(e *Editor, must func(error)) {
 	must(e.Normal.Keys.Bind("]q", ActionQuickfixNext))
 	must(e.Normal.Keys.Bind("[q", ActionQuickfixPrev))
-	must(e.Normal.Keys.Bind("]l", ActionLocListNext))
-	must(e.Normal.Keys.Bind("[l", ActionLocListPrev))
 	for _, c := range []struct {
 		a     *Action
 		names []string
@@ -278,15 +261,6 @@ func installQuickfix(e *Editor, must func(error)) {
 		{CmdQuickfixClose, []string{"cclose", "ccl"}},
 		{CmdQuickfixDo, []string{"cdo"}},
 		{CmdQuickfixFileDo, []string{"cfdo"}},
-		{ActionLocListList, []string{"lopen", "lop", "llist", "lli"}},
-		{ActionLocListNext, []string{"lnext", "lne"}},
-		{ActionLocListPrev, []string{"lprevious", "lprev", "lp", "lNext", "lN"}},
-		{CmdLocListFirst, []string{"lfirst", "lfir", "lrewind", "lr"}},
-		{CmdLocListLast, []string{"llast", "lla"}},
-		{CmdLocListGo, []string{"ll"}},
-		{CmdLocListClose, []string{"lclose", "lcl"}},
-		{CmdLocListDo, []string{"ldo"}},
-		{CmdLocListFileDo, []string{"lfdo"}},
 	} {
 		must(e.Command(c.a, c.names...))
 	}

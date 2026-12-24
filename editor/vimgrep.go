@@ -177,21 +177,7 @@ func (c *Context) vimgrep(done func(c *Context, items []ListItem, jump bool)) er
 	return nil
 }
 
-// CmdLocVimgrep is :vimgrep into the window's location list.
-var CmdLocVimgrep = cmd("lvimgrep", func(c *Context) error {
-	w := c.Window()
-	return c.vimgrep(func(c *Context, items []ListItem, jump bool) {
-		w.SetLocList(items)
-		if jump && c.Window() == w {
-			locListKind.goTo(c, 0)
-		} else {
-			c.Message("%d matches in the location list", len(items))
-		}
-	})
-})
-
 func installVimgrep(e *Editor, must func(error)) {
 	must(e.Command(CmdVimgrep, "vimgrep", "vim"))
-	must(e.Command(CmdLocVimgrep, "lvimgrep", "lv"))
-	e.CompleteArgs(CompleteFiles, "vimgrep", "vim", "lvimgrep", "lv")
+	e.CompleteArgs(CompleteFiles, "vimgrep", "vim")
 }
