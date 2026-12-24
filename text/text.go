@@ -66,6 +66,10 @@ func FromBytes(b []byte) Text {
 	return New(nil, 0).Insert(0, b)
 }
 
+// Same reports whether t and u are the same text value, not just equal
+// bytes (one is unchanged from the other).
+func (t Text) Same(u Text) bool { return t.root == u.root }
+
 // Size returns the length in bytes.
 func (t Text) Size() int64 { return t.root.sz() }
 

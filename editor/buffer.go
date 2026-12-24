@@ -5,6 +5,7 @@ package editor
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 
 	"github.com/jim-ww/vii/text"
@@ -207,6 +208,22 @@ func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
 		}
 	}
 	return edits, ok
+}
+
+// History returns a copy of the undo history, to store in the background
+// (edits not yet committed are left out).
+func (b *Buffer) History() *text.History { return b.hist.Clone() }
+
+// SetHistory replaces the undo history with h, whose current state must
+// be the buffer's text (text.Restore around Text()). It fails when the
+// buffer changed meanwhile.
+func (b *Buffer) SetHistory(h *text.History) error {
+	if len(b.pending) > 0 || !h.Text().Same(b.text) {
+		return errors.New("buffer changed")
+	}
+	b.dropLineUndo()
+	b.hist = h
+	return nil
 }
 
 // Modified reports whether the content differs from the saved state.
