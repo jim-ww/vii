@@ -4,6 +4,7 @@ package term
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
@@ -56,28 +57,45 @@ func Run(e *editor.Editor) error {
 		if sync {
 			s.Sync()
 		}
+		var batch []tcell.Event
 		select {
 		case ev, ok := <-q:
 			if !ok {
 				return nil
 			}
-			r.handle(ev)
+			batch = append(batch, ev)
 		case <-e.Wake():
 		}
 		// Input first: everything already queued, then background
 		// results, then one redraw.
 	drain:
-		for !e.Quitting() {
+		for {
 			select {
 			case ev, ok := <-q:
 				if !ok {
 					return nil
 				}
-				r.handle(ev)
+				batch = append(batch, ev)
 			default:
 				break drain
 			}
 		}
+		// A paste the terminal doesn't bracket arrives as a stream of
+		// keys: a moment's wait after a typed key shows whether more
+		// follow at once (unnoticeable after a keystroke).
+		for len(batch) > 0 && len(batch) < pasteBurst && plainKey(batch[len(batch)-1]) {
+			select {
+			case ev, ok := <-q:
+				if !ok {
+					return nil
+				}
+				batch = append(batch, ev)
+				continue
+			case <-time.After(100 * time.Microsecond):
+			}
+			break
+		}
+		r.handleBatch(batch, q)
 		e.RunPosted()
 	}
 	return nil
@@ -123,6 +141,76 @@ func (r *runner) handle(ev tcell.Event) {
 			r.e.Handle(k)
 		}
 	}
+}
+
+// pasteBurst is how many plain keys arriving at once make a paste the
+// terminal didn't bracket: typing never queues that many, and pasted
+// text run as normal mode commands would wreak havoc.
+const pasteBurst = 32
+
+// handleBatch handles the events read together, turning a burst of
+// plain keys outside a bracketed paste into a paste. A key held down
+// while the editor was busy (one key repeated) stays keys.
+func (r *runner) handleBatch(batch []tcell.Event, q <-chan tcell.Event) {
+	for i := 0; i < len(batch); {
+		if r.e.Quitting() {
+			return
+		}
+		j := i
+		for j < len(batch) && r.paste == nil && plainKey(batch[j]) {
+			j++
+		}
+		if j-i < pasteBurst || sameKeys(batch[i:j]) {
+			r.handle(batch[i])
+			i++
+			continue
+		}
+		var text strings.Builder
+		for _, ev := range batch[i:j] {
+			text.WriteString(pasteText(ev.(*tcell.EventKey)))
+		}
+		var rest []tcell.Event
+		if j == len(batch) {
+			// The rest of the paste may still be coming.
+		more:
+			for {
+				select {
+				case ev, ok := <-q:
+					if !ok {
+						break more
+					}
+					if !plainKey(ev) {
+						rest = append(rest, ev)
+						break more
+					}
+					text.WriteString(pasteText(ev.(*tcell.EventKey)))
+				case <-time.After(5 * time.Millisecond):
+					break more
+				}
+			}
+		}
+		r.e.Handle(editor.Paste{Text: normalizeNewlines(text.String())})
+		batch = append(batch, rest...) // j was the end: rest follows
+		i = j
+	}
+}
+
+// plainKey reports whether ev is a key that types text.
+func plainKey(ev tcell.Event) bool {
+	k, ok := ev.(*tcell.EventKey)
+	if !ok || !k.Pressed() || k.Modifiers()&^tcell.ModShift != 0 {
+		return false
+	}
+	return k.Key() == tcell.KeyRune || k.Key() == tcell.KeyEnter || k.Key() == tcell.KeyTab
+}
+
+func sameKeys(evs []tcell.Event) bool {
+	for _, ev := range evs[1:] {
+		if pasteText(ev.(*tcell.EventKey)) != pasteText(evs[0].(*tcell.EventKey)) {
+			return false
+		}
+	}
+	return true
 }
 
 // pasteText returns the text a key event carries inside a paste.
