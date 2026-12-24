@@ -176,6 +176,8 @@ type Menu struct {
 	Accept func(c *Context, it ListItem, start int64)
 	// Doc returns documentation shown next to the selected item.
 	Doc func(it ListItem) []string
+	// DocStyle, if set, colors line i of the documentation (as Info.Style).
+	DocStyle func(i int, text string) []Span
 }
 
 type menuState struct {
@@ -258,6 +260,9 @@ var (
 // Info is text shown in a box.
 type Info struct {
 	Lines []string
+	// Style, if set, colors line i (shown as text, possibly a wrapped
+	// part of it); nil spans show it plain.
+	Style func(i int, text string) []Span
 	// Center shows the box in the middle of the screen instead of at
 	// the cursor.
 	Center bool
@@ -520,8 +525,8 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		return
 	}
 	bw := min(area.X+area.W-dx, 82)
-	doc = WrapLines(expandTabs(doc), bw-2)
-	e.drawInfoBox(g, Rect{dx, y, bw, min(len(doc)+2, area.Y+area.H-y)}, doc, "")
+	rows, origin := wrapOrigin(expandTabs(doc), bw-2)
+	e.drawInfoBox(g, Rect{dx, y, bw, min(len(rows)+2, area.Y+area.H-y)}, rows, origin, "", ms.m.DocStyle)
 }
 
 func (e *Editor) renderInfo(g *Grid, area Rect) {
@@ -532,11 +537,11 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 		w = max(w, uniseg.StringWidth(l)+2)
 	}
 	w = min(w, area.W, 100)
-	lines = WrapLines(lines, w-2)
+	lines, origin := wrapOrigin(lines, w-2)
 	h := min(len(lines)+2, area.H)
 	in.rows = max(h-2, 1)
 	in.top = min(in.top, max(len(lines)-in.rows, 0))
-	lines = lines[in.top:]
+	lines, origin = lines[in.top:], origin[in.top:]
 	var r Rect
 	if in.Center {
 		w = max(w, min(area.W, 40))
@@ -549,7 +554,21 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 		}
 		r = Rect{min(cx, area.X+area.W-w), y, w, h}
 	}
-	e.drawInfoBox(g, r, lines, in.Title)
+	e.drawInfoBox(g, r, lines, origin, in.Title, in.Style)
+}
+
+// wrapOrigin wraps lines to width, returning the rows and the line each
+// comes from.
+func wrapOrigin(lines []string, width int) ([]string, []int) {
+	var rows []string
+	var origin []int
+	for i, l := range lines {
+		for _, r := range WrapLines([]string{l}, width) {
+			rows = append(rows, r)
+			origin = append(origin, i)
+		}
+	}
+	return rows, origin
 }
 
 // expandTabs replaces tabs with spaces to 4-column stops, so widths can
@@ -635,10 +654,21 @@ func splitWidth(s string, w int) (string, string) {
 	return s[:len(s)-len(rest)], rest
 }
 
-func (e *Editor) drawInfoBox(g *Grid, r Rect, lines []string, title string) {
+func (e *Editor) drawInfoBox(g *Grid, r Rect, lines []string, origin []int, title string, style func(int, string) []Span) {
 	in := box(g, r, title, e.Theme.PopupBorder)
 	for i := 0; i < in.H && i < len(lines); i++ {
-		drawTextLine(g, in.X, in.Y+i, in.W, lines[i], Style{})
+		var spans []Span
+		if style != nil {
+			spans = style(origin[i], lines[i])
+		}
+		if spans == nil {
+			drawTextLine(g, in.X, in.Y+i, in.W, lines[i], Style{})
+			continue
+		}
+		x := in.X
+		for _, sp := range spans {
+			x = g.put(x, in.Y+i, in.X+in.W, sp.Text, sp.Style)
+		}
 	}
 }
 
