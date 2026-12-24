@@ -157,7 +157,11 @@ func (b *Buffer) Attached() []string { return b.attached }
 // contributions.
 func (e *Editor) detect(b *Buffer) {
 	head, _ := b.Text().Bytes(0, min(b.Text().Size(), 256))
-	lang := e.DetectLanguage(b.Path, head)
+	e.setLanguage(b, e.DetectLanguage(b.Path, head))
+}
+
+// setLanguage sets b's language and attaches contributions.
+func (e *Editor) setLanguage(b *Buffer, lang *Language) {
 	changed := lang != b.lang
 	if changed || b.attached == nil {
 		b.lang = lang

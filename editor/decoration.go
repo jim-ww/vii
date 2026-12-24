@@ -304,7 +304,7 @@ func SearchHighlight(st Style) Decorator {
 			if w == in.win {
 				current = in.match
 			}
-		} else if e.searchHidden {
+		} else if e.searchHidden || !e.HLSearch {
 			return nil
 		}
 		if pattern == "" {

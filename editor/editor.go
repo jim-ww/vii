@@ -60,6 +60,9 @@ type Editor struct {
 	// is the width gq formats to (vim's textwidth); a language's
 	// TextWidth applies without it.
 	TextWidth int
+	// HLSearch shows the matches of the last search, with a search
+	// decorator installed (vim's hlsearch).
+	HLSearch bool
 	// IncSearch moves to the first match while a search pattern is
 	// typed, showing every match (vim's incsearch).
 	IncSearch bool
@@ -256,6 +259,7 @@ func New(b *Buffer) *Editor {
 	e.AutoIndent = CopyIndent
 	e.Wrap = true
 	e.IncSearch = true
+	e.HLSearch = true
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
 	e.SaveHookTimeout = 5 * time.Second

@@ -1,0 +1,58 @@
+package editor
+
+import "testing"
+
+func TestSet(t *testing.T) {
+	e := newEditor(t, "|a\tb")
+	typeKeys(t, e, ":set nowrap so=3 tw=40<CR>")
+	if e.Wrap || e.ScrollOff != 3 || e.TextWidth != 40 || e.Message() != "" {
+		t.Fatalf("wrap %v so %d tw %d (%s)", e.Wrap, e.ScrollOff, e.TextWidth, e.Message())
+	}
+	typeKeys(t, e, ":set wrap!<CR>:set invic<CR>")
+	if !e.Wrap || !e.IgnoreCase {
+		t.Fatalf("wrap %v ic %v", e.Wrap, e.IgnoreCase)
+	}
+	typeKeys(t, e, ":set wrap? so<CR>")
+	if e.Message() != "wrap scrolloff=3" {
+		t.Fatalf("query: %q", e.Message())
+	}
+	typeKeys(t, e, ":set et sw=2<CR>")
+	if b := e.Window().Buffer(); b.Indent != "  " {
+		t.Fatalf("et sw=2: indent %q", b.Indent)
+	}
+	typeKeys(t, e, ":set noet ts=4<CR>")
+	if b := e.Window().Buffer(); b.Indent != "\t" || b.TabWidth() != 4 {
+		t.Fatalf("noet ts=4: indent %q tabs %d", b.Indent, b.TabWidth())
+	}
+	typeKeys(t, e, ":set nu<CR>")
+	if _, n := lineNumbers(e); n == nil || n.Relative {
+		t.Fatalf("nu: %+v", n)
+	}
+	typeKeys(t, e, ":set rnu<CR>")
+	if _, n := lineNumbers(e); n == nil || !n.Relative {
+		t.Fatalf("rnu: %+v", n)
+	}
+	typeKeys(t, e, ":set nonu<CR>")
+	if _, n := lineNumbers(e); n == nil || !n.Relative {
+		t.Fatalf("nonu keeps relative numbers: %+v", n)
+	}
+	typeKeys(t, e, ":set nornu<CR>")
+	if _, n := lineNumbers(e); n == nil || n.Relative {
+		t.Fatalf("nornu: %+v", n)
+	}
+	typeKeys(t, e, ":set nonu<CR>")
+	if _, n := lineNumbers(e); n != nil {
+		t.Fatalf("nonu: %+v", n)
+	}
+	e.AddLanguage(&Language{Name: "go"})
+	typeKeys(t, e, ":set ft=go<CR>")
+	if l := e.Window().Buffer().Language(); l == nil || l.Name != "go" {
+		t.Fatalf("ft=go: %v (%s)", l, e.Message())
+	}
+	for _, bad := range []string{":set bogus<CR>", ":set so=x<CR>", ":set wrap=1<CR>", ":set noso<CR>", ":set ft=nope<CR>"} {
+		typeKeys(t, e, bad)
+		if e.Message() == "" {
+			t.Errorf("%s: no error", bad)
+		}
+	}
+}

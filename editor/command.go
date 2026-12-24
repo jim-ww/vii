@@ -1056,6 +1056,8 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdKeys, "keys", "map"))
 	must(e.Command(CmdAttached, "attached", "info"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
+	must(e.Command(CmdSet, "set", "se", "setlocal", "setl"))
+	e.CompleteArgs(CompleteOptions, "set", "se", "setlocal", "setl")
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))
 	must(e.Command(CmdYank, "yank"))
