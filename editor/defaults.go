@@ -785,6 +785,9 @@ var (
 	})
 	// ActionInsertRegister inserts a register's content at each cursor
 	// (<C-r>x).
+	// ActionRedraw clears and redraws the screen (<C-l>), for a terminal
+	// that drew something differently than expected.
+	ActionRedraw = &Action{Name: "redraw", NoRepeat: true, Fn: func(c *Context, _ int) { c.e.redraw = true }}
 	// ActionInsertLiteral inserts the next key's character as it is
 	// (<C-v><Tab> inserts a tab whatever the indentation unit).
 	ActionInsertLiteral = &Action{Name: "insert-literal", Arg: true, Fn: func(c *Context, _ int) {
@@ -951,7 +954,7 @@ func installDefaults(e *Editor) {
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine, "gv": ActionReselect,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
-		"ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
+		"<C-l>": ActionRedraw, "ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))
 	}

@@ -166,6 +166,7 @@ type Editor struct {
 	readCommand   func(c *Context, cmd string) error // :r !cmd
 	replaceOnType *typeOver
 	askKey        *keyQuestion
+	redraw        bool      // <C-l>: the shell redraws every cell
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	quickfix      []ListItem
 	qfIndex       int
@@ -196,6 +197,14 @@ func (e *Editor) TakeSuspend() bool {
 	s := e.suspend
 	e.suspend = false
 	return s
+}
+
+// TakeRedraw reports whether the user asked to redraw the whole screen
+// (<C-l>), clearing the request. The terminal shell handles it.
+func (e *Editor) TakeRedraw() bool {
+	r := e.redraw
+	e.redraw = false
+	return r
 }
 
 // New returns an editor showing b, with the standard modes and keys.

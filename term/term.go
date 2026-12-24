@@ -48,7 +48,14 @@ func Run(e *editor.Editor) error {
 			r.prev = nil
 			continue
 		}
+		sync := e.TakeRedraw()
+		if sync {
+			r.prev = nil
+		}
 		r.draw()
+		if sync {
+			s.Sync()
+		}
 		select {
 		case ev, ok := <-q:
 			if !ok {
