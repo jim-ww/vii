@@ -167,6 +167,9 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	// Only the selections touching this segment are checked per cell.
 	var sels []Selection
 	for _, s := range p.sels {
+		if s.Anchor == s.Head && s.Head == p.primary {
+			continue // the terminal cursor shows it; nothing to highlight
+		}
 		if s.Start() <= end && s.End() >= start {
 			sels = append(sels, s)
 		}
