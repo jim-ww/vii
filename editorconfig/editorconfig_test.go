@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/format"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -83,5 +84,32 @@ func TestApply(t *testing.T) {
 	}
 	if b := open("/q/other.js", "\tx\n"); b.Indent != "\t" {
 		t.Errorf("outside: indent %q", b.Indent)
+	}
+}
+
+func TestTrim(t *testing.T) {
+	fsys := memFS{"/p/.editorconfig": "root = true\n[*.md]\ntrim_trailing_whitespace = false\n[*.txt]\ninsert_final_newline = false\n"}
+	save := func(path, content string) string {
+		b := editor.NewBuffer(path, text.FromBytes([]byte(content)))
+		e := editor.New(b)
+		e.FS = fsys
+		if err := e.Use(format.Bundle(), Bundle()); err != nil {
+			t.Fatal(err)
+		}
+		done := false
+		e.Context().Save(func(*editor.Context, error) { done = true })
+		if !done {
+			t.Fatal("save didn't finish")
+		}
+		return b.Text().String()
+	}
+	if got := save("/p/a.md", "x  \n"); got != "x  \n" {
+		t.Errorf("a.md: %q", got)
+	}
+	if got := save("/p/a.go", "x  \n"); got != "x\n" {
+		t.Errorf("a.go: %q", got)
+	}
+	if got := save("/p/a.txt", "x"); got != "x" {
+		t.Errorf("a.txt: %q", got)
 	}
 }

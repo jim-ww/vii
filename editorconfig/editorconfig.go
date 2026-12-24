@@ -1,5 +1,7 @@
 // Package editorconfig applies .editorconfig files to buffers as they
-// open: indent_style, indent_size, tab_width and max_line_length. The
+// open: indent_style, indent_size, tab_width and max_line_length, and
+// for the format package's save hook trim_trailing_whitespace and
+// insert_final_newline (false only stops adding one). The
 // files are looked up from the buffer's directory up to the one marked
 // root, nearer ones and later sections winning; they come before the
 // indentation detected from the text.
@@ -14,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/format"
 )
 
 // Bundle installs the package.
@@ -288,5 +291,22 @@ func apply(e *editor.Editor, b *editor.Buffer, cache map[string]*file) {
 	}
 	if n, err := strconv.Atoi(p["max_line_length"]); err == nil && n > 0 {
 		b.SetTextWidth(n)
+	}
+	var trim format.Trim
+	flag := func(key string) *bool {
+		switch p[key] {
+		case "true":
+			v := true
+			return &v
+		case "false":
+			v := false
+			return &v
+		}
+		return nil
+	}
+	trim.TrimTrailingSpace = flag("trim_trailing_whitespace")
+	trim.FinalNewline = flag("insert_final_newline")
+	if trim.TrimTrailingSpace != nil || trim.FinalNewline != nil {
+		format.SetTrim(e, b, trim)
 	}
 }
