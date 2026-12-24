@@ -42,6 +42,11 @@ type Config struct {
 	// language server does (keywordprg): a program, or an ex command
 	// starting with ":".
 	KeywordPrg string
+	// FoldMethod is where folds come from: "manual" (zf), "indent", or
+	// "lsp" or "treesitter" with those packages; FoldLevel is the depth
+	// past which found folds start closed (foldlevel).
+	FoldMethod string
+	FoldLevel  int
 	// MessageLine reserves the bottom row for messages and the prompt;
 	// without it they cover the status line while shown.
 	MessageLine bool
@@ -95,6 +100,10 @@ func (cfg Config) Bundle() editor.Package {
 		if cfg.KeywordPrg != "" {
 			e.KeywordPrg = cfg.KeywordPrg
 		}
+		if cfg.FoldMethod != "" {
+			e.FoldMethod = cfg.FoldMethod
+		}
+		e.FoldLevel = max(cfg.FoldLevel, 0)
 		e.MessageLine = cfg.MessageLine
 		e.TextWidth = max(cfg.TextWidth, 0)
 		ds := &e.DiagnosticStyle
