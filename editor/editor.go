@@ -229,8 +229,12 @@ type Editor struct {
 	// Where a counted insert started (startInsert).
 	insBuf   *Buffer
 	insMarks []text.Mark
-	insCount int
-	insLine  bool
+	// typedFrom marks where the primary cursor started inserting, for
+	// the ". register.
+	typedFrom text.Mark
+	typedBuf  *Buffer
+	insCount  int
+	insLine   bool
 }
 
 // TakeSuspend reports whether the user asked to suspend the editor
@@ -847,6 +851,7 @@ func (e *Editor) finish() {
 	if !e.visual() {
 		e.block = false
 	}
+	e.trackTyped()
 	if e.inserting() {
 		e.recPrefix = max(e.recPrefix, prefix)
 		return

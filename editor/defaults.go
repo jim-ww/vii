@@ -3,6 +3,7 @@ package editor
 import (
 	"bytes"
 	"slices"
+	"strings"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -473,11 +474,14 @@ func opYank(c *Context, ranges []Range, linewise bool) {
 // put puts a register's text after (or before) each cursor; with after,
 // the cursor goes just past the text (gp, gP).
 func put(c *Context, count int, before bool, after ...bool) {
-	past := len(after) > 0 && after[0]
 	r, err := c.GetRegister(c.Register())
 	if err != nil {
 		c.Message("clipboard: %v", err)
 	}
+	putRegister(c, r, err, count, before, len(after) > 0 && after[0])
+}
+
+func putRegister(c *Context, r Register, err error, count int, before, past bool) {
 	if len(r.Values) == 0 {
 		if err == nil {
 			c.Message("register is empty")
@@ -545,6 +549,55 @@ func putLines(t text.Text, off int64, v []byte, above bool) edit {
 		at = nextCluster(t, end)
 	}
 	return edit{R: Range{at, at}, Ins: v, Cursor: at + indentLen(v)}
+}
+
+// putIndented puts a linewise register with its lines shifted so the
+// first one gets the cursor line's indentation (]p, [p); other text is
+// put as by p and P.
+func putIndented(c *Context, count int, before bool) {
+	r, err := c.GetRegister(c.Register())
+	if err != nil {
+		c.Message("clipboard: %v", err)
+	}
+	if r.Linewise && len(r.Values) > 0 {
+		t := c.Text()
+		tw := c.Buffer().TabWidth()
+		head := c.Window().Selections()[c.Window().Primary()].Head
+		ls := lineStart(t, head)
+		want := column(t, firstNonBlank(t, ls), tw)
+		unit := c.indentUnit()
+		vals := make([][]byte, len(r.Values))
+		for i, v := range r.Values {
+			lines := strings.Split(string(v), "\n")
+			have := -1
+			for _, l := range lines {
+				if strings.TrimSpace(l) != "" {
+					have = strWidth(l[:len(l)-len(strings.TrimLeft(l, " \t"))], 0, tw)
+					break
+				}
+			}
+			for k, l := range lines {
+				body := strings.TrimLeft(l, " \t")
+				if have < 0 || body == "" {
+					continue
+				}
+				w := max(strWidth(l[:len(l)-len(body)], 0, tw)+want-have, 0)
+				lines[k] = indentString(w, unit, tw) + body
+			}
+			vals[i] = []byte(strings.Join(lines, "\n"))
+		}
+		r = Register{Values: vals, Linewise: true}
+	}
+	putRegister(c, r, err, count, before, false)
+}
+
+// indentString returns indentation width columns wide: tabs and spaces
+// if unit is a tab, else spaces.
+func indentString(width int, unit string, tw int) string {
+	if unit == "\t" && tw > 0 {
+		return strings.Repeat("\t", width/tw) + strings.Repeat(" ", width%tw)
+	}
+	return strings.Repeat(" ", width)
 }
 
 func indentLen(b []byte) int64 {
@@ -635,12 +688,16 @@ var (
 		c.e.markAutoIndent(c)
 		c.e.startInsert(c, n, true)
 	})
-	ActionUndo      = historyAction("undo", (*Buffer).Undo, "already at oldest change")
-	ActionRedo      = historyAction("redo", (*Buffer).Redo, "already at newest change")
-	ActionBack      = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
-	ActionForward   = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
-	ActionPut       = action("put", func(c *Context, n int) { put(c, n, false) })
-	ActionPutBefore = action("put-before", func(c *Context, n int) { put(c, n, true) })
+	ActionUndo    = historyAction("undo", (*Buffer).Undo, "already at oldest change")
+	ActionRedo    = historyAction("redo", (*Buffer).Redo, "already at newest change")
+	ActionBack    = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
+	ActionForward = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
+	ActionPut     = action("put", func(c *Context, n int) { put(c, n, false) })
+	// ActionPutIndented and ActionPutIndentedBefore put lines with their
+	// indentation changed to the cursor line's (]p, [p).
+	ActionPutIndented       = action("put-indented", func(c *Context, n int) { putIndented(c, n, false) })
+	ActionPutIndentedBefore = action("put-indented-before", func(c *Context, n int) { putIndented(c, n, true) })
+	ActionPutBefore         = action("put-before", func(c *Context, n int) { put(c, n, true) })
 	// ActionPutAfter and ActionPutBeforeAfter put and leave the cursor
 	// just past the text (gp, gP).
 	ActionPutAfter       = action("put-past", func(c *Context, n int) { put(c, n, false, true) })
@@ -677,6 +734,7 @@ var (
 	ActionWriteQuit = action("write-quit", func(c *Context, _ int) { c.Execute("x") })
 
 	ActionNormalMode = action("normal-mode", func(c *Context, _ int) {
+		c.e.storeTyped()
 		c.e.dropUnusedIndent(c)
 		c.e.repeatInsert(c)
 		c.Buffer().setMark('^', c.Window().Selections()[c.Window().Primary()].Head)
@@ -780,6 +838,18 @@ var (
 		}
 		e.clampCursors()
 	}}
+	// ActionInsertLastInserted inserts the text inserted last (<C-a>).
+	ActionInsertLastInserted = action("insert-last-inserted", func(c *Context, _ int) {
+		r, _ := c.e.Registers.Get('.')
+		if v := r.Joined(); len(v) > 0 {
+			c.e.insertAtCursors(v)
+		}
+	})
+	// ActionInsertBelowChar and ActionInsertAboveChar insert the
+	// character at the cursor's column in the line below or above
+	// (<C-e>, <C-y>).
+	ActionInsertBelowChar = action("insert-char-below", func(c *Context, _ int) { insertNearChar(c, 1) })
+	ActionInsertAboveChar = action("insert-char-above", func(c *Context, _ int) { insertNearChar(c, -1) })
 	// ActionInsertRegister inserts a register's content at each cursor
 	// (<C-r>x).
 	// ActionRedraw clears and redraws the screen (<C-l>), for a terminal
@@ -955,7 +1025,7 @@ func installDefaults(e *Editor) {
 		"o": ActionOpenBelow, "O": ActionOpenAbove,
 		"u": ActionUndo, "<C-r>": ActionRedo, "g-": ActionBack, "g+": ActionForward,
 		"p": ActionPut, "P": ActionPutBefore, "Y": ActionYankLine,
-		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "gi": ActionInsertLast, "gf": ActionGotoFile,
+		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "]p": ActionPutIndented, "[p": ActionPutIndentedBefore, "[P": ActionPutIndentedBefore, "]P": ActionPutIndentedBefore, "gi": ActionInsertLast, "gf": ActionGotoFile,
 		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin, "gJ": ActionJoinRaw,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine, "<C-v>": ActionVisualBlock, "gv": ActionReselect,
@@ -969,7 +1039,8 @@ func installDefaults(e *Editor) {
 		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
 		"<C-w>": ActionInsertDeleteWord, "<C-u>": ActionInsertDeleteLine, "<C-r>": ActionInsertRegister,
 		"<C-v>": ActionInsertLiteral, "<C-t>": ActionInsertIndent, "<C-d>": ActionInsertOutdent,
-		"<C-o>": ActionInsertNormalOnce,
+		"<C-o>": ActionInsertNormalOnce, "<C-a>": ActionInsertLastInserted,
+		"<C-e>": ActionInsertBelowChar, "<C-y>": ActionInsertAboveChar,
 	} {
 		must(e.Insert.Keys.Bind(keys, a))
 	}
@@ -978,6 +1049,74 @@ func installDefaults(e *Editor) {
 		"<Home>": MotionLineStart, "<End>": MotionLineEnd,
 	} {
 		must(e.Insert.Keys.Bind(keys, m))
+	}
+}
+
+// trackTyped marks where inserting started, once insert mode begins.
+func (e *Editor) trackTyped() {
+	if !e.inserting() {
+		e.dropTyped()
+		return
+	}
+	if e.typedBuf == nil {
+		b := e.win.buf
+		e.typedBuf = b
+		e.typedFrom = b.Marks().Add(e.win.Selections()[e.win.primary].Head, text.Left)
+	}
+}
+
+func (e *Editor) dropTyped() {
+	if e.typedBuf != nil {
+		e.typedBuf.Marks().Remove(e.typedFrom)
+		e.typedBuf = nil
+	}
+}
+
+// maxTyped bounds the ". register.
+const maxTyped = 1 << 20
+
+// storeTyped saves the text inserted since inserting started, before the
+// primary cursor, in the ". register.
+func (e *Editor) storeTyped() {
+	defer e.dropTyped()
+	b := e.win.buf
+	if e.typedBuf != b {
+		return
+	}
+	from, ok := b.Marks().Get(e.typedFrom)
+	head := e.win.Selections()[e.win.primary].Head
+	if !ok || from > head || head-from > maxTyped {
+		return
+	}
+	typed, err := b.Text().Bytes(from, head-from)
+	if err != nil || len(typed) == 0 {
+		return
+	}
+	e.Registers.Set('.', Register{Values: [][]byte{typed}})
+}
+
+// insertNearChar inserts at each cursor the character at its display
+// column dir lines away.
+func insertNearChar(c *Context, dir int64) {
+	tw := c.Buffer().TabWidth()
+	ok := false
+	eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+		line, _ := t.LineOf(s.Head)
+		other := line + dir
+		if other < 0 || !lineExists(t, other) {
+			return edit{R: Range{s.Head, s.Head}, Cursor: s.Head}
+		}
+		ls, _ := t.LineStart(other)
+		p := atColumn(t, ls, column(t, s.Head, tw), tw)
+		if p >= lineEnd(t, ls) {
+			return edit{R: Range{s.Head, s.Head}, Cursor: s.Head}
+		}
+		ch, _ := t.Bytes(p, nextCluster(t, p)-p)
+		ok = true
+		return edit{R: Range{s.Head, s.Head}, Ins: ch, Cursor: s.Head + int64(len(ch))}
+	})
+	if !ok {
+		c.e.failed = true
 	}
 }
 

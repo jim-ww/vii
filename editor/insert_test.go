@@ -128,3 +128,25 @@ func TestInsertNormalOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestInsertMore(t *testing.T) {
+	tests := []struct{ in, keys, want string }{
+		{"|x", "ifoo<Esc>A<C-a><Esc>", "foox|foo"[:0] + "fooxfo|o"},
+		{"|x", "ifoo<Esc>\".p", "fo|ofoox"[:0] + "foofo|ox"},
+		{"abc\n|", "a<C-y><C-y><Esc>", "abc\na|b"},
+		{"|\nabc", "a<C-e><C-e><C-e><C-e><Esc>", "ab|c\nabc"},
+		{"\ta|\n12345678901", "a<C-e><Esc>", "\taa|\n12345678901"[:0] + "\ta|0\n12345678901"},
+		{"\tfoo\n|x", "yy]p", "\tfoo\nx\n|x"},
+		{"|  a\n    b\n\tc", "yjG]p", "  a\n    b\n\tc\n        |a\n          b"}, // the buffer indents with spaces
+		{"|  a\n    b\n\tc", "yjG[p", "  a\n    b\n        |a\n          b\n\tc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.keys, func(t *testing.T) {
+			e := newEditor(t, tt.in)
+			typeKeys(t, e, tt.keys)
+			if got := formatState(e); got != tt.want {
+				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
+			}
+		})
+	}
+}
