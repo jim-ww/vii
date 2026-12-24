@@ -119,11 +119,11 @@ let
     }:
     pkgs.runCommand "vii"
       {
-        nativeBuildInputs = [ pkgs.makeWrapper ];
+        nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
         meta.mainProgram = "vii";
       }
       ''
-        makeWrapper ${editor}/bin/vii $out/bin/vii \
+        makeBinaryWrapper ${editor}/bin/vii $out/bin/vii \
           --suffix PATH : ${lib.makeBinPath tools} \
           ${lib.concatStrings (lib.mapAttrsToList (k: v: "--set ${k} ${lib.escapeShellArg v} ") env)}
       '';
