@@ -31,19 +31,19 @@ var (
 		return Pos{off, -1}, off != p.Off
 	}}
 	MotionDown = &Motion{Name: "down", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		return vertical(c.Text(), p, n, c.Buffer().TabWidth())
+		return verticalFolds(c.Buffer(), p, n)
 	}}
 	MotionUp = &Motion{Name: "up", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		return vertical(c.Text(), p, -n, c.Buffer().TabWidth())
+		return verticalFolds(c.Buffer(), p, -n)
 	}}
 	// MotionNextLineStart and MotionPrevLineStart move count lines down
 	// or up to the first non-blank (+, <CR>, -).
 	MotionNextLineStart = &Motion{Name: "next-line-start", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		q, ok := vertical(c.Text(), p, n, c.Buffer().TabWidth())
+		q, ok := verticalFolds(c.Buffer(), p, n)
 		return Pos{firstNonBlank(c.Text(), q.Off), -1}, ok
 	}}
 	MotionPrevLineStart = &Motion{Name: "prev-line-start", Linewise: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		q, ok := vertical(c.Text(), p, -n, c.Buffer().TabWidth())
+		q, ok := verticalFolds(c.Buffer(), p, -n)
 		return Pos{firstNonBlank(c.Text(), q.Off), -1}, ok
 	}}
 	// MotionBack moves count characters left, continuing at the end of
@@ -117,6 +117,31 @@ func vertical(t text.Text, p Pos, n, tw int) (Pos, bool) {
 	target := max(line+int64(n), 0)
 	target = min(target, lastLineBefore(t, target))
 	if target == line {
+		return p, false
+	}
+	start, err := t.LineStart(target)
+	if err != nil {
+		return p, false
+	}
+	return Pos{atColumn(t, start, col, tw), col}, true
+}
+
+// verticalFolds is vertical with closed folds counting as one line.
+func verticalFolds(b *Buffer, p Pos, n int) (Pos, bool) {
+	t, tw := b.Text(), b.TabWidth()
+	if !b.hasClosedFolds() {
+		return vertical(t, p, n, tw)
+	}
+	col := p.Col
+	if col < 0 {
+		col = column(t, p.Off, tw)
+	}
+	line, err := t.LineOf(p.Off)
+	if err != nil {
+		return p, false
+	}
+	target, moved := b.linesDown(line, int64(n))
+	if moved == 0 {
 		return p, false
 	}
 	start, err := t.LineStart(target)
@@ -1002,6 +1027,7 @@ func installDefaults(e *Editor) {
 	installVisual(e, must)
 	installReplace(e, must)
 	installQuickfix(e, must)
+	installFolds(e, must)
 	installExCommands(e, must)
 	installInspect(e, must)
 	installWordComplete(e, must)

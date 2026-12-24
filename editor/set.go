@@ -95,6 +95,36 @@ var setOptions = []setOption{
 	intOption(func(c *Context) *int { return &c.e.ScrollOff }, "scrolloff", "so"),
 	intOption(func(c *Context) *int { return &c.e.SideScrollOff }, "sidescrolloff", "siso"),
 	intOption(func(c *Context) *int { return &c.e.TextWidth }, "textwidth", "tw"),
+	intOption(func(c *Context) *int { return &c.e.FoldLevel }, "foldlevel", "fdl"),
+	{
+		names: []string{"foldmethod", "fdm"},
+		get: func(c *Context) any {
+			if c.e.FoldMethod == "" {
+				return "manual"
+			}
+			return c.e.FoldMethod
+		},
+		set: func(c *Context, v string) error {
+			if _, ok := c.e.foldSources[v]; !ok && v != "manual" && v != "indent" {
+				return fmt.Errorf("unknown foldmethod: %s", v)
+			}
+			c.e.FoldMethod = v
+			for _, b := range c.e.buffers {
+				b.folds.found, b.folds.askedAny = false, false
+			}
+			c.e.checkFolds()
+			return nil
+		},
+	},
+	{
+		names: []string{"foldenable", "fen"},
+		get:   func(c *Context) any { return !c.Buffer().folds.disabled },
+		set: func(c *Context, v string) error {
+			c.Buffer().folds.disabled = v != "true"
+			c.Buffer().folds.changed()
+			return nil
+		},
+	},
 	{
 		names: []string{"keywordprg", "kp"},
 		get:   func(c *Context) any { return c.e.KeywordPrg },

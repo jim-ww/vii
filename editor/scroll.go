@@ -27,6 +27,23 @@ func (w *Window) followCursor(so int) {
 		return
 	}
 	off := w.scrollOff(so)
+	b := w.buf
+	if b.hasClosedFolds() {
+		// Counted in shown lines, a closed fold being one.
+		line = b.visibleLine(line)
+		if top := b.visibleLine(w.top); top != w.top {
+			w.top, w.topSeg, w.topRow = top, 0, 0
+		}
+		above, _ := b.linesDown(line, -off)
+		below, _ := b.linesDown(line, off)
+		if above < w.top {
+			w.top, w.topSeg, w.topRow = above, 0, 0
+		} else if b.visibleCount(w.top, below) > w.height() {
+			w.top, _ = b.linesDown(below, -(w.height() - 1))
+			w.topSeg, w.topRow = 0, 0
+		}
+		return
+	}
 	below := min(off, max(lastLineBefore(t, line+off)-line, 0))
 	if line-off < w.top {
 		w.top, w.topSeg, w.topRow = max(line-off, 0), 0, 0
@@ -41,6 +58,10 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 	w := e.win
 	w.followCursor(e.ScrollOff)
 	t := c.Text()
+	if w.buf.hasClosedFolds() {
+		e.scrollByFolds(c, n, moveCursors)
+		return
+	}
 	last := lastLineBefore(t, w.top+n+w.height())
 	top := min(max(w.top+n, 0), max(last-w.height()+1, 0))
 	bottom := min(top+w.height()-1, last)
@@ -79,6 +100,52 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 	w.setCols(cols)
 }
 
+// scrollByFolds is scrollBy counting shown lines, a closed fold being
+// one.
+func (e *Editor) scrollByFolds(c *Context, n int64, moveCursors bool) {
+	w := e.win
+	b := w.buf
+	t := c.Text()
+	h := w.height()
+	top, _ := b.linesDown(w.top, n)
+	bottom, got := b.linesDown(top, h-1)
+	if got < h-1 { // the text ends first
+		top, _ = b.linesDown(bottom, -(h - 1))
+	}
+	off := w.scrollOff(e.ScrollOff)
+	lo, hi := top, bottom
+	if top > 0 {
+		lo, _ = b.linesDown(top, off)
+	}
+	if next, moved := b.linesDown(bottom, 1); moved > 0 && next > bottom {
+		hi, _ = b.linesDown(bottom, -off)
+	}
+	sels := w.Selections()
+	cols := make([]int, len(sels))
+	for i, s := range sels {
+		cols[i] = w.col(i)
+		if cols[i] < 0 {
+			cols[i] = column(t, s.Head, b.TabWidth())
+		}
+		line, _ := t.LineOf(s.Head)
+		line = b.visibleLine(line)
+		target := line
+		if moveCursors {
+			target, _ = b.linesDown(line, n)
+		}
+		target = min(max(target, lo), hi)
+		if target == line {
+			continue
+		}
+		if start, err := t.LineStart(target); err == nil {
+			sels[i] = Cursor(atColumn(t, start, cols[i], b.TabWidth()))
+		}
+	}
+	w.top, w.topSeg, w.topRow = top, 0, 0
+	w.SetSelections(sels, w.primary)
+	w.setCols(cols)
+}
+
 func scrollAction(name string, lines func(w *Window, count int) int64, moveCursors bool) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, count int) {
 		c.e.scrollBy(c, lines(c.Window(), count), moveCursors)
@@ -97,7 +164,13 @@ func placeLine(name string, num, den int64) *Action {
 		w := c.Window()
 		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
 		off := w.scrollOff(c.e.ScrollOff)
-		w.top, w.topSeg, w.topRow = max(line-off-(w.height()-1-2*off)*num/den, 0), 0, 0
+		above := off + (w.height()-1-2*off)*num/den
+		if w.buf.hasClosedFolds() {
+			w.top, _ = w.buf.linesDown(line, -above)
+			w.topSeg, w.topRow = 0, 0
+			return
+		}
+		w.top, w.topSeg, w.topRow = max(line-above, 0), 0, 0
 	}}
 }
 
@@ -107,6 +180,9 @@ func screenLine(name string, which int) *Motion {
 		w := c.Window()
 		w.followCursor(c.e.ScrollOff)
 		t := c.Text()
+		if w.buf.hasClosedFolds() {
+			return screenLineFolds(c, w, which, n)
+		}
 		last := lastLineBefore(t, w.top+w.height()-1)
 		// H and L stop ScrollOff lines from the edges, except at the
 		// ends of the text.
@@ -133,6 +209,39 @@ func screenLine(name string, which int) *Motion {
 		}
 		return Pos{firstNonBlank(t, start), -1}, true
 	}}
+}
+
+// screenLineFolds is H, M and L counting shown lines.
+func screenLineFolds(c *Context, w *Window, which, n int) (Pos, bool) {
+	b := w.buf
+	t := b.text
+	last, _ := b.linesDown(w.top, w.height()-1)
+	off := w.scrollOff(c.e.ScrollOff)
+	lo, hi := w.top, last
+	if w.top > 0 {
+		lo, _ = b.linesDown(w.top, off)
+		lo = min(lo, last)
+	}
+	if _, moved := b.linesDown(last, 1); moved > 0 {
+		hi, _ = b.linesDown(last, -off)
+		hi = max(hi, lo)
+	}
+	var line int64
+	switch which {
+	case 0:
+		line, _ = b.linesDown(w.top, int64(n-1))
+		line = min(max(line, lo), hi)
+	case 1:
+		line, _ = b.linesDown(w.top, (b.visibleCount(w.top, last)-1)/2)
+	case 2:
+		line, _ = b.linesDown(last, -int64(n-1))
+		line = max(min(line, hi), lo)
+	}
+	start, err := t.LineStart(line)
+	if err != nil {
+		return Pos{}, false
+	}
+	return Pos{firstNonBlank(t, start), -1}, true
 }
 
 var (

@@ -27,6 +27,9 @@ type Theme struct {
 	Invisible Style
 	// Hint styles inlay hints.
 	Hint Style
+	// Folded is the row of a closed fold; its line count shows in it, or
+	// in Special if it is unset.
+	Folded Style
 	// Error, Warning, Info and Note color diagnostics (see
 	// DiagnosticStyle).
 	Error, Warning, Info, Note Style

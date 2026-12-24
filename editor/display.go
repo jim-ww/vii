@@ -498,6 +498,9 @@ func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
 		if num < 0 {
 			num = -num
 		}
+		if b := w.Buffer(); b.hasClosedFolds() {
+			num = b.visibleCount(min(r.Line, r.CursorLine), max(r.Line, r.CursorLine)) - 1
+		}
 		return Span{Text: fmt.Sprintf("%*d ", width, num), Style: st}
 	}
 	if n.Relative {
@@ -582,21 +585,37 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	}
 	head := sels[w.primary].Head
 	w.followCursor(e.ScrollOff)
+	b := w.buf
+	folded := b.hasClosedFolds()
 	cur := unitOf(t, head)
+	var curFold lineSpan // the closed fold the cursor is on
+	if folded {
+		if s, ok := b.closedAt(cur.line); ok {
+			cur, curFold = unit{s.first, 0}, s
+		}
+		if s, ok := b.closedAt(w.top); ok && (s.first != w.top || w.topSeg > 0) {
+			w.top, w.topSeg, w.topRow = s.first, 0, 0
+		}
+	}
 	// Decorations for at most the part that can be visible: height lines
 	// or height segments from the top, whichever is shorter.
 	topStart, _ := t.LineStart(w.top)
 	visStart := topStart + w.topSeg*LongLine
-	visEnd, err := t.LineStart(w.top + int64(r.H) + 1)
-	if err != nil {
-		visEnd = t.Size()
+	var decs []Decoration
+	if folded {
+		decs = e.foldedDecorations(w, visStart, r.H)
+	} else {
+		visEnd, err := t.LineStart(w.top + int64(r.H) + 1)
+		if err != nil {
+			visEnd = t.Size()
+		}
+		visEnd = min(visEnd, visStart+int64(r.H+1)*LongLine)
+		if cur.line >= w.top && head >= visEnd {
+			// The cursor's long line runs past the lines counted.
+			visEnd = min(head+LongLine, t.Size())
+		}
+		decs = e.visibleDecorations(w, Range{visStart, visEnd})
 	}
-	visEnd = min(visEnd, visStart+int64(r.H+1)*LongLine)
-	if cur.line >= w.top && head >= visEnd {
-		// The cursor's long line runs past the lines counted.
-		visEnd = min(head+LongLine, t.Size())
-	}
-	decs := e.visibleDecorations(w, Range{visStart, visEnd})
 	cursorLines := map[int64]bool{}
 	if current {
 		for _, s := range sels {
@@ -685,6 +704,11 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			maxCol = p.extra
 		}
 		var d dline
+		if s, ok := b.closedAt(u.line); folded && ok && s.first == u.line {
+			d = e.foldLine(p, w, s, textW, lineBounds)
+			cache[u] = &d
+			return &d
+		}
 		if ls, le, ok := lineBounds(u.line); ok {
 			lp := p
 			// Scrolled right: start the layout near the view instead of
@@ -703,8 +727,19 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		cache[u] = &d
 		return &d
 	}
-	last := lastLineBefore(t, w.top+int64(r.H)+1)
+	lastShown := func() int64 {
+		if folded {
+			l, _ := b.linesDown(w.top, int64(r.H)+1)
+			return l
+		}
+		return lastLineBefore(t, w.top+int64(r.H)+1)
+	}
+	last := lastShown()
 	next := func(u unit) (unit, bool) {
+		if s, ok := b.closedAt(u.line); folded && ok {
+			_, _, ok := lineBounds(s.last + 1)
+			return unit{s.last + 1, 0}, ok
+		}
 		ls, le, _ := lineBounds(u.line)
 		if u.seg+1 < segments(ls, le) {
 			return unit{u.line, u.seg + 1}, true
@@ -719,13 +754,19 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		if u.line == 0 {
 			return u, false
 		}
+		if folded {
+			if s, ok := b.closedAt(u.line - 1); ok {
+				return unit{s.first, 0}, true
+			}
+		}
 		ls, le, _ := lineBounds(u.line - 1)
 		return unit{u.line - 1, segments(ls, le) - 1}, true
 	}
 	w.ensureVisible(lay, next, prev, cur, head, r.H, e.ScrollOff)
-	last = lastLineBefore(t, w.top+int64(r.H)+1)
+	last = lastShown()
 	switch {
 	case curFast: // scrolled to the counted column above
+	case curFold.last > 0: // the cursor's fold line shows from its start
 	case !e.Wrap:
 		if _, x, ok := lay(cur).find(head); ok {
 			w.followColumn(x+lay(cur).startCol, textW, e.SideScrollOff)
@@ -776,6 +817,9 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 				cells = d.rows[textRow]
 			}
 			drawGutter(gr)
+			if current && u.line == curFold.first && curFold.last > 0 && textRow == 0 {
+				g.CursorX, g.CursorY = r.X+gw, r.Y+y
+			}
 			col0 := 0
 			if textRow == 0 {
 				col0 = d.startCol
