@@ -23,7 +23,7 @@ The root `main.go` is the minimal default. For your own setup, write a `main.go`
 | `editor` | the core: buffers, windows, modes, grammar, commands, rendering, tasks, theme |
 | `text` | persistent piece tree, marks, undo tree |
 | `term`, `osfs`, `osclip` | terminal, files and clipboard |
-| `options` | numbers, signs, search case, tab marker, search and bracket highlights |
+| `options` | numbers, signs, search case, tab marker, search and bracket highlights, wrapping, scrolloff, indentation, diagnostic text and signs |
 | `lang` | language definitions |
 | `lang/golang`, `templ`, `typescript`, `svelte`, `web`, `tailwind`, `nix`, `lua`, `python`, `sql`, `docker` | languages with their servers, formatters and linters |
 | `highlight`, `highlight/treesitter`, `highlight/chroma` | syntax highlighting (tree-sitter needs cgo; chroma is pure Go) |

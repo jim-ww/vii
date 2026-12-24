@@ -326,7 +326,7 @@ in
       enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Whether to set the basic options (numbers, signs, search, brackets).";
+        description = "Whether to set the basic options (numbers, signs, search, brackets, wrapping, scrolloff, indentation, diagnostics).";
       };
       settings = settingsOption "options package (options.Config)";
     };

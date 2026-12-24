@@ -1,5 +1,6 @@
 // Package options sets the editor's basic behavior and look in one
-// configuration: gutter, search, tabs and the always-on decorators.
+// configuration: gutter, search, wrapping, scrolling, indentation,
+// diagnostics and the always-on decorators.
 package options
 
 import (
@@ -22,14 +23,42 @@ type Config struct {
 	// SearchHighlight highlights matches of the last search;
 	// MatchingBracket the bracket matching the one under the cursor.
 	SearchHighlight, MatchingBracket bool
+	// Wrap wraps long lines (vim's wrap); WrapWords breaks them after a
+	// blank (linebreak); BreakIndent indents the continuation rows
+	// (breakindent).
+	Wrap, WrapWords, BreakIndent bool
+	// ScrollOff is how many lines stay visible above and below the
+	// cursor (scrolloff).
+	ScrollOff int
+	// Indent is one level of indentation in files whose indentation
+	// is neither detected nor set by their language.
+	Indent string
+	// MessageLine reserves the bottom row for messages and the prompt;
+	// without it they cover the status line while shown.
+	MessageLine bool
+	// DiagnosticText shows the first line of errors and warnings at the
+	// end of their line (toggle-diagnostic-text switches it).
+	DiagnosticText bool
+	// DiagnosticSigns are the sign column's marks for each severity.
+	DiagnosticSigns DiagnosticSigns
 }
 
-// Defaults: relative numbers, a sign column, smart-case
-// search, search and bracket highlights.
+// DiagnosticSigns are a sign per diagnostic severity.
+type DiagnosticSigns struct {
+	Error, Warning, Info, Hint string
+}
+
+// Defaults: relative numbers, a sign column, smart-case search, search
+// and bracket highlights, lines wrapped at words with their indentation,
+// 5 lines of scrolloff (vim's defaults.vim), tab indentation and
+// diagnostic text with E, W, I and H signs.
 func Defaults() Config {
 	return Config{
 		Numbers: true, Relative: true, Signs: true,
 		IgnoreCase: true, SmartCase: true, SearchHighlight: true, MatchingBracket: true,
+		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t",
+		DiagnosticText:  true,
+		DiagnosticSigns: DiagnosticSigns{Error: "E", Warning: "W", Info: "I", Hint: "H"},
 	}
 }
 
@@ -49,6 +78,18 @@ func (cfg Config) Bundle() editor.Package {
 		e.Gutter = gutter
 		e.IgnoreCase, e.SmartCase = cfg.IgnoreCase, cfg.SmartCase
 		e.TabMarker = cfg.TabMarker
+		e.Wrap, e.WrapWords, e.BreakIndent = cfg.Wrap, cfg.WrapWords, cfg.BreakIndent
+		e.ScrollOff = max(cfg.ScrollOff, 0)
+		if cfg.Indent != "" {
+			e.Indent = cfg.Indent
+		}
+		e.MessageLine = cfg.MessageLine
+		ds := &e.DiagnosticStyle
+		ds.EOL = cfg.DiagnosticText
+		ds.Signs[editor.SeverityError] = cfg.DiagnosticSigns.Error
+		ds.Signs[editor.SeverityWarning] = cfg.DiagnosticSigns.Warning
+		ds.Signs[editor.SeverityInfo] = cfg.DiagnosticSigns.Info
+		ds.Signs[editor.SeverityHint] = cfg.DiagnosticSigns.Hint
 		if cfg.SearchHighlight {
 			e.AddDecorator("search", editor.SearchHighlight(editor.Style{}))
 		}
