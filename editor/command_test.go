@@ -484,3 +484,13 @@ func TestMoveLastLineWithoutBreak(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeInFileNames(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("a\n"), "/home/u/notes.md": []byte("n\n")}
+	e := openTest(t, fsys, "a.txt")
+	e.Home = "/home/u"
+	typeKeys(t, e, ":e ~/notes.md<CR>")
+	if b := e.Window().Buffer(); b.Path != "/home/u/notes.md" || b.Text().String() != "n\n" {
+		t.Fatalf(":e ~/notes.md opened %q (%s)", b.Path, e.Message())
+	}
+}

@@ -91,6 +91,7 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 	}
 	e := editor.New(b)
 	e.FS = fsys
+	e.Home, _ = os.UserHomeDir()
 	if c := osclip.Detect(); c != nil {
 		c.Start()
 		e.Registers.Clipboard = c

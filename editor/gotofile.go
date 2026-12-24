@@ -82,8 +82,9 @@ func fileUnderCursor(c *Context) (string, int, int) {
 // it, or relative to the working directory, checking existence when the
 // file system can.
 func (e *Editor) findFile(name, from string) (string, error) {
+	name = e.ExpandHome(name)
 	if strings.HasPrefix(name, "~/") {
-		return "", errors.New("~ paths are not supported")
+		return "", errors.New("~ paths need Editor.Home")
 	}
 	var candidates []string
 	if filepath.IsAbs(name) {

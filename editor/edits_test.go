@@ -287,6 +287,7 @@ func TestCursorOnLastMultibyteChar(t *testing.T) {
 		}
 	}
 }
+
 // TestDotWithinRepeat checks a . among the repeated keys (a change whose
 // first command fails on replay) doesn't repeat again.
 func TestDotWithinRepeat(t *testing.T) {

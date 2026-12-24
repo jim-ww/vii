@@ -84,6 +84,9 @@ type Editor struct {
 	TabMarker string
 	// DiagnosticStyle is how diagnostics are shown.
 	DiagnosticStyle DiagnosticStyle
+	// Home is the user's home directory, for ~ in file names (the shell
+	// sets it; the core doesn't read the environment).
+	Home string
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// CloseLastWindow, if set, is called when :q closes the layout's

@@ -452,6 +452,7 @@ var (
 // after (if not nil) once the write succeeded. A buffer without a file
 // name takes path as its name.
 func (c *Context) writeTo(path string, after func(c *Context) error) error {
+	path = c.e.ExpandHome(path)
 	b := c.Buffer()
 	then := func(c *Context, err error) {
 		if err == nil && after != nil {

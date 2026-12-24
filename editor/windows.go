@@ -217,6 +217,7 @@ func (e *Editor) FindBuffer(path string) *Buffer {
 
 // OpenFile returns the buffer for path, opening it if needed.
 func (e *Editor) OpenFile(path string) (*Buffer, error) {
+	path = e.ExpandHome(path)
 	if b := e.FindBuffer(path); b != nil {
 		return b, nil
 	}

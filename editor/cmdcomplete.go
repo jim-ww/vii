@@ -40,7 +40,7 @@ func CompleteFiles(c *Context, prefix string) []string {
 		return nil
 	}
 	dir, base := filepath.Split(prefix)
-	list := dir
+	list := c.e.ExpandHome(dir)
 	if list == "" {
 		list = "."
 	}
@@ -61,6 +61,20 @@ func CompleteFiles(c *Context, prefix string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// ExpandHome replaces a leading ~ in a file name with Editor.Home.
+func (e *Editor) ExpandHome(path string) string {
+	if e.Home == "" {
+		return path
+	}
+	if path == "~" {
+		return e.Home
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(e.Home, rest)
+	}
+	return path
 }
 
 // CompleteBuffers completes the names of open buffers.
