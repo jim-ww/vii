@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -92,6 +94,7 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 	e := editor.New(b)
 	e.FS = fsys
 	e.Home, _ = os.UserHomeDir()
+	e.Open = openExternal
 	if c := osclip.Detect(); c != nil {
 		c.Start()
 		e.Registers.Clipboard = c
@@ -113,6 +116,21 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 		e.Execute(strconv.Itoa(line))
 	}
 	return e, nil
+}
+
+// openExternal opens a URL or file with the system's handler, without
+// waiting for it or letting it write to the terminal.
+func openExternal(target string) error {
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	cmd := exec.Command(name, target)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }
 
 // Check reports settings errors (Configure) and installs pkgs in an

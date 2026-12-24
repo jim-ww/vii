@@ -102,6 +102,9 @@ type Editor struct {
 	// Home is the user's home directory, for ~ in file names (the shell
 	// sets it; the core doesn't read the environment).
 	Home string
+	// Open, if set, opens a URL or file with the system's handler (gx);
+	// the core doesn't run programs itself.
+	Open func(target string) error
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// CloseLastWindow, if set, is called when :q closes the layout's
