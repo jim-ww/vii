@@ -31,7 +31,6 @@ type Buffer struct {
 	pending []text.Edit
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
-	lineU   *lineUndo          // U
 	// changes is the changelist (g;), oldest first; changeIdx the
 	// position in it.
 	changes   []text.Mark
@@ -170,7 +169,6 @@ func (b *Buffer) Commit() {
 	if b.hold > 0 {
 		return
 	}
-	b.trackLine(b.hist.Text(), b.pending)
 	b.recordChange(b.pending)
 	b.hist.Commit(b.text, b.pending)
 	b.pending = nil
@@ -198,7 +196,6 @@ func (b *Buffer) holdCommits() (release func()) {
 func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
 	b.hist.Commit(b.text, b.pending) // an undo inside a held group ends it
 	b.pending = nil
-	b.dropLineUndo()
 	old := b.text
 	edits, ok := f()
 	if ok {
@@ -222,7 +219,6 @@ func (b *Buffer) SetHistory(h *text.History) error {
 	if len(b.pending) > 0 || !h.Text().Same(b.text) {
 		return errors.New("buffer changed")
 	}
-	b.dropLineUndo()
 	b.hist = h
 	return nil
 }

@@ -30,7 +30,6 @@ var (
 		if !ok {
 			return fmt.Errorf("no undo state %d", n)
 		}
-		b.dropLineUndo()
 		b.text = b.hist.Text()
 		b.changed(edits...)
 		c.e.clampCursors()

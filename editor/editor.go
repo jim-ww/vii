@@ -1278,9 +1278,12 @@ func (c *Context) SetMode(m *Mode) { c.e.mode = m }
 // the context provides.
 func (c *Context) Editor() *Editor { return c.e }
 
-// Fail shows err and fails the command, stopping a macro running it.
+// Fail shows err and fails the command, stopping a macro running it; a
+// nil err fails without a message, as a motion that can't move.
 func (c *Context) Fail(err error) {
-	c.Message("%v", err)
+	if err != nil {
+		c.Message("%v", err)
+	}
 	c.e.failed = true
 }
 

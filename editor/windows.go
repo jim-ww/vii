@@ -622,7 +622,6 @@ func (e *Editor) reload(b *Buffer, force bool) error {
 		return err
 	}
 	b.files = append(b.files, nb.files...)
-	b.dropLineUndo()
 	b.text, b.hist, b.pending = nb.text, nb.hist, nil
 	b.newFile = nb.newFile
 	b.marks.Clamp(b.text.Size())
