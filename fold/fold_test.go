@@ -28,7 +28,9 @@ func state(e *editor.Editor) string {
 	return s[:h] + "|" + s[h:]
 }
 
-func closed(e *editor.Editor) bool { return e.Window().Buffer().Hidden() != nil && strings.Contains(strings.Join(rows(e), "\n"), "···") }
+func closed(e *editor.Editor) bool {
+	return e.Window().Buffer().Hidden() != nil && strings.Contains(strings.Join(rows(e), "\n"), "···")
+}
 
 func TestManual(t *testing.T) {
 	e := vitest.Open(t, map[string]string{"f": "a\nb\nc\nd\ne\n"}, "f", fold.Bundle())
