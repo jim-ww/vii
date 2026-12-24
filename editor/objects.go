@@ -199,7 +199,7 @@ func paragraphMotion(name string, forward bool) *Motion {
 			if !lineExists(t, line) {
 				off := int64(0)
 				if forward {
-					off = max(t.Size()-1, 0)
+					off = prevCluster(t, t.Size()) // the last character
 				}
 				return Pos{off, -1}, off != p.Off
 			}

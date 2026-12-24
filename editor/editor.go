@@ -935,18 +935,39 @@ func visualPos(t text.Text, p int64) int64 {
 	if t.Size() == 0 {
 		return 0
 	}
-	p = min(max(p, 0), t.Size()-1)
+	p = max(p, 0)
+	if p >= t.Size() {
+		p = prevCluster(t, t.Size())
+	}
 	if p == t.Size()-1 && byteAt(t, p) == '\n' && p > 0 && byteAt(t, p-1) != '\n' {
 		return normalPos(t, p)
 	}
 	return p
 }
 
+// clusterStart returns the start of the character (grapheme cluster)
+// containing p.
+func clusterStart(t text.Text, p int64) int64 {
+	if p <= 0 {
+		return 0
+	}
+	// ASCII only continues a cluster as the \n of \r\n.
+	if c := byteAt(t, p); c >= 0 && c < 0x80 && (c != '\n' || byteAt(t, p-1) != '\r') {
+		return p
+	}
+	return prevCluster(t, p+1)
+}
+
 func normalPos(t text.Text, p int64) int64 {
 	if t.Size() == 0 {
 		return 0
 	}
-	p = min(max(p, 0), t.Size()-1)
+	p = max(p, 0)
+	if p >= t.Size() {
+		p = prevCluster(t, t.Size()) // the last character, whatever its size
+	} else {
+		p = clusterStart(t, p)
+	}
 	if le := lineEnd(t, p); p >= le {
 		if ls := lineStart(t, p); le > ls {
 			return prevCluster(t, le)

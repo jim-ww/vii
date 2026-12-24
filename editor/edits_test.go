@@ -270,3 +270,20 @@ func TestLiteralAndArgumentKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestCursorOnLastMultibyteChar checks motions to the end of a text that
+// ends in a multibyte character without a final newline leave the
+// cursor on that character, not inside it.
+func TestCursorOnLastMultibyteChar(t *testing.T) {
+	for _, keys := range []string{"ww", "ee", "$", "G$", "9l", "vww"} {
+		e := newEditor(t, "|ab 日本")
+		typeKeys(t, e, keys)
+		if h := e.Window().Selections()[0].Head; h != 6 {
+			t.Errorf("%s: cursor at %d, want 6 (on 本)", keys, h)
+		}
+		typeKeys(t, e, "<Esc>x")
+		if got := e.Window().Buffer().Text().String(); got != "ab 日" {
+			t.Errorf("%s then x: %q", keys, got)
+		}
+	}
+}
