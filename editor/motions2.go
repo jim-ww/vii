@@ -4,7 +4,7 @@ import (
 	"github.com/jim-ww/vii/text"
 )
 
-// More vim motions: | gm gM go N% [[ ]] [] ][ [( [{ ]) ]}, and
+// More vim motions: | gm gM go N% [[ ]] [] ][ [( [{ ]) ]} [m ]m [M ]M, and
 // horizontal scrolling (zh zl zs ze zH zL).
 
 // percentLine returns the first non-blank of the line n percent into
@@ -127,6 +127,105 @@ func unmatchedMotion(name string, open, close byte, forward bool) *Motion {
 	}}
 }
 
+// unmatchedBrace returns the unmatched brace c ('{' backward, '}'
+// forward) from off, not counting the byte at off, within lim bytes of
+// from.
+func unmatchedBrace(t text.Text, off, from int64, c byte) (int64, bool) {
+	depth := 0
+	if c == '}' {
+		for q := off + 1; q < min(t.Size(), from+maxUnmatched); q++ {
+			switch byte(byteAt(t, q)) {
+			case '{':
+				depth++
+			case '}':
+				if depth == 0 {
+					return q, true
+				}
+				depth--
+			}
+		}
+		return 0, false
+	}
+	for q := off - 1; q >= max(0, from-maxUnmatched); q-- {
+		switch byte(byteAt(t, q)) {
+		case '}':
+			depth++
+		case '{':
+			if depth == 0 {
+				return q, true
+			}
+			depth--
+		}
+	}
+	return 0, false
+}
+
+// methodMotion moves to the count'th start (start) or end of a method
+// before or after the cursor: braces one level inside the outermost
+// block, as vim's [m ]m [M ]M for Java-like code.
+func methodMotion(name string, forward, start bool) *Motion {
+	return &Motion{Name: name, Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
+		t := c.Text()
+		findc := byte('{')
+		if forward {
+			findc = '}'
+		}
+		// The outermost enclosing brace, and the one just inside it.
+		outer, inner := int64(-1), int64(-1)
+		for cur := p.Off; ; {
+			q, ok := unmatchedBrace(t, cur, p.Off, findc)
+			if !ok {
+				break
+			}
+			inner, outer, cur = outer, q, q
+		}
+		norm := (findc == '{') == start
+		n = max(n, 1)
+		pos, cur := int64(-1), p.Off
+		if inner >= 0 {
+			pos, cur = inner, inner
+			if norm {
+				n--
+			}
+		}
+		for ; n > 0; n-- {
+			for {
+				if forward {
+					cur++
+				} else {
+					cur--
+				}
+				if cur < 0 || cur >= t.Size() || cur < p.Off-maxUnmatched || cur > p.Off+maxUnmatched {
+					n = 0
+					break
+				}
+				ch := byte(byteAt(t, cur))
+				if ch != '{' && ch != '}' {
+					continue
+				}
+				switch {
+				case ch == findc && norm || n == 1 && !norm:
+					outer, pos, n = cur, cur, 0
+				case outer < 0:
+					outer, pos = cur, cur
+				default:
+					q, ok := unmatchedBrace(t, cur, p.Off, findc)
+					if !ok {
+						pos, n = -1, 0
+					} else {
+						cur, pos = q, q
+					}
+				}
+				break
+			}
+		}
+		if pos < 0 {
+			return p, false
+		}
+		return Pos{pos, -1}, pos != p.Off
+	}}
+}
+
 // hscroll scrolls an unwrapped window by cols columns (negative: left),
 // or puts the cursor's column at its left (at 0) or right (at 1) edge,
 // moving the cursor onto the screen if it would leave it.
@@ -209,14 +308,18 @@ var (
 		return Pos{percentLine(c.Text(), min(n, 100)), -1}, true
 	}}
 
-	MotionSectionBackward    = sectionMotion("section-backward", false, '{')
-	MotionSectionForward     = sectionMotion("section-forward", true, '{')
-	MotionSectionEndBackward = sectionMotion("section-end-backward", false, '}')
-	MotionSectionEndForward  = sectionMotion("section-end-forward", true, '}')
-	MotionUnmatchedParen     = unmatchedMotion("unmatched-paren", '(', ')', false)
-	MotionUnmatchedBrace     = unmatchedMotion("unmatched-brace", '{', '}', false)
-	MotionUnmatchedParenEnd  = unmatchedMotion("unmatched-paren-end", '(', ')', true)
-	MotionUnmatchedBraceEnd  = unmatchedMotion("unmatched-brace-end", '{', '}', true)
+	MotionSectionBackward     = sectionMotion("section-backward", false, '{')
+	MotionSectionForward      = sectionMotion("section-forward", true, '{')
+	MotionSectionEndBackward  = sectionMotion("section-end-backward", false, '}')
+	MotionSectionEndForward   = sectionMotion("section-end-forward", true, '}')
+	MotionUnmatchedParen      = unmatchedMotion("unmatched-paren", '(', ')', false)
+	MotionUnmatchedBrace      = unmatchedMotion("unmatched-brace", '{', '}', false)
+	MotionUnmatchedParenEnd   = unmatchedMotion("unmatched-paren-end", '(', ')', true)
+	MotionUnmatchedBraceEnd   = unmatchedMotion("unmatched-brace-end", '{', '}', true)
+	MotionMethodStartBackward = methodMotion("method-start-backward", false, true)
+	MotionMethodStartForward  = methodMotion("method-start-forward", true, true)
+	MotionMethodEndBackward   = methodMotion("method-end-backward", false, false)
+	MotionMethodEndForward    = methodMotion("method-end-forward", true, false)
 
 	ActionScrollRight       = hscroll("scroll-right", func(_ *Window, n int) int { return n }, -1)
 	ActionScrollLeft        = hscroll("scroll-left", func(_ *Window, n int) int { return -n }, -1)
@@ -231,6 +334,7 @@ func installMotions2(e *Editor, must func(error)) {
 		"|": MotionColumn, "gm": MotionMiddleScreen, "gM": MotionMiddleLine, "go": MotionByte,
 		"[[": MotionSectionBackward, "]]": MotionSectionForward, "[]": MotionSectionEndBackward, "][": MotionSectionEndForward,
 		"[(": MotionUnmatchedParen, "[{": MotionUnmatchedBrace, "])": MotionUnmatchedParenEnd, "]}": MotionUnmatchedBraceEnd,
+		"[m": MotionMethodStartBackward, "]m": MotionMethodStartForward, "[M": MotionMethodEndBackward, "]M": MotionMethodEndForward,
 	} {
 		must(e.Motion(keys, m))
 	}

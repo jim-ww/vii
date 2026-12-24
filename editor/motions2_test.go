@@ -24,6 +24,13 @@ func TestMotions2(t *testing.T) {
 		{"{ a { b } |c }", "[{", "|{ a { b } c }"},
 		{"{ |a { b } c }", "]}", "{ a { b } c |}"},
 		{"{ |a { b } c }", "d]}", "{ |}"},
+		{"class A {\n f() {\n  x\n }\n g() {\n  |y\n }\n}", "[m", "class A {\n f() {\n  x\n }\n g() |{\n  y\n }\n}"},
+		{"class A {\n f() {\n  x\n }\n g() {\n  |y\n }\n}", "2[m", "class A {\n f() |{\n  x\n }\n g() {\n  y\n }\n}"},
+		{"class A {\n f() {\n  |x\n }\n g() {\n  y\n }\n}", "]m", "class A {\n f() {\n  x\n }\n g() |{\n  y\n }\n}"},
+		{"class A {\n f() {\n  x\n }\n g() {\n  |y\n }\n}", "]m", "class A {\n f() {\n  x\n }\n g() {\n  y\n }\n|}"},
+		{"class A {\n f() {\n  x\n }\n g() {\n  |y\n }\n}", "[M", "class A {\n f() {\n  x\n |}\n g() {\n  y\n }\n}"},
+		{"class A {\n f() {\n  x\n }\n g() {\n  |y\n }\n}", "]M", "class A {\n f() {\n  x\n }\n g() {\n  y\n |}\n}"},
+		{"|a\nfunc f() {\n}\n", "]m", "a\nfunc f() |{\n}\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in+" "+tt.keys, func(t *testing.T) {
