@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"unicode"
 	"unicode/utf8"
 
@@ -51,6 +52,21 @@ func LineEnd(t text.Text, off int64) int64 { return lineEnd(t, off) }
 
 // lineStart returns the offset of the start of the line containing off.
 func lineStart(t text.Text, off int64) int64 {
+	// Most lines are short: their start is found reading back a little,
+	// without the line index.
+	if off > 0 && off <= t.Size() {
+		var buf [256]byte
+		from := max(off-int64(len(buf)), 0)
+		b := buf[:off-from]
+		if n, _ := t.ReadAt(b, from); n == len(b) {
+			if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+				return from + int64(i) + 1
+			}
+			if from == 0 {
+				return 0
+			}
+		}
+	}
 	line, err := t.LineOf(off)
 	if err != nil {
 		return off
@@ -66,6 +82,24 @@ func lineStart(t text.Text, off int64) int64 {
 // off ("\n", or the "\r" of "\r\n"), or the text size for an unterminated
 // last line.
 func lineEnd(t text.Text, off int64) int64 {
+	if off >= 0 && off <= t.Size() {
+		var buf [256]byte
+		b := buf[:min(int64(len(buf)), t.Size()-off)]
+		if n, _ := t.ReadAt(b, off); n == len(b) {
+			if i := bytes.IndexByte(b, '\n'); i >= 0 {
+				if i > 0 && b[i-1] == '\r' {
+					return off + int64(i) - 1
+				}
+				if i == 0 && off > 0 && byteAt(t, off-1) == '\r' {
+					return off - 1
+				}
+				return off + int64(i)
+			}
+			if off+int64(len(b)) == t.Size() {
+				return t.Size()
+			}
+		}
+	}
 	line, err := t.LineOf(off)
 	if err != nil {
 		return t.Size()
