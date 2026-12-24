@@ -30,6 +30,7 @@ type Buffer struct {
 	pending []text.Edit
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
+	lineU   *lineUndo          // U
 	saved   *view              // the last window's view, while hidden
 	// Indent is the buffer's indentation unit: detected from its
 	// content, else its language's, else the editor's.
@@ -162,6 +163,7 @@ func (b *Buffer) Commit() {
 	if b.hold > 0 {
 		return
 	}
+	b.trackLine(b.hist.Text(), b.pending)
 	b.hist.Commit(b.text, b.pending)
 	b.pending = nil
 }
@@ -188,6 +190,7 @@ func (b *Buffer) holdCommits() (release func()) {
 func (b *Buffer) move(f func() ([]text.Edit, bool)) ([]text.Edit, bool) {
 	b.hist.Commit(b.text, b.pending) // an undo inside a held group ends it
 	b.pending = nil
+	b.dropLineUndo()
 	old := b.text
 	edits, ok := f()
 	if ok {
