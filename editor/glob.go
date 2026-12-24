@@ -17,12 +17,14 @@ func hasGlob(pattern string) bool { return strings.ContainsAny(pattern, "*?[") }
 // match within a name, ** any number of directories. Names starting with
 // a dot match only a pattern that does. A pattern without wildcards is
 // returned as it is; one matching nothing gives nothing.
-func (e *Editor) Glob(pattern string) []string {
-	pattern = e.ExpandHome(pattern)
+func (e *Editor) Glob(pattern string) []string { return globFS(e.FS, e.ExpandHome(pattern)) }
+
+// globFS expands pattern through fsys; it may run in the background.
+func globFS(fsys FS, pattern string) []string {
 	if !hasGlob(pattern) {
 		return []string{pattern}
 	}
-	dfs, ok := e.FS.(DirFS)
+	dfs, ok := fsys.(DirFS)
 	if !ok {
 		return nil
 	}
@@ -48,10 +50,10 @@ func (e *Editor) Glob(pattern string) []string {
 				next = seg
 			}
 			if len(segs) == 1 {
-				if _, err := e.FS.Open(next); err != nil {
-					if _, err := dfs.ReadDir(next); err != nil {
-						return
-					}
+				if f, err := fsys.Open(next); err == nil {
+					f.Close()
+				} else if _, err := dfs.ReadDir(next); err != nil {
+					return
 				}
 			}
 			walk(next, segs[1:])
