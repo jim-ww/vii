@@ -351,8 +351,11 @@ func mustBytes(t text.Text, r Range) []byte {
 // CmdRead inserts a file's text below the cursor line, or the range's
 // last line (:r file).
 var CmdRead = cmd("read", func(c *Context) error {
-	name := strings.TrimSpace(c.Args())
-	if name == "" {
+	name, err := c.FileArg()
+	if err != nil {
+		return err
+	}
+	if name = strings.TrimSpace(name); name == "" {
 		return errorf("usage: r file")
 	}
 	if c.e.FS == nil {

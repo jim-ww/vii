@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"errors"
 	"io/fs"
 	"path/filepath"
 	"regexp"
@@ -75,6 +76,50 @@ func (e *Editor) ExpandHome(path string) string {
 		return filepath.Join(e.Home, rest)
 	}
 	return path
+}
+
+// FileArg returns the command's argument with file name expansions, as
+// vim's: % is the current file, with modifiers :h (directory), :t (name),
+// :r (without extension) and :e (extension); \% is a plain %; a leading ~
+// is the home directory.
+func (c *Context) FileArg() (string, error) {
+	return c.e.expandFileName(c.Args(), c.Buffer().Path)
+}
+
+func (e *Editor) expandFileName(s, cur string) (string, error) {
+	if !strings.Contains(s, "%") {
+		return e.ExpandHome(s), nil
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && s[i+1] == '%':
+			out.WriteByte('%')
+			i++
+		case s[i] == '%':
+			if cur == "" {
+				return "", errors.New("no file name for %")
+			}
+			p := cur
+			for i+2 < len(s) && s[i+1] == ':' && strings.IndexByte("htre", s[i+2]) >= 0 {
+				switch s[i+2] {
+				case 'h':
+					p = filepath.Dir(p)
+				case 't':
+					p = filepath.Base(p)
+				case 'r':
+					p = strings.TrimSuffix(p, filepath.Ext(p))
+				case 'e':
+					p = strings.TrimPrefix(filepath.Ext(p), ".")
+				}
+				i += 2
+			}
+			out.WriteString(p)
+		default:
+			out.WriteByte(s[i])
+		}
+	}
+	return e.ExpandHome(out.String()), nil
 }
 
 // CompleteBuffers completes the names of open buffers.

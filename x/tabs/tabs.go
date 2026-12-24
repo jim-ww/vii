@@ -85,7 +85,14 @@ func (cfg Config) Bundle() editor.Package {
 			a     *editor.Action
 			names []string
 		}{
-			{&editor.Action{Name: "tab-new", NoRepeat: true, Fn: func(c *editor.Context, _ int) { t.open(c, c.Args()) }}, []string{"tabnew", "tabedit", "tabe"}},
+			{&editor.Action{Name: "tab-new", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
+				path, err := c.FileArg()
+				if err != nil {
+					c.Message("%v", err)
+					return
+				}
+				t.open(c, path)
+			}}, []string{"tabnew", "tabedit", "tabe"}},
 			{&editor.Action{Name: "tab-close", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 				if len(t.list) < 2 {
 					c.Message("cannot close the last tab")

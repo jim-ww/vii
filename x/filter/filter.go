@@ -59,7 +59,11 @@ func (cfg Config) Bundle() editor.Package {
 			return nil
 		})
 		return e.Command(&editor.Action{Name: "shell", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
-			cmd := c.Args()
+			cmd, err := c.FileArg() // :!go run %
+			if err != nil {
+				c.Message("%v", err)
+				return
+			}
 			if cmd == "" {
 				c.Message("usage: :!command, or :range!command to filter lines")
 				return

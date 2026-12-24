@@ -323,7 +323,11 @@ var errUnsaved = errors.New("unsaved changes (add ! to override)")
 
 var (
 	CmdWrite = cmd("write", func(c *Context) error {
-		return c.writeTo(c.Args(), nil)
+		arg, err := c.FileArg()
+		if err != nil {
+			return err
+		}
+		return c.writeTo(arg, nil)
 	})
 	// CmdQuit closes the window; the last window quits the editor,
 	// unless a buffer has unsaved changes (override with !).
@@ -332,14 +336,22 @@ var (
 	CmdWriteAll  = cmd("write-all", func(c *Context) error { c.e.saveAll(nil); return nil })
 	CmdWriteQuit = cmd("write-quit", func(c *Context) error {
 		bang := c.Bang()
-		return c.writeTo(c.Args(), func(c *Context) error { return c.e.quitWindow(bang) })
+		arg, err := c.FileArg()
+		if err != nil {
+			return err
+		}
+		return c.writeTo(arg, func(c *Context) error { return c.e.quitWindow(bang) })
 	})
 	// CmdExit writes the buffer if it changed, then closes the window.
 	CmdExit = cmd("exit", func(c *Context) error {
 		bang := c.Bang()
 		quit := func(c *Context) error { return c.e.quitWindow(bang) }
 		if b := c.Buffer(); b.Modified() || b.NewFile() {
-			return c.writeTo(c.Args(), quit)
+			arg, err := c.FileArg()
+			if err != nil {
+				return err
+			}
+			return c.writeTo(arg, quit)
 		}
 		return quit(c)
 	})
@@ -350,7 +362,10 @@ var (
 	// CmdEdit shows a file in the window, keeping the current buffer
 	// open. Without a file name it reloads the buffer from disk.
 	CmdEdit = cmd("edit", func(c *Context) error {
-		path := c.Args()
+		path, err := c.FileArg()
+		if err != nil {
+			return err
+		}
 		if path == "" {
 			return c.e.reload(c.Buffer(), c.Bang())
 		}
@@ -909,8 +924,11 @@ func splitCommand(name string, dir Dir, empty bool) *Action {
 		b := c.Buffer()
 		switch {
 		case c.Args() != "":
-			var err error
-			if b, err = c.e.OpenFile(c.Args()); err != nil {
+			path, err := c.FileArg()
+			if err != nil {
+				return err
+			}
+			if b, err = c.e.OpenFile(path); err != nil {
 				return err
 			}
 		case empty:

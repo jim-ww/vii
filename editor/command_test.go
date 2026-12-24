@@ -494,3 +494,25 @@ func TestHomeInFileNames(t *testing.T) {
 		t.Fatalf(":e ~/notes.md opened %q (%s)", b.Path, e.Message())
 	}
 }
+
+func TestFileNameExpansion(t *testing.T) {
+	e := newEditor(t, "|x\n")
+	for _, tt := range []struct{ in, want string }{
+		{"%", "/p/dir/main.go"},
+		{"%:h/other.go", "/p/dir/other.go"},
+		{"%:t", "main.go"},
+		{"%:r.bak", "/p/dir/main.bak"},
+		{"%:e", "go"},
+		{"%:t:r", "main"},
+		{`100\%`, "100%"},
+		{"go run %", "go run /p/dir/main.go"},
+	} {
+		got, err := e.expandFileName(tt.in, "/p/dir/main.go")
+		if err != nil || got != tt.want {
+			t.Errorf("%q: %q, %v; want %q", tt.in, got, err, tt.want)
+		}
+	}
+	if _, err := e.expandFileName("%", ""); err == nil {
+		t.Error("% without a file name: no error")
+	}
+}
