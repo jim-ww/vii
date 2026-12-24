@@ -41,23 +41,6 @@ The flake's home-manager module, `programs.vii`, configures vii from Nix: enable
 
 The first build compiles all of vii into a Go build cache (about a minute); after that, configuration changes rebuild in seconds.
 
-## Performance
-
-Measured with a 200×50 screen on a laptop CPU:
-
-| | |
-|---|---|
-| keystroke + full redraw | 0.3–0.5ms, independent of file size (1KB to 10GB) |
-| open a 10GB file and draw | 11ms |
-| open a 1GB file from disk and draw | 2ms; first `G` (counts lines) 0.16s |
-| search a 1GB file | 0.8s |
-| keystroke in a 10MB single-line file | 1ms (wrapped) |
-| typing with 100 cursors + full redraw | 0.8ms (1000 cursors: 2.3ms) |
-| tree-sitter highlighting while typing | 2ms (100KB file), 7ms (1MB), in the background |
-| fuzzy filter 100k items | 3–9ms |
-
-`go test -bench . ./...` runs the benchmarks.
-
 ## License
 
 Copyright (C) 2026 jim-ww
