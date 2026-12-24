@@ -59,3 +59,32 @@ func TestTable(t *testing.T) {
 		}
 	}
 }
+
+// TestStructureFollowsEdits checks the kept scan stays right through
+// edits that change fences and tables and ones that don't.
+func TestStructureFollowsEdits(t *testing.T) {
+	src := "text\n\n| a | b |\n|---|---|\n| c | d |\n\n```\ncode\n```\nend\n"
+	e := editor.New(editor.NewBuffer("a.md", text.FromBytes([]byte(src))))
+	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	g := editor.NewGrid(40, 14)
+	for _, keys := range []string{"ggAxyz<Esc>", "Gix<Esc>", "7Gx", "u", "3Gwiqq<Esc>", "ggi```<CR><Esc>", "u", "jjjdd"} {
+		ks, _ := editor.ParseKeys(keys)
+		for _, k := range ks {
+			e.Handle(k)
+		}
+		e.Render(g)
+		got := g.String()
+		// A fresh editor on the same text must draw the same.
+		e2 := editor.New(editor.NewBuffer("a.md", e.Window().Buffer().Text()))
+		e2.Use(lang.Bundle(), Bundle())
+		e2.Window().SetSelections(e.Window().Selections(), 0)
+		g2 := editor.NewGrid(40, 14)
+		e2.Render(g2)
+		body := func(s string) string { return s[:strings.LastIndex(strings.TrimRight(s, "\n"), "\n")] }
+		if body(got) != body(g2.String()) {
+			t.Fatalf("after %s:\n%s\nfresh:\n%s", keys, got, g2.String())
+		}
+	}
+}

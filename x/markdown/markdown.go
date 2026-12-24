@@ -6,6 +6,7 @@
 package markdown
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"slices"
@@ -76,8 +77,15 @@ func (cfg Config) Bundle() editor.Package {
 			}
 		}
 		e.Subscribe(func(c *editor.Context, ev editor.Event) {
-			if closed, ok := ev.(editor.BufferClosed); ok {
-				delete(cache, closed.Buffer)
+			switch ev := ev.(type) {
+			case editor.BufferClosed:
+				delete(cache, ev.Buffer)
+			case editor.BufferChanged:
+				// Typing in prose can't change fences or tables: the scan
+				// stays valid for the new version.
+				if f := cache[ev.Buffer]; f != nil && f.version+1 == ev.Buffer.Version() && keepsStructure(ev) {
+					f.version++
+				}
 			}
 		})
 		e.AddDecorator("markdown", func(c *editor.Context, w *editor.Window, vis editor.Range) []editor.Decoration {
@@ -130,6 +138,33 @@ func fence(s string) (marker, info string, ok bool) {
 		i++
 	}
 	return t[:n], rest[:i], true
+}
+
+// keepsStructure reports whether edits leave fences and tables as they
+// were: no line breaks, backticks, tildes or pipes come or go, and the
+// edited lines don't start with one.
+func keepsStructure(ev editor.BufferChanged) bool {
+	if len(ev.Edits) != 1 { // several cursors: just scan again
+		return false
+	}
+	e := ev.Edits[0]
+	if e.Del > 4096 || e.Ins > 4096 {
+		return false
+	}
+	const special = "\n`~|"
+	del, err1 := ev.Old.Bytes(e.Off, e.Del)
+	ins, err2 := ev.New.Bytes(e.Off, e.Ins)
+	if err1 != nil || err2 != nil || bytes.ContainsAny(del, special) || bytes.ContainsAny(ins, special) {
+		return false
+	}
+	for _, t := range []text.Text{ev.Old, ev.New} {
+		ls := editor.LineStart(t, min(e.Off, t.Size()))
+		head, _ := t.Bytes(ls, min(t.Size()-ls, 256))
+		if first := bytes.TrimLeft(head, " \t"); len(first) > 0 && bytes.IndexByte([]byte("`~|"), first[0]) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // scanFences finds fence lines and the lines between them.
