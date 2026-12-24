@@ -31,7 +31,11 @@ type Buffer struct {
 	marks   text.Marks
 	named   map[rune]text.Mark // a–z and special marks
 	lineU   *lineUndo          // U
-	saved   *view              // the last window's view, while hidden
+	// changes is the changelist (g;), oldest first; changeIdx the
+	// position in it.
+	changes   []text.Mark
+	changeIdx int
+	saved     *view // the last window's view, while hidden
 	// Indent is the buffer's indentation unit: detected from its
 	// content, else its language's, else the editor's.
 	Indent      string
@@ -164,6 +168,7 @@ func (b *Buffer) Commit() {
 		return
 	}
 	b.trackLine(b.hist.Text(), b.pending)
+	b.recordChange(b.pending)
 	b.hist.Commit(b.text, b.pending)
 	b.pending = nil
 }

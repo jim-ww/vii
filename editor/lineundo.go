@@ -18,20 +18,7 @@ func (b *Buffer) trackLine(prev text.Text, edits []text.Edit) {
 	if len(edits) == 0 {
 		return
 	}
-	// The changed span, in the final text's coordinates.
-	lo, hi := edits[0].Off, edits[0].Off+edits[0].Ins
-	for _, e := range edits[1:] {
-		shift := func(p int64) int64 {
-			switch {
-			case p >= e.Off+e.Del:
-				return p + e.Ins - e.Del
-			case p > e.Off:
-				return e.Off
-			}
-			return p
-		}
-		lo, hi = min(shift(lo), e.Off), max(shift(hi), e.Off+e.Ins)
-	}
+	lo, hi := changedSpan(edits)
 	t := b.text
 	line, err1 := t.LineOf(lo)
 	last, err2 := t.LineOf(hi)

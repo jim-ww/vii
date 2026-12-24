@@ -920,6 +920,7 @@ func installDefaults(e *Editor) {
 	}
 	installObjects2(e, must)
 	installMotions2(e, must)
+	installChanges(e, must)
 	must(e.TextObject("ip", paragraphObject(false)))
 	must(e.TextObject("ap", paragraphObject(true)))
 	for keys, op := range map[string]*Operator{

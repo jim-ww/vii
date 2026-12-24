@@ -1181,6 +1181,12 @@ func (c *Context) Store(op *Operator, ranges []Range, linewise bool) {
 		}
 		r.Values = append(r.Values, b)
 	}
+	if op == OpYank && len(ranges) > 0 {
+		b := c.Buffer()
+		start, end := ranges[0].Start, ranges[len(ranges)-1].End
+		b.setMark('[', start)
+		b.setMark(']', max(prevCluster(t, end), start))
+	}
 	if err := c.e.Registers.store(c.e.reg, RegisterOp{op, linewise}, r); err != nil {
 		c.Message("clipboard: %v", err)
 	}

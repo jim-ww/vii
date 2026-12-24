@@ -101,7 +101,8 @@ func (b *Buffer) mark(name rune) (int64, bool) {
 }
 
 func validMark(r rune) bool {
-	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '`' || r == '\'' || r == '.' || r == '<' || r == '>' || r == '^'
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '`' || r == '\'' || r == '.' || r == '<' || r == '>' || r == '^' ||
+		r == '[' || r == ']'
 }
 
 // jump is a jumplist entry.
