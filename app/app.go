@@ -92,7 +92,13 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 	e := editor.New(b)
 	e.FS = fsys
 	if c := osclip.Detect(); c != nil {
+		c.Start()
 		e.Registers.Clipboard = c
+		e.Subscribe(func(_ *editor.Context, ev editor.Event) {
+			if _, ok := ev.(editor.Closing); ok {
+				c.Close() // finish writing what was copied last
+			}
+		})
 	}
 	for _, f := range files[min(1, len(files)):] {
 		if _, err := e.OpenFile(f); err != nil {
