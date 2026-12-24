@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -104,7 +105,43 @@ func oneLine(s string, n int) string {
 	return s
 }
 
+type loggedMessage struct {
+	at   time.Time
+	text string
+}
+
+// logMessage keeps the message shown for :messages.
+func (e *Editor) logMessage() {
+	if e.msg == "" || e.msg == e.lastLogged || e.askKey != nil {
+		if e.msg == "" {
+			e.lastLogged = ""
+		}
+		return
+	}
+	e.lastLogged = e.msg
+	e.messages = append(e.messages, loggedMessage{time.Now(), e.msg})
+	if len(e.messages) > 200 {
+		e.messages = slices.Delete(e.messages, 0, len(e.messages)-200)
+	}
+}
+
+// CmdMessages lists the messages shown recently (:messages).
+var CmdMessages = cmd("messages", func(c *Context) error {
+	if len(c.e.messages) == 0 {
+		return errorf("no messages")
+	}
+	lines := make([]string, len(c.e.messages))
+	for i, m := range c.e.messages {
+		lines[i] = m.at.Format("15:04:05") + "  " + m.text
+	}
+	in := &Info{Lines: lines, Title: "messages", Center: true}
+	in.top = max(len(lines)-20, 0) // the newest in view
+	c.ShowInfo(in)
+	return nil
+})
+
 func installInspect(e *Editor, must func(error)) {
+	must(e.Command(CmdMessages, "messages", "mes"))
 	must(e.Normal.Keys.Bind("ga", ActionCharInfo))
 	must(e.Command(CmdRegisters, "registers", "reg", "display", "di"))
 	must(e.Command(CmdMarks, "marks"))

@@ -363,3 +363,15 @@ func TestHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestMessages(t *testing.T) {
+	e := newEditor(t, "|x\n")
+	typeKeys(t, e, ":nosuch<CR>")
+	render(e, 60, 10)
+	typeKeys(t, e, "j")
+	render(e, 60, 10)
+	typeKeys(t, e, ":messages<CR>")
+	if g := render(e, 60, 10).String(); !strings.Contains(g, "not a command: nosuch") {
+		t.Fatalf(":messages shows\n%s", g)
+	}
+}

@@ -168,6 +168,8 @@ type Editor struct {
 	askKey        *keyQuestion
 	redraw        bool // <C-l>: the shell redraws every cell
 	health        []healthCheck
+	messages      []loggedMessage // :messages
+	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	quickfix      []ListItem
 	qfIndex       int
