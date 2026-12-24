@@ -163,6 +163,10 @@ func installScroll(e *Editor, must func(error)) {
 			must(m.Keys.Bind(keys, a))
 		}
 	}
+	must(e.Motion("gj", MotionDisplayDown))
+	must(e.Motion("gk", MotionDisplayUp))
+	must(e.Motion("g<Down>", MotionDisplayDown))
+	must(e.Motion("g<Up>", MotionDisplayUp))
 	must(e.Motion("H", MotionScreenTop))
 	must(e.Motion("M", MotionScreenMiddle))
 	must(e.Motion("L", MotionScreenBottom))
