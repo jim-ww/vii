@@ -889,7 +889,7 @@ func installDefaults(e *Editor) {
 		"w": MotionWordStart, "W": MotionBigWordStart, "b": MotionWordBack, "B": MotionBigWordBack,
 		"e": MotionWordEnd, "E": MotionBigWordEnd, "ge": MotionWordEndBack, "gE": MotionBigWordEndBack, "gg": MotionFirstLine, "G": MotionLastLine,
 		"f": MotionFindForward, "F": MotionFindBackward, "t": MotionTillForward, "T": MotionTillBackward,
-		";": MotionRepeatFind, ",": MotionReverseFind, "%": MotionMatchBracket,
+		";": MotionRepeatFind, ",": MotionReverseFind, "%": MotionPercent,
 		"}": MotionParagraphForward, "{": MotionParagraphBackward,
 	} {
 		must(e.Motion(keys, m))
@@ -919,6 +919,7 @@ func installDefaults(e *Editor) {
 		}
 	}
 	installObjects2(e, must)
+	installMotions2(e, must)
 	must(e.TextObject("ip", paragraphObject(false)))
 	must(e.TextObject("ap", paragraphObject(true)))
 	for keys, op := range map[string]*Operator{
