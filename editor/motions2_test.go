@@ -10,6 +10,7 @@ func TestMotions2(t *testing.T) {
 		{"|abcdef", "4|", "abc|def"},
 		{"|a\tb", "9|", "a\t|b"},
 		{"|abcdef", "3go", "ab|cdef"},
+		{"|}日本abc", "3go", "}|日本abc"},
 		{"|a\nb\nc\nd", "50%", "a\n|b\nc\nd"},
 		{"|a\nb\nc\nd", "100%", "a\nb\nc\n|d"},
 		{"|(a)", "%", "(a|)"},
