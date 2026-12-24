@@ -19,6 +19,16 @@ func (e *Editor) selectionRanges() ([]Range, bool) {
 	return ranges, linewise
 }
 
+// TakeSelections returns the visual selections' ranges (whole lines in
+// visual line mode, each line's part in block mode) and returns to
+// normal mode, for commands acting on them.
+func (c *Context) TakeSelections() []Range {
+	e := c.e
+	ranges, _ := e.selectionRanges()
+	e.leaveVisual()
+	return ranges
+}
+
 // operateVisual applies the pending operator to the selections and
 // leaves visual mode, unless the operator chose another mode (c).
 func (e *Editor) operateVisual() {

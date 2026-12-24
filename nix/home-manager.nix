@@ -99,7 +99,7 @@ let
       pkgs.go
     ] "Go breakpoints, delve and go test keys";
     markdown = spec "x/markdown" "markdown" "markdown.Defaults()" [ ] "markdown rendered in place";
-    filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "filtering text through shell commands (!motion, :range!cmd, :!cmd)";
+    filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "shell commands: !motion, :range!cmd, :!cmd, :|cmd, :r !cmd, :w !cmd, :make";
     tabs = spec "x/tabs" "tabs" "tabs.Defaults()" [ ] "tab pages (:tabnew, gt, gT)";
   };
 

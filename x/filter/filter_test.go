@@ -75,3 +75,38 @@ func TestWriteCommand(t *testing.T) {
 	}
 	t.Fatalf("no output shown:\n%s", g.String())
 }
+
+func TestPipe(t *testing.T) {
+	if got := run(t, "a b c\n", ":x/\\w/<CR>:|tr a-z A-Z<CR>"); got != "A B C\n" {
+		t.Errorf(":| on selections: %q", got)
+	}
+	if got := run(t, "x\nb\na\n", ":2,3|sort<CR>"); got != "x\na\nb\n" {
+		t.Errorf(":2,3|sort: %q", got)
+	}
+}
+
+func TestMake(t *testing.T) {
+	e := editor.New(editor.NewBuffer("x", text.FromBytes([]byte("a\n"))))
+	cfg := Defaults()
+	cfg.Shell = "sh"
+	cfg.Make = "printf 'main.go:3:5: bad thing\\nnoise\\nlib/x.go:10: other\\n'"
+	if err := e.Use(cfg.Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	ks, _ := editor.ParseKeys(":make!<CR>")
+	for _, k := range ks {
+		e.Handle(k)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && len(e.Quickfix()) == 0 {
+		select {
+		case <-e.Wake():
+			e.RunPosted()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	qf := e.Quickfix()
+	if len(qf) != 2 || *qf[0].Loc != (editor.Location{Path: "main.go", Line: 3, Col: 5}) || qf[1].Loc.Path != "lib/x.go" || qf[1].Loc.Line != 10 {
+		t.Fatalf("quickfix %+v (%s)", qf, e.Message())
+	}
+}

@@ -1,14 +1,19 @@
 // Package filter runs text through shell commands, as vim's ! does:
 // !{motion} and visual ! prompt for a command and replace the text with
 // its output, :{range}!cmd filters lines, and :!cmd without a range runs
-// a command and shows what it printed.
+// a command and shows what it printed. :|cmd filters each selection
+// (vis), :r !cmd and :w !cmd read from and write to commands, and :make
+// puts the places in a build's output in the quickfix list.
 package filter
 
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +25,8 @@ import (
 type Config struct {
 	// Key is the filter operator; empty leaves it unbound.
 	Key string
+	// Make is the command :make runs, with its arguments after it.
+	Make string
 	// Shell runs the commands ($SHELL -c, or sh).
 	Shell string
 	// Timeout bounds a command.
@@ -32,7 +39,7 @@ func Defaults() Config {
 	if shell == "" {
 		shell = "sh"
 	}
-	return Config{Key: "!", Shell: shell, Timeout: 30 * time.Second}
+	return Config{Key: "!", Make: "make", Shell: shell, Timeout: 30 * time.Second}
 }
 
 // Bundle installs the defaults.
@@ -62,6 +69,41 @@ func (cfg Config) Bundle() editor.Package {
 			cfg.write(c, cmd, r)
 			return nil
 		})
+		// :|cmd filters each selection, or the range's lines, or the
+		// whole text, through cmd (vis).
+		if err := e.Command(&editor.Action{Name: "pipe", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
+			cmd, err := c.FileArg()
+			if err != nil || strings.TrimSpace(cmd) == "" {
+				c.Message("usage: :|command")
+				return
+			}
+			var ranges []editor.Range
+			if c.FromVisual() {
+				ranges = c.TakeSelections()
+			} else {
+				t := c.Text()
+				first, last := int64(0), int64(-1)
+				if r, ok := c.Lines(); ok {
+					first, last = r.First, r.Last
+				}
+				start, _ := t.LineStart(first)
+				end := t.Size()
+				if last >= 0 {
+					if next, err := t.LineStart(last + 1); err == nil {
+						end = next
+					}
+				}
+				ranges = []editor.Range{{Start: start, End: end}}
+			}
+			cfg.filter(c, ranges, cmd)
+		}}, "|"); err != nil {
+			return err
+		}
+		if err := e.Command(&editor.Action{Name: "make", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
+			cfg.make(c, c.Args(), c.Bang())
+		}}, "make", "mak"); err != nil {
+			return err
+		}
 		return e.Command(&editor.Action{Name: "shell", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 			cmd, err := c.FileArg() // :!go run %
 			if err != nil {
@@ -186,6 +228,50 @@ func (cfg Config) write(c *editor.Context, cmd string, r editor.Range) {
 				lines = append(lines, "", err.Error())
 			}
 			c.ShowInfo(&editor.Info{Lines: lines, Title: "w !" + cmd})
+		})
+}
+
+// errorLine matches compiler and linter output: file:line[:col]: text.
+var errorLine = regexp.MustCompile(`^\s*([^\s:][^:]*):(\d+):(?:(\d+):)?\s*(.*)$`)
+
+// make runs cfg.Make with args and puts the places in its output in the
+// quickfix list, going to the first unless bang (:make).
+func (cfg Config) make(c *editor.Context, args string, bang bool) {
+	cmd := strings.TrimSpace(cfg.Make + " " + args)
+	c.Message(":!%s", cmd)
+	editor.Go(c, editor.TaskOptions{Name: "make", Source: "filter", Key: "make", Timeout: cfg.Timeout},
+		func(ctx context.Context, _ text.Text) ([]byte, error) {
+			x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
+			return x.CombinedOutput()
+		},
+		func(c *editor.Context, out []byte, err error) {
+			var items []editor.ListItem
+			for _, l := range strings.Split(string(out), "\n") {
+				m := errorLine.FindStringSubmatch(l)
+				if m == nil {
+					continue
+				}
+				line, _ := strconv.Atoi(m[2])
+				col, _ := strconv.Atoi(m[3])
+				items = append(items, editor.ListItem{
+					Text: fmt.Sprintf("%s:%d: %s", m[1], line, m[4]),
+					Loc:  &editor.Location{Path: m[1], Line: line, Col: col},
+				})
+			}
+			if len(items) == 0 {
+				if err != nil {
+					lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+					c.ShowInfo(&editor.Info{Lines: append(lines, "", err.Error()), Title: cmd})
+					return
+				}
+				c.Message("%s: done", cmd)
+				return
+			}
+			c.Editor().SetQuickfix(items)
+			if !bang {
+				c.Execute("cfirst")
+			}
+			c.Message("%s: %d places in the quickfix list", cmd, len(items))
 		})
 }
 
