@@ -375,6 +375,10 @@ func incrementalChanges(ev editor.BufferChanged, enc encoding) []map[string]any 
 	return changes
 }
 
+// fullSyncHold is the size above which full-sync changes are held back
+// until typing pauses.
+const fullSyncHold = 64 << 10
+
 func (l *LSP) change(c *client, ev editor.BufferChanged) {
 	d := c.docs[ev.Buffer]
 	if d == nil || c.dead != nil {
@@ -383,6 +387,18 @@ func (l *LSP) change(c *client, ev editor.BufferChanged) {
 	d.version++
 	changes := incrementalChanges(ev, c.enc)
 	if c.syncKind != 2 || changes == nil {
+		if ev.New.Size() > fullSyncHold {
+			// The whole text per keystroke is too much for a large
+			// document: send it when typing pauses (or before the next
+			// message to this server).
+			d.stale = ev.Buffer
+			l.e.Context().Debounce("lsp-full-sync", 50*time.Millisecond, func(*editor.Context) {
+				for _, cl := range l.clients {
+					cl.flushStale()
+				}
+			})
+			return
+		}
 		changes = []map[string]any{{"text": ev.New.String()}}
 	}
 	c.notify("textDocument/didChange", map[string]any{

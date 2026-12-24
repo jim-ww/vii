@@ -44,6 +44,9 @@ type document struct {
 	uri     string
 	version int
 	lang    string
+	// stale: the server lacks the latest text (full sync of a large
+	// document, sent when typing pauses or before the next message).
+	stale *editor.Buffer
 }
 
 type capabilities struct {
@@ -212,6 +215,7 @@ func (o *outbox) run(w io.WriteCloser) {
 // call sends a request; done runs on the main loop with the result.
 // It returns the request id (for cancel).
 func (c *client) call(method string, params any, done func(ctx *editor.Context, result json.RawMessage, err error)) int {
+	c.flushStale()
 	c.nextID++
 	id := c.nextID
 	if done != nil {
@@ -230,11 +234,26 @@ func (c *client) cancel(id int) {
 }
 
 func (c *client) notify(method string, params any) {
+	c.flushStale()
 	c.send(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 }
 
 func (c *client) reply(id json.RawMessage, result any) {
 	c.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+// flushStale sends the text of documents whose full-sync changes were
+// held back, so the server sees it before anything else.
+func (c *client) flushStale() {
+	for _, d := range c.docs {
+		if b := d.stale; b != nil {
+			d.stale = nil
+			c.send(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+				"textDocument":   map[string]any{"uri": d.uri, "version": d.version},
+				"contentChanges": []map[string]any{{"text": b.Text().String()}},
+			}})
+		}
+	}
 }
 
 // whenReady runs fn now if the server is initialized, else afterwards.

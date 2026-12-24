@@ -486,3 +486,30 @@ func TestMaxSize(t *testing.T) {
 		t.Fatalf("message %q", e.Message())
 	}
 }
+
+// TestFullSyncHeldBack types in a large document with a full-sync
+// server: the text goes when typing pauses or before the next request.
+func TestFullSyncHeldBack(t *testing.T) {
+	big := "package main\n" + strings.Repeat("// filler line of text\n", 4000)
+	e, l := harness(t, big, nil)
+	b := e.Window().Buffer()
+	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
+	serverDoc := func() string {
+		var got string
+		done := false
+		for _, cl := range l.byBuf[b] {
+			cl.call("vii/doc", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}}, func(_ *editor.Context, res json.RawMessage, _ error) {
+				json.Unmarshal(res, &got)
+				done = true
+			})
+		}
+		wait(t, e, "vii/doc", func() bool { return done })
+		return got
+	}
+	press(t, e, "Gobad<Esc>")
+	if got := serverDoc(); got != b.Text().String() {
+		t.Fatalf("server copy differs after a request (%d vs %d bytes)", len(got), b.Text().Size())
+	}
+	press(t, e, "ggdd")
+	wait(t, e, "diagnostics after the pause", func() bool { return strings.Contains(l.Status(b), "E:1") })
+}
