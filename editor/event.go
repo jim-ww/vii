@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Input is input delivered to the editor by the terminal shell.
@@ -130,9 +131,9 @@ func ParseKeys(s string) ([]Key, error) {
 				continue
 			}
 		}
-		r := []rune(s)[0]
+		r, size := utf8.DecodeRuneInString(s) // an invalid byte is one key
 		keys = append(keys, Key{Code: KeyRune, Rune: r})
-		s = s[len(string(r)):]
+		s = s[size:]
 	}
 	return keys, nil
 }

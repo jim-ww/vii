@@ -160,6 +160,9 @@ func prevCluster(t text.Text, off int64) int64 {
 	for start < off && !utf8.RuneStart(byte(byteAt(t, start))) {
 		start++
 	}
+	if start == off {
+		return off - 1 // stray continuation bytes: one byte each
+	}
 	b := make([]byte, off-start)
 	n, _ := t.ReadAt(b, start)
 	b = b[:n]
