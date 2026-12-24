@@ -344,6 +344,10 @@ func orStructural(op byte, a *Action) *Action {
 // structuralCommand runs a structural command line from :x, :y, :g, :v.
 func structuralCommand(op byte) *Action {
 	return cmd(string(op), func(c *Context) error {
+		op := op
+		if op == 'g' && c.Bang() {
+			op = 'v' // vim's :g!
+		}
 		st, err := parseStructural(op, c.Args())
 		if err != nil {
 			return err

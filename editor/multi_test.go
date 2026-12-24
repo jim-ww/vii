@@ -27,6 +27,7 @@ func TestMultipleSelections(t *testing.T) {
 		{"x v filter", "|foo1 bar foo2", `:x/\w+/v/foo/c/B/<CR>`, "foo1 |B foo2"},
 		{"g deletes lines", "|a\nxb\nc\nxd", ":g/x/d<CR>", "a\n|c"},
 		{"v deletes lines", "|a\nxb\nc", ":v/x/d<CR>", "|xb"},
+		{"g! deletes other lines", "|a\nxb\nc", ":g!/x/d<CR>", "|xb"},
 		{"x in visual", "|ab ab ab", "vee:x/b/c/X/<CR>", "a|X a|X ab"},
 		{"x range", "|a\na\na", ":2,3x/a/c/b/<CR>", "a\n|b\n|b"},
 		{"x newline escape", "|a,b", `:x/,/c/\n/<CR>`, "|a\nb"},
