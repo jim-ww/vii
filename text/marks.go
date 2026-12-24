@@ -103,6 +103,12 @@ func (ms *Marks) Len() int { return ms.live }
 
 // Apply moves all marks through the edits, in order.
 func (ms *Marks) Apply(edits ...Edit) {
+	if len(edits) > 4 {
+		if batch, ok := asBatch(edits); ok {
+			ms.ApplyBatch(batch)
+			return
+		}
+	}
 	for _, ed := range edits {
 		for i := range ms.entries {
 			if e := &ms.entries[i]; e.used {
@@ -110,6 +116,38 @@ func (ms *Marks) Apply(edits ...Edit) {
 			}
 		}
 	}
+}
+
+// asBatch returns a sequence of edits as the equivalent batch for
+// ApplyBatch (ascending, offsets in the text before all of them) when the
+// edits are apart from each other: strictly descending (each before the
+// last, as multi-place changes are recorded), or strictly ascending (each
+// after the text the last one inserted, as their undo is).
+func asBatch(edits []Edit) ([]Edit, bool) {
+	desc, asc := true, true
+	for i := 1; i < len(edits) && (desc || asc); i++ {
+		p, e := edits[i-1], edits[i]
+		desc = desc && e.Off+e.Del < p.Off
+		asc = asc && e.Off > p.Off+p.Ins
+	}
+	switch {
+	case desc:
+		out := make([]Edit, len(edits))
+		for i, e := range edits {
+			out[len(edits)-1-i] = e
+		}
+		return out, true
+	case asc:
+		out := make([]Edit, len(edits))
+		var shift int64
+		for i, e := range edits {
+			e.Off -= shift
+			out[i] = e
+			shift += e.Ins - e.Del
+		}
+		return out, true
+	}
+	return nil, false
 }
 
 // ApplyBatch moves all marks through non-overlapping edits given in
