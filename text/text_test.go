@@ -389,3 +389,50 @@ func TestReplaceAll(t *testing.T) {
 		checkModel(t, tx, model) // the old text is untouched
 	}
 }
+
+// TestPartialIndex queries lines of a large piece, edited at random
+// places, against a model: indexes cover only what lookups needed.
+func TestPartialIndex(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	var sb strings.Builder
+	for i := range 40000 {
+		sb.WriteString(strings.Repeat("x", i%50))
+		sb.WriteByte('\n')
+	}
+	model := []byte(sb.String())
+	tx := New(&memSource{b: append([]byte(nil), model...)}, 4<<20)
+	lineStarts := func() []int64 {
+		out := []int64{0}
+		for i, c := range model {
+			if c == '\n' {
+				out = append(out, int64(i+1))
+			}
+		}
+		return out
+	}
+	starts := lineStarts()
+	for step := range 400 {
+		if step%4 == 0 {
+			off := int64(r.IntN(len(model)))
+			ins := []byte("ab\ncd")
+			tx = tx.Insert(off, ins)
+			model = append(model[:off:off], append(append([]byte(nil), ins...), model[off:]...)...)
+			starts = lineStarts()
+		}
+		l := int64(r.IntN(len(starts)))
+		if got, err := tx.LineStart(l); err != nil || got != starts[l] {
+			t.Fatalf("step %d: LineStart(%d) = %d, %v; want %d", step, l, got, err, starts[l])
+		}
+		off := int64(r.IntN(len(model) + 1))
+		want := int64(0)
+		for want+1 < int64(len(starts)) && starts[want+1] <= off {
+			want++
+		}
+		if got, err := tx.LineOf(off); err != nil || got != want {
+			t.Fatalf("step %d: LineOf(%d) = %d, %v; want %d", step, off, got, err, want)
+		}
+	}
+	if n, _ := tx.Lines(); n != int64(len(starts)) {
+		t.Fatalf("Lines = %d, want %d", n, len(starts))
+	}
+}

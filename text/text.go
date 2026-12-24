@@ -87,7 +87,7 @@ func (t Text) Insert(off int64, p []byte) Text {
 		t.root = root
 		return t
 	}
-	l, r := split(t.root, off)
+	l, r := split(t.src, t.root, off)
 	data := t.add.append(p)
 	t.root = merge(merge(l, newNode(piece{data: data, n: int64(len(data))})), r)
 	return t
@@ -100,8 +100,8 @@ func (t Text) Delete(off, n int64) Text {
 	if n == 0 {
 		return t
 	}
-	l, rest := split(t.root, off)
-	_, r := split(rest, n)
+	l, rest := split(t.src, t.root, off)
+	_, r := split(t.src, rest, n)
 	t.root = merge(l, r)
 	return t
 }

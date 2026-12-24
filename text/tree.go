@@ -23,26 +23,37 @@ type node struct {
 // line or counting newlines within a piece scans at most this many bytes.
 const indexBlock = 4 << 10
 
-// lineIndex holds, for each indexBlock-sized block of a piece, the number
-// of newlines before it, and the piece's total. Built with bytes.Count,
-// it costs 4 bytes per block (1MB per GB).
+// lineIndex holds, for each indexBlock-sized block of a piece's first
+// covered bytes, the number of newlines before it, and the count in the
+// covered part. Built with bytes.Count, it costs 4 bytes per block (1MB
+// per GB). It covers only as far as lookups needed, growing by doubling,
+// so editing a large piece doesn't read all of it.
 type lineIndex struct {
-	before []uint32
-	count  int64
+	before  []uint32
+	count   int64 // newlines in the covered part
+	covered int64 // bytes indexed: a multiple of indexBlock, or the piece size
 }
 
-// index returns the piece's newline index, building it on first use by
-// scanning the piece once.
-func (n *node) index(src Source) (*lineIndex, error) {
-	if ix := n.idx.Load(); ix != nil {
-		return ix, nil
+// indexTo returns the piece's newline index covering at least its first
+// upto bytes (or all of it), extending it if needed.
+func (n *node) indexTo(src Source, upto int64) (*lineIndex, error) {
+	old := n.idx.Load()
+	if old != nil && (old.covered >= upto || old.covered == n.p.n) {
+		return old, nil
 	}
-	ix := &lineIndex{before: make([]uint32, 0, n.p.n/indexBlock+1)}
-	var count int64
-	err := n.p.scan(src, 0, n.p.n, func(b []byte, at int64) bool {
+	var from, count int64
+	var before []uint32
+	if old != nil {
+		from, count = old.covered, old.count
+		before = make([]uint32, len(old.before), n.p.n/indexBlock+1)
+		copy(before, old.before)
+	}
+	to := max(upto, 2*from, unindexedScan)
+	to = min((to+indexBlock-1)/indexBlock*indexBlock, n.p.n)
+	err := n.p.scan(src, from, to, func(b []byte, at int64) bool {
 		// Scans start block-aligned and read multiples of the block size.
 		for i := 0; i < len(b); i += indexBlock {
-			ix.before = append(ix.before, uint32(count))
+			before = append(before, uint32(count))
 			count += int64(bytes.Count(b[i:min(i+indexBlock, len(b))], nl))
 		}
 		return true
@@ -50,16 +61,27 @@ func (n *node) index(src Source) (*lineIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	ix.count = count
+	ix := &lineIndex{before: before, count: count, covered: to}
 	n.idx.Store(ix)
-	n.pnl.Store(count)
+	if to == n.p.n {
+		n.pnl.Store(count)
+	}
 	return ix, nil
 }
+
+// index returns the piece's complete newline index.
+func (n *node) index(src Source) (*lineIndex, error) { return n.indexTo(src, n.p.n) }
 
 // pieceNth returns the offset within the piece of its k-th newline
 // (k >= 1), or false and the piece's newline count.
 func (n *node) pieceNth(src Source, k int64) (pos, count int64, found bool, err error) {
-	ix, err := n.index(src)
+	if pnl := n.pnl.Load(); pnl >= 0 && k > pnl {
+		return 0, pnl, false, nil
+	}
+	ix, err := n.indexTo(src, 0)
+	for err == nil && ix.count < k && ix.covered < n.p.n {
+		ix, err = n.indexTo(src, 2*ix.covered)
+	}
 	if err != nil {
 		return 0, 0, false, err
 	}
@@ -99,9 +121,12 @@ func (n *node) pieceNth(src Source, k int64) (pos, count int64, found bool, err 
 	return pos, 0, pos >= 0, err
 }
 
+// unindexedScan is the least a piece's index covers when built.
+const unindexedScan = 64 << 10
+
 // countBefore returns the number of newlines in the piece before off.
 func (n *node) countBefore(src Source, off int64) (int64, error) {
-	ix, err := n.index(src)
+	ix, err := n.indexTo(src, off+1)
 	if err != nil {
 		return 0, err
 	}
@@ -260,7 +285,7 @@ func merge(a, b *node) *node {
 }
 
 // split returns the first off bytes of t and the rest.
-func split(t *node, off int64) (*node, *node) {
+func split(src Source, t *node, off int64) (*node, *node) {
 	if t == nil {
 		return nil, nil
 	}
@@ -270,20 +295,34 @@ func split(t *node, off int64) (*node, *node) {
 		if off == 0 {
 			return nil, t
 		}
-		a, b := split(t.left, off)
+		a, b := split(src, t.left, off)
 		return a, t.with(b, t.right)
 	case off >= ls+t.p.n:
 		if off == t.size {
 			return t, nil
 		}
-		a, b := split(t.right, off-ls-t.p.n)
+		a, b := split(src, t.right, off-ls-t.p.n)
 		return t.with(t.left, a), b
 	default:
 		// The halves get fresh priorities: reusing t's in both would
 		// leave equal priorities that chain up as pieces are split and
 		// extended again (typing and deleting at the same place).
 		k := off - ls
-		return merge(t.left, newNode(t.p.sub(0, k))), merge(newNode(t.p.sub(k, t.p.n-k)), t.right)
+		lp, rp := t.p.sub(0, k), t.p.sub(k, t.p.n-k)
+		// Newline counts of the halves: the smaller one is counted, the
+		// other follows from the piece's, so a split doesn't rescan a
+		// large piece.
+		lnl, rnl := int64(-1), int64(-1)
+		if pnl := t.pnl.Load(); pnl >= 0 && t.p.data == nil {
+			if k <= t.p.n-k {
+				if c, err := t.p.countNewlines(src, 0, k); err == nil {
+					lnl, rnl = c, pnl-c
+				}
+			} else if c, err := t.p.countNewlines(src, k, t.p.n); err == nil {
+				lnl, rnl = pnl-c, c
+			}
+		}
+		return merge(t.left, build(nil, lp, nil, nextPrio(), lnl)), merge(build(nil, rp, nil, nextPrio(), rnl), t.right)
 	}
 }
 
