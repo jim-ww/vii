@@ -354,6 +354,16 @@ func (e *Editor) Use(pkgs ...Package) error {
 	return nil
 }
 
+// AsDefault runs fn, which registers bindings and commands, as the core
+// does its defaults: any package or main.go may replace them, whenever it
+// is installed.
+func (e *Editor) AsDefault(fn func() error) error {
+	outer := e.installing
+	e.installing = "core"
+	defer func() { e.installing = outer }()
+	return fn()
+}
+
 // AddMode registers a mode created by a package, so its bindings are
 // tagged with their source.
 func (e *Editor) AddMode(m *Mode) { m.Keys.owner = e }

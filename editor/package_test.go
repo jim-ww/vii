@@ -54,3 +54,24 @@ func TestPackageSources(t *testing.T) {
 		t.Fatal("command conflict: no error")
 	}
 }
+
+func TestAsDefault(t *testing.T) {
+	weak := PackageFunc("weak", func(e *Editor) error {
+		return e.AsDefault(func() error {
+			return e.Normal.Keys.Bind("K", &Action{Name: "weak", Fn: func(c *Context, _ int) { c.Message("weak") }})
+		})
+	})
+	strong := PackageFunc("strong", func(e *Editor) error {
+		return e.Normal.Keys.Bind("K", &Action{Name: "strong", Fn: func(c *Context, _ int) { c.Message("strong") }})
+	})
+	for _, order := range [][]Package{{weak, strong}, {strong, weak}} {
+		e := newEditor(t, "|a\n")
+		if err := e.Use(order...); err != nil {
+			t.Fatal(err)
+		}
+		typeKeys(t, e, "K")
+		if e.Message() != "strong" {
+			t.Fatalf("%s first: %q", order[0].Name(), e.Message())
+		}
+	}
+}

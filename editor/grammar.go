@@ -121,11 +121,14 @@ func sourceName(src string) string {
 // overrides decides whether a binding from src replaces one from old:
 // main.go replaces anything, a package replaces core defaults, and a
 // package never silently replaces another package. A package binding
-// over main.go's is dropped.
+// over main.go's is dropped, and so is a default (AsDefault) over
+// anything but a default.
 func overrides(src, old string) (replace bool, err error) {
 	switch {
 	case src == "" || old == "core" || src == old:
 		return true, nil
+	case src == "core":
+		return false, nil
 	case old == "":
 		return false, nil
 	}
