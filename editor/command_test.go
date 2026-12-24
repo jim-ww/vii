@@ -506,13 +506,19 @@ func TestFileNameExpansion(t *testing.T) {
 		{"%:t:r", "main"},
 		{`100\%`, "100%"},
 		{"go run %", "go run /p/dir/main.go"},
+		{"#", "/p/dir/alt.go"},
+		{"#:t:r", "alt"},
+		{`\#1`, "#1"},
 	} {
-		got, err := e.expandFileName(tt.in, "/p/dir/main.go")
+		got, err := e.expandFileName(tt.in, "/p/dir/main.go", "/p/dir/alt.go")
 		if err != nil || got != tt.want {
 			t.Errorf("%q: %q, %v; want %q", tt.in, got, err, tt.want)
 		}
 	}
-	if _, err := e.expandFileName("%", ""); err == nil {
+	if _, err := e.expandFileName("%", "", ""); err == nil {
 		t.Error("% without a file name: no error")
+	}
+	if _, err := e.expandFileName("#", "/a", ""); err == nil {
+		t.Error("# without an alternate file: no error")
 	}
 }

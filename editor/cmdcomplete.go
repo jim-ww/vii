@@ -79,28 +79,38 @@ func (e *Editor) ExpandHome(path string) string {
 }
 
 // FileArg returns the command's argument with file name expansions, as
-// vim's: % is the current file, with modifiers :h (directory), :t (name),
-// :r (without extension) and :e (extension); \% is a plain %; a leading ~
-// is the home directory.
+// vim's: % is the current file and # the alternate one, with modifiers
+// :h (directory), :t (name), :r (without extension) and :e (extension);
+// \% and \# are plain; a leading ~ is the home directory.
 func (c *Context) FileArg() (string, error) {
-	return c.e.expandFileName(c.Args(), c.Buffer().Path)
+	alt := ""
+	if a := c.Window().alt; a != nil {
+		alt = a.Path
+	}
+	return c.e.expandFileName(c.Args(), c.Buffer().Path, alt)
 }
 
-func (e *Editor) expandFileName(s, cur string) (string, error) {
-	if !strings.Contains(s, "%") {
+func (e *Editor) expandFileName(s, cur, alt string) (string, error) {
+	if !strings.ContainsAny(s, "%#") {
 		return e.ExpandHome(s), nil
 	}
 	var out strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch {
-		case s[i] == '\\' && i+1 < len(s) && s[i+1] == '%':
-			out.WriteByte('%')
+		case s[i] == '\\' && i+1 < len(s) && (s[i+1] == '%' || s[i+1] == '#'):
+			out.WriteByte(s[i+1])
 			i++
-		case s[i] == '%':
-			if cur == "" {
+		case s[i] == '%' || s[i] == '#':
+			p := cur
+			if s[i] == '#' {
+				p = alt
+			}
+			if p == "" {
+				if s[i] == '#' {
+					return "", errors.New("no alternate file name for #")
+				}
 				return "", errors.New("no file name for %")
 			}
-			p := cur
 			for i+2 < len(s) && s[i+1] == ':' && strings.IndexByte("htre", s[i+2]) >= 0 {
 				switch s[i+2] {
 				case 'h':
