@@ -64,6 +64,7 @@ type capabilities struct {
 	Symbols        json.RawMessage `json:"documentSymbolProvider"`
 	InlayHint      json.RawMessage `json:"inlayHintProvider"`
 	SignatureHelp  json.RawMessage `json:"signatureHelpProvider"`
+	FoldingRange   json.RawMessage `json:"foldingRangeProvider"`
 	Sync           json.RawMessage `json:"textDocumentSync"`
 	Encoding       string          `json:"positionEncoding"`
 }
@@ -339,6 +340,7 @@ func (c *client) initialize(ctx *editor.Context) {
 				"documentSymbol":     map[string]any{"hierarchicalDocumentSymbolSupport": true},
 				"publishDiagnostics": map[string]any{},
 				"inlayHint":          map[string]any{},
+				"foldingRange":       map[string]any{"lineFoldingOnly": true},
 				"signatureHelp":      map[string]any{"signatureInformation": map[string]any{"documentationFormat": []string{"plaintext"}}},
 			},
 			"workspace": map[string]any{

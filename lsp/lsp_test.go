@@ -160,7 +160,7 @@ func fakeServer() {
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "renameProvider": true, "positionEncoding": "utf-8",
 				"signatureHelpProvider":   map[string]any{"triggerCharacters": []string{"("}},
-				"workspaceSymbolProvider": true,
+				"workspaceSymbolProvider": true, "foldingRangeProvider": true,
 			}})
 		case "vii/doc":
 			reply(docs[uriOf()])
@@ -194,6 +194,8 @@ func fakeServer() {
 				}
 			}
 			reply(syms)
+		case "textDocument/foldingRange":
+			reply([]map[string]any{{"startLine": 0, "endLine": 1}})
 		case "textDocument/hover":
 			reply(map[string]any{"contents": map[string]any{"kind": "markdown", "value": "```go\nfunc hello()\n```"}})
 		case "textDocument/definition":
@@ -296,6 +298,17 @@ func TestFakeServer(t *testing.T) {
 	// Fixing the line clears it (full sync).
 	press(t, e, "Gdd")
 	wait(t, e, "cleared diagnostics", func() bool { return !strings.Contains(l.Status(b), "E:") })
+
+	// Folds from the server.
+	e.FoldMethod = "lsp"
+	e.RefreshFolds(b)
+	wait(t, e, "lsp folds", func() bool {
+		g := editor.NewGrid(40, 8)
+		e.Render(g)
+		return strings.Contains(g.String(), "··· 2 lines")
+	})
+	press(t, e, "zR")
+	e.FoldMethod = ""
 
 	// Hover.
 	press(t, e, "ggK")

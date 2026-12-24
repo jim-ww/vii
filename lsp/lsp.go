@@ -151,6 +151,7 @@ func install(e *editor.Editor, cfg Config) error {
 	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints, startErr: map[string]error{}}
 	e.Shared(sharedKey{}, func() any { return l })
 	e.Subscribe(l.event)
+	e.AddFoldSource("lsp", l.folds)
 	return l.bind(e)
 }
 
@@ -285,6 +286,9 @@ func (l *LSP) open(c *client, b *editor.Buffer) {
 	}})
 	if l.hints {
 		l.requestHints(b)
+	}
+	if has(c.caps.FoldingRange) {
+		l.e.RefreshFolds(b)
 	}
 }
 
