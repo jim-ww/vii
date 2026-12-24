@@ -148,11 +148,6 @@ var setOptions = []setOption{
 			return nil
 		},
 	},
-	{
-		names: []string{"keywordprg", "kp"},
-		get:   func(c *Context) any { return c.e.KeywordPrg },
-		set:   func(c *Context, v string) error { c.e.KeywordPrg = v; return nil },
-	},
 	// Line numbers: number shows them, relativenumber makes them
 	// relative (the cursor line's stays absolute, like vim's nu+rnu).
 	{

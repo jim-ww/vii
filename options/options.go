@@ -38,10 +38,6 @@ type Config struct {
 	// Indent is one level of indentation in files whose indentation
 	// is neither detected nor set by their language.
 	Indent string
-	// KeywordPrg looks up the word under the cursor with K when no
-	// language server does (keywordprg): a program, or an ex command
-	// starting with ":".
-	KeywordPrg string
 	// FoldMethod is where folds come from: "manual" (zf), "indent", or
 	// "lsp" or "treesitter" with those packages; FoldLevel is the depth
 	// past which found folds start closed (foldlevel).
@@ -64,13 +60,13 @@ type DiagnosticSigns struct {
 
 // Defaults: relative numbers, a sign column, smart-case search, search
 // and bracket highlights, lines wrapped at words with their indentation,
-// 5 lines of scrolloff (vim's defaults.vim), tab indentation, man for K and
+// 5 lines of scrolloff (vim's defaults.vim), tab indentation and
 // diagnostic text with E, W, I and H signs.
 func Defaults() Config {
 	return Config{
 		Numbers: true, Relative: true, Signs: true,
 		IgnoreCase: true, SmartCase: true, IncSearch: true, SearchHighlight: true, MatchingBracket: true,
-		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t", KeywordPrg: "man",
+		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t",
 		DiagnosticText:  true,
 		DiagnosticSigns: DiagnosticSigns{Error: "E", Warning: "W", Info: "I", Hint: "H"},
 	}
@@ -96,9 +92,6 @@ func (cfg Config) Bundle() editor.Package {
 		e.ScrollOff, e.SideScrollOff = max(cfg.ScrollOff, 0), max(cfg.SideScrollOff, 0)
 		if cfg.Indent != "" {
 			e.Indent = cfg.Indent
-		}
-		if cfg.KeywordPrg != "" {
-			e.KeywordPrg = cfg.KeywordPrg
 		}
 		if cfg.FoldMethod != "" {
 			e.FoldMethod = cfg.FoldMethod

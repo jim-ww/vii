@@ -16,6 +16,7 @@ import (
 	"github.com/jim-ww/vii/comment"
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/keys"
+	"github.com/jim-ww/vii/keywordprg"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/loclist"
 	"github.com/jim-ww/vii/options"
@@ -35,7 +36,7 @@ var tokens = strings.Fields(`h j k l w b e 0 $ gg G % f( ; x dd yy p P u <C-r> .
 	d c y gc gcc ds( ds" cs([ cs"' S( S" ( ) [ ] { } " ' \x60 <M-b> <M-f> <M-BS> iw i( a( i" 2
 	<C-n> <C-x> <C-j> <C-k> <C-w>v <C-w>s <C-w>w <C-w>q <C-w>o 5<C-w>+ <C-w>- <C-w><lt> 3<C-w>> <C-w>_ <C-w>| <C-w>= :bn<CR> :e<Space>other.go<CR> <C-^>
 	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q :tabnew<CR> gt gT :tabclose<CR> :q<CR> :tabo<CR>
-	]l [l :ll<CR> :lopen<CR> :ldo\ norm\ x<CR> :n<CR> :N<CR> :args<CR> :argdo\ norm\ x<CR> :vim\ /a/\ *<CR> :lv\ /b/\ *<CR>`)
+	]l [l :ll<CR> :lopen<CR> :ldo\ norm\ x<CR> :n<CR> :N<CR> :args<CR> :argdo\ norm\ x<CR> :vim\ /a/\ *<CR> :lv\ /b/\ *<CR> K 3K`)
 
 func TestFuzzPackages(t *testing.T) {
 	runs := 2000
@@ -55,7 +56,7 @@ func TestFuzzPackages(t *testing.T) {
 		loclist.Set(e.Window(), []editor.ListItem{{Text: "f", Loc: &editor.Location{Path: "f.go", Line: 2, Col: 3}}, {Text: "g", Loc: &editor.Location{Path: "f.go", Line: 1}}})
 		err := e.Use(options.Bundle(), lang.Bundle(), comment.Bundle(), pairs.Bundle(), surround.Bundle(),
 			readline.Bundle(), statusline.Bundle(), cursorline.Bundle(), trailing.Bundle(), ruler.Bundle(), yankflash.Bundle(), tabs.Bundle(),
-			loclist.Bundle(), arglist.Bundle(), vimgrep.Bundle(), keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
+			loclist.Bundle(), arglist.Bundle(), vimgrep.Bundle(), keywordprg.Bundle(), keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
 		if err != nil {
 			t.Fatal(err)
 		}

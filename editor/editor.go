@@ -106,12 +106,8 @@ type Editor struct {
 	// the core doesn't run programs itself.
 	Open func(target string) error
 	// Program, if set, returns a function running argv on the terminal,
-	// for Context.RunInteractive (K runs KeywordPrg with it).
+	// for Context.RunInteractive.
 	Program func(argv []string) func() error
-	// KeywordPrg looks up the word under the cursor (K, vim's
-	// keywordprg): a program and its arguments, or an ex command
-	// starting with ":".
-	KeywordPrg string
 	// FoldMethod is where folds come from (vim's foldmethod): "manual"
 	// (or empty) for zf, "indent", or a fold source a package added
 	// ("lsp", "treesitter"), which falls back to indent where it can't
@@ -294,7 +290,6 @@ func New(b *Buffer) *Editor {
 	e.IncSearch = true
 	e.HLSearch = true
 	e.TaskTimeout = 30 * time.Second
-	e.KeywordPrg = "man"
 	e.CallbackBudget = 50 * time.Millisecond
 	e.SaveHookTimeout = 5 * time.Second
 	e.Theme = DefaultTheme()

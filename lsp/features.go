@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/keywordprg"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -39,7 +40,9 @@ func (l *LSP) first(c *editor.Context, capability func(capabilities) json.RawMes
 func (l *LSP) hover(c *editor.Context) {
 	cs := l.clientsFor(c.Buffer(), func(c capabilities) json.RawMessage { return c.Hover })
 	if len(cs) == 0 {
-		editor.ActionKeyword.Fn(c, 0)
+		if !keywordprg.Lookup(c, 0) {
+			c.Message("no language server for hover")
+		}
 		return
 	}
 	var try func(i int)

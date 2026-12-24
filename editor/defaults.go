@@ -1056,7 +1056,7 @@ func installDefaults(e *Editor) {
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
 		"v": ActionVisual, "V": ActionVisualLine, "<C-v>": ActionVisualBlock, "gv": ActionReselect,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
-		"<C-l>": ActionRedraw, "K": ActionKeyword, "U": ActionUndoLine, "ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
+		"<C-l>": ActionRedraw, "U": ActionUndoLine, "ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
 	} {
 		must(e.Normal.Keys.Bind(keys, a))
 	}
