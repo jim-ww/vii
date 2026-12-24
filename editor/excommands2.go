@@ -417,6 +417,8 @@ func installExCommands2(e *Editor, must func(error)) {
 		{CmdWinDo, []string{"windo"}},
 		{CmdBufferDelete, []string{"bwipeout", "bw"}},
 		{CmdKeys, []string{"help", "h"}},
+		{CmdCd, []string{"cd", "chdir", "lcd", "lchdir", "tcd", "tchdir"}},
+		{CmdPwd, []string{"pwd", "pw"}},
 	} {
 		must(e.Command(c.a, c.names...))
 	}

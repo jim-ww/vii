@@ -156,6 +156,7 @@ type Editor struct {
 	insertOnceArmed bool
 	insertOnceEOL   []int64
 	fileMarks       map[rune]*fileMark // A–Z
+	prevDir         string             // :cd -
 	// tooDeep stops every macro, @: and :normal running once one of
 	// them recursed too deep, until the next key typed.
 	tooDeep   bool
