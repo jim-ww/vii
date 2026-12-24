@@ -19,6 +19,16 @@ type Register struct {
 	Linewise bool
 }
 
+// multiline reports whether a value holds a line break.
+func (r Register) multiline() bool {
+	for _, v := range r.Values {
+		if bytes.IndexByte(v, '\n') >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Joined returns the values joined by newlines.
 func (r Register) Joined() []byte { return bytes.Join(r.Values, []byte("\n")) }
 
@@ -45,8 +55,10 @@ func DefaultRegisterPolicy(op RegisterOp) rune {
 // Registers holds the vim registers:
 //
 //	"      unnamed; backed by the clipboard when one is set
+//	+ *    the clipboard (like vim's; a register of their own without one)
 //	a–z    named; A–Z appends to a–z
 //	0      last yank
+//	1–9    deletes and changes of whole or several lines, newest in 1
 //	-      last small delete or change
 //	_      black hole
 //	.      last inserted text (read-only)
@@ -69,9 +81,13 @@ type Registers struct {
 
 // Valid reports whether name is a register name.
 func (rs *Registers) Valid(name rune) bool {
-	return name == '"' || name == '0' || name == '-' || name == '_' || name == '.' || name == '%' || name == ':' || name == '/' ||
+	return name == '"' || name == '-' || name == '_' || name == '.' || name == '%' || name == ':' || name == '/' ||
+		name == '+' || name == '*' || '0' <= name && name <= '9' ||
 		'a' <= name && name <= 'z' || 'A' <= name && name <= 'Z'
 }
+
+// clipboardName reports whether name is a clipboard register (+ or *).
+func clipboardName(name rune) bool { return name == '+' || name == '*' }
 
 // Get returns a register's content. The unnamed register reads the
 // clipboard when there is one. If the clipboard fails, err reports it and
@@ -79,6 +95,9 @@ func (rs *Registers) Valid(name rune) bool {
 func (rs *Registers) Get(name rune) (Register, error) {
 	if 'A' <= name && name <= 'Z' {
 		name += 'a' - 'A'
+	}
+	if name == '*' && rs.Clipboard == nil {
+		name = '+'
 	}
 	if name == '"' && rs.last != 0 && rs.last != '"' {
 		r := rs.regs[rs.last]
@@ -90,7 +109,7 @@ func (rs *Registers) Get(name rune) (Register, error) {
 			return r, nil
 		}
 	}
-	if name == '"' && rs.Clipboard != nil {
+	if (name == '"' || clipboardName(name)) && rs.Clipboard != nil {
 		b, err := rs.Clipboard.Read()
 		if err != nil {
 			return rs.clip, err
@@ -124,17 +143,30 @@ func (rs *Registers) Set(name rune, r Register) error {
 			}
 			r = Register{Values: vals, Linewise: old.Linewise || r.Linewise}
 		}
-	case name == '"' && rs.Clipboard != nil:
+	case (name == '"' || clipboardName(name)) && rs.Clipboard != nil:
 		rs.clip = r
 		return rs.Clipboard.Write(r.Joined())
+	case name == '*':
+		name = '+'
 	}
 	rs.regs[name] = r
 	return nil
 }
 
 // store saves text taken by op: in the named register, or where the
-// policy says. Yanks also go to "0.
+// policy says. Yanks also go to "0; deletes and changes of whole or
+// several lines into no named register also go to "1, shifting "1–"8 to
+// "2–"9, as in vim.
 func (rs *Registers) store(name rune, op RegisterOp, r Register) error {
+	if name == 0 && op.Op != OpYank && (op.Linewise || r.multiline()) {
+		if rs.regs == nil {
+			rs.regs = make(map[rune]Register)
+		}
+		for n := '9'; n > '1'; n-- {
+			rs.regs[n] = rs.regs[n-1]
+		}
+		rs.regs['1'] = r
+	}
 	if name == 0 {
 		policy := rs.Policy
 		if policy == nil {
@@ -147,8 +179,14 @@ func (rs *Registers) store(name rune, op RegisterOp, r Register) error {
 	}
 	if name != '_' {
 		rs.last = name
-		if 'A' <= name && name <= 'Z' {
+		switch {
+		case 'A' <= name && name <= 'Z':
 			rs.last = name + 'a' - 'A'
+		case clipboardName(name):
+			rs.last = '"' // the clipboard
+			if rs.Clipboard == nil {
+				rs.last = '+'
+			}
 		}
 	}
 	return rs.Set(name, r)

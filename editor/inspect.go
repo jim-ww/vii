@@ -40,7 +40,7 @@ func printable(r rune) string {
 // CmdRegisters lists the registers with content (:registers).
 var CmdRegisters = cmd("registers", func(c *Context) error {
 	rs := c.e.Registers
-	names := []rune{'"', '0', '-', '.', ':', '/', '%'}
+	names := []rune{'"', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '-', '+', '.', ':', '/', '%'}
 	for r := 'a'; r <= 'z'; r++ {
 		names = append(names, r)
 	}

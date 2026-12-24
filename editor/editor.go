@@ -470,7 +470,7 @@ func (e *Editor) handleKey(k Key) {
 		e.refreshMenu()
 	}()
 	m := e.Mode()
-	if m.Grammar && len(e.seq) == 0 && e.argFor == nil && k.Code == KeyRune && k.Mods == 0 &&
+	if m.Grammar && len(e.seq) == 0 && e.argFor == nil && !e.readReg && k.Code == KeyRune && k.Mods == 0 &&
 		('1' <= k.Rune && k.Rune <= '9' || k.Rune == '0' && e.count > 0) {
 		e.count = min(e.count*10+int(k.Rune-'0'), 1<<30)
 		if e.op == nil {
@@ -836,6 +836,16 @@ func (e *Editor) repeat(count int) {
 		e.dotPrefix = count
 	}
 	e.reset()
+	// "1p... puts "2, "3 and on, as in vim.
+	if len(e.dot) >= 2 {
+		if q, ok := e.dot[0].(Key); ok && q.Code == KeyRune && q.Rune == '"' {
+			if d, ok := e.dot[1].(Key); ok && d.Code == KeyRune && '1' <= d.Rune && d.Rune < '9' {
+				e.dot = slices.Clone(e.dot)
+				d.Rune++
+				e.dot[1] = d
+			}
+		}
+	}
 	e.dotReplay = true
 	defer func() { e.dotReplay = false }()
 	if e.dotPrefix > 0 {

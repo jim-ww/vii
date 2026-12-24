@@ -143,3 +143,61 @@ func TestSmallDeleteKeepsClipboard(t *testing.T) {
 		t.Fatalf("p after an outside copy: %q", got)
 	}
 }
+
+func TestClipboardRegisters(t *testing.T) {
+	clip := &fakeClip{}
+	e := newEditor(t, "|foo bar")
+	e.Registers.Clipboard = clip
+	typeKeys(t, e, `"+yiw`)
+	if string(clip.data) != "foo" {
+		t.Fatalf(`"+yiw: clipboard %q`, clip.data)
+	}
+	clip.data = []byte("X")
+	typeKeys(t, e, `$"*p`)
+	if got := e.Window().Buffer().Text().String(); got != "foo barX" {
+		t.Fatalf(`"*p: %q`, got)
+	}
+	typeKeys(t, e, `"+dd`)
+	if string(clip.data) != "foo barX\n" {
+		t.Fatalf(`"+dd: clipboard %q`, clip.data)
+	}
+	typeKeys(t, e, `p`)
+	if got := e.Window().Buffer().Text().String(); got != "foo barX\n" {
+		t.Fatalf("p after \"+dd: %q", got)
+	}
+}
+
+func TestClipboardRegistersWithoutClipboard(t *testing.T) {
+	e := newEditor(t, "|foo bar")
+	typeKeys(t, e, `"+yiw$"*p`)
+	if got := e.Window().Buffer().Text().String(); got != "foo barfoo" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestNumberedRegisters(t *testing.T) {
+	e := newEditor(t, "|a\nb\nc\nd\ne")
+	typeKeys(t, e, "dddddd")
+	for reg, want := range map[rune]string{'1': "c\n", '2': "b\n", '3': "a\n"} {
+		if r, _ := e.Registers.Get(reg); string(r.Joined()) != want {
+			t.Errorf(`"%c = %q, want %q`, reg, r.Joined(), want)
+		}
+	}
+	// Small deletes, yanks and named registers leave them.
+	typeKeys(t, e, `xyy"add`)
+	if r, _ := e.Registers.Get('1'); string(r.Joined()) != "c\n" {
+		t.Errorf(`"1 after x, yy, "add = %q`, r.Joined())
+	}
+	// "1p. puts "1 then "2 then "3.
+	e = newEditor(t, "|a\nb\nc\nx")
+	typeKeys(t, e, `dddddd"1p..`)
+	if got := e.Window().Buffer().Text().String(); got != "x\nc\nb\na" {
+		t.Errorf(`"1p..: %q`, got)
+	}
+	// A change spanning lines goes to "1 too.
+	e = newEditor(t, "|a b\nc d")
+	typeKeys(t, e, "wd/d<CR>")
+	if r, _ := e.Registers.Get('1'); string(r.Joined()) != "b\nc " {
+		t.Errorf(`"1 after cj: %q`, r.Joined())
+	}
+}
