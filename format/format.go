@@ -55,6 +55,32 @@ func Defaults() Config {
 
 type sharedKey struct{}
 
+// Trim overrides the trimming settings for one buffer (.editorconfig's
+// trim_trailing_whitespace and insert_final_newline); nil fields keep
+// the Config's.
+type Trim struct {
+	TrimTrailingSpace, TrimFinalNewlines, FinalNewline *bool
+}
+
+type trimKey struct{}
+
+// trims holds the buffers' Trim overrides, whether or not the package is
+// installed yet.
+func trims(e *editor.Editor) map[*editor.Buffer]Trim {
+	return e.Shared(trimKey{}, func() any {
+		m := map[*editor.Buffer]Trim{}
+		e.Subscribe(func(_ *editor.Context, ev editor.Event) {
+			if ev, ok := ev.(editor.BufferClosed); ok {
+				delete(m, ev.Buffer)
+			}
+		})
+		return m
+	}).(map[*editor.Buffer]Trim)
+}
+
+// SetTrim sets b's trimming overrides.
+func SetTrim(e *editor.Editor, b *editor.Buffer, t Trim) { trims(e)[b] = t }
+
 // Bundle sets up formatting with cfg. It is only needed to change the
 // defaults, and must come before packages that add formatters.
 func Bundle() editor.Package { return Defaults().Bundle() }
@@ -83,7 +109,7 @@ func of(e *editor.Editor) *formatter {
 }
 
 func install(e *editor.Editor, cfg Config) error {
-	f := &formatter{cfg: cfg}
+	f := &formatter{cfg: cfg, trims: trims(e)}
 	e.Shared(sharedKey{}, func() any { return f })
 	e.AddHealthCheck("format", func(c *editor.Context) []string {
 		var lines []string
@@ -95,9 +121,7 @@ func install(e *editor.Editor, cfg Config) error {
 		}
 		return lines
 	})
-	if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines || cfg.FinalNewline {
-		e.AddSaveHook("format", f.saveHook)
-	}
+	e.AddSaveHook("format", f.saveHook)
 	run := func(c *editor.Context, _ int) { f.format(c, c.Buffer(), func() {}) }
 	if err := e.Command(&editor.Action{Name: "fmt", Fn: run}, "fmt"); err != nil {
 		return err
@@ -111,6 +135,24 @@ func install(e *editor.Editor, cfg Config) error {
 type formatter struct {
 	cfg        Config
 	formatters []Formatter
+	trims      map[*editor.Buffer]Trim
+}
+
+// trimFor returns the trimming settings for b: the Config's with b's
+// overrides.
+func (f *formatter) trimFor(b *editor.Buffer) (space, finals, final bool) {
+	space, finals, final = f.cfg.TrimTrailingSpace, f.cfg.TrimFinalNewlines, f.cfg.FinalNewline
+	t := f.trims[b]
+	if t.TrimTrailingSpace != nil {
+		space = *t.TrimTrailingSpace
+	}
+	if t.TrimFinalNewlines != nil {
+		finals = *t.TrimFinalNewlines
+	}
+	if t.FinalNewline != nil {
+		final = *t.FinalNewline
+	}
+	return
 }
 
 func (f *formatter) matching(b *editor.Buffer) []Formatter {
@@ -203,7 +245,8 @@ func apply(b *editor.Buffer, new []byte) {
 
 // trim removes trailing blanks on each line and extra final newlines.
 func (f *formatter) trim(b *editor.Buffer) {
-	if !f.cfg.TrimTrailingSpace && !f.cfg.TrimFinalNewlines && !f.cfg.FinalNewline {
+	space, finals, final := f.trimFor(b)
+	if !space && !finals && !final {
 		return
 	}
 	t := b.Text()
@@ -215,7 +258,7 @@ func (f *formatter) trim(b *editor.Buffer) {
 		return
 	}
 	var cs []editor.Change
-	if f.cfg.TrimTrailingSpace {
+	if space {
 		var off int64
 		for line := range bytes.Lines(src) {
 			body := bytes.TrimRight(line, "\r\n")
@@ -226,7 +269,7 @@ func (f *formatter) trim(b *editor.Buffer) {
 			off += int64(len(line))
 		}
 	}
-	if f.cfg.TrimFinalNewlines {
+	if finals {
 		end := len(src)
 		for end > 1 && src[end-1] == '\n' && (src[end-2] == '\n' || src[end-2] == '\r' && end > 2 && src[end-3] == '\n') {
 			if src[end-2] == '\r' {
@@ -244,7 +287,7 @@ func (f *formatter) trim(b *editor.Buffer) {
 			cs = append(cs, editor.Change{Off: start, Del: int64(len(src)) - start})
 		}
 	}
-	if f.cfg.FinalNewline && len(src) > 0 && src[len(src)-1] != '\n' {
+	if final && len(src) > 0 && src[len(src)-1] != '\n' {
 		nl := "\n"
 		if i := bytes.IndexByte(src, '\n'); i > 0 && src[i-1] == '\r' {
 			nl = "\r\n"
