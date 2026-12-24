@@ -94,6 +94,10 @@ let
     vimex = spec "vimex" "vimex" null [ ] ":mark, :delmarks, :put, :retab, :update, :saveas, :bufdo and :windo";
     lineundo = spec "lineundo" "lineundo" null [ ] "U restores the line changed last";
     reindent = spec "reindent" "reindent" null [ ] "the = operator, reindenting by bracket nesting";
+    changelist = spec "changelist" "changelist" null [ ] "g; and g, through the places changed, and :changes";
+    gotofile = spec "gotofile" "gotofile" null [ ] "gf and <C-w>f open the file under the cursor, gx opens it or a URL with xdg-open";
+    increment = spec "increment" "increment" null [ ] "<C-a> and <C-x> add to and subtract from numbers";
+    textformat = spec "textformat" "textformat" "textformat.Defaults()" [ ] "gq and gw, and breaking lines typed past textwidth (settings.width)";
   };
 
   extras = {

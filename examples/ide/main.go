@@ -7,14 +7,17 @@ import (
 	"github.com/jim-ww/vii/app"
 	"github.com/jim-ww/vii/arglist"
 	"github.com/jim-ww/vii/autoreload"
+	"github.com/jim-ww/vii/changelist"
 	"github.com/jim-ww/vii/comment"
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/editorconfig"
 	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/git"
+	"github.com/jim-ww/vii/gotofile"
 	"github.com/jim-ww/vii/highlight"
 	"github.com/jim-ww/vii/highlight/chroma"
 	"github.com/jim-ww/vii/highlight/treesitter"
+	"github.com/jim-ww/vii/increment"
 	"github.com/jim-ww/vii/inspect"
 	"github.com/jim-ww/vii/keywordprg"
 	"github.com/jim-ww/vii/lang"
@@ -30,6 +33,7 @@ import (
 	"github.com/jim-ww/vii/reindent"
 	"github.com/jim-ww/vii/session"
 	"github.com/jim-ww/vii/surround"
+	"github.com/jim-ww/vii/textformat"
 	"github.com/jim-ww/vii/undofile"
 	"github.com/jim-ww/vii/vimex"
 	"github.com/jim-ww/vii/vimgrep"
@@ -72,6 +76,10 @@ func main() {
 		vimex.Bundle(),
 		lineundo.Bundle(),
 		reindent.Bundle(),
+		changelist.Bundle(),
+		gotofile.Bundle(),
+		increment.Bundle(),
+		textformat.Bundle(),
 		comment.Bundle(),
 		pairs.Bundle(),
 		surround.Bundle(),
