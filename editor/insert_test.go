@@ -103,3 +103,27 @@ func TestReplaceMode(t *testing.T) {
 		t.Fatalf("undo replace: %q", got)
 	}
 }
+
+func TestInsertNormalOnce(t *testing.T) {
+	tests := []struct{ in, keys, want string }{
+		{"ab|c", "i<C-o>0x<Esc>", "|xabc"},
+		{"abc|", "A<C-o>0x<Esc>", "|xabc"},
+		{"|abc", "A<C-o>~x<Esc>", "abC|x"},
+		{"a|bc", "i<C-o>dwx<Esc>", "a|x"},
+		{"|abc\nd", "A<C-o>jx<Esc>", "abc\nd|x"},
+		{"|abc", "A<C-o>:s/a/z/<CR>x<Esc>", "|xzbc"},
+		{"|abc", "A<C-o>vhdx<Esc>", "a|x"},
+		{"|abc", "A<C-o><Esc>x<Esc>", "abc|x"},
+		{"|abc", "A<C-o>2lx<Esc>", "abc|x"},
+		{"|abc", "I<C-o>2lx<Esc>", "ab|xc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.keys, func(t *testing.T) {
+			e := newEditor(t, tt.in)
+			typeKeys(t, e, tt.keys)
+			if got := formatState(e); got != tt.want || e.Mode() != e.Normal {
+				t.Errorf("%q + %s = %q (%s), want %q", tt.in, tt.keys, got, e.Mode().Name, tt.want)
+			}
+		})
+	}
+}

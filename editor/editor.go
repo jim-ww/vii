@@ -134,7 +134,13 @@ type Editor struct {
 	macroReg   rune // register being recorded into, 0 if none
 	macroKeys  []Key
 	macroDepth int
-	fileMarks  map[rune]*fileMark // A–Z
+	// insertOnce is set while a normal-mode command runs from insert
+	// mode (<C-o>): armed until that key is handled, with the clamped
+	// positions of cursors that were past their line's end.
+	insertOnce      bool
+	insertOnceArmed bool
+	insertOnceEOL   []int64
+	fileMarks       map[rune]*fileMark // A–Z
 	// tooDeep stops every macro, @: and :normal running once one of
 	// them recursed too deep, until the next key typed.
 	tooDeep   bool
@@ -405,6 +411,7 @@ func (e *Editor) handleInput(ev Input) {
 	switch ev := ev.(type) {
 	case Key:
 		e.handleKey(ev)
+		e.endInsertOnce()
 	case Paste:
 		if p := e.prompt; p != nil && (e.mode == e.Prompt || e.mode == e.PickerMode) {
 			// Into the command line or picker query: one line.
@@ -819,7 +826,11 @@ func (e *Editor) finish() {
 		return
 	}
 	e.win.buf.Commit()
-	e.clampCursors()
+	if !e.insertOnce || e.insertOnceArmed || e.mode != e.Normal {
+		// Back in insert mode after <C-o>, a cursor may stay past
+		// the line's end.
+		e.clampCursors()
+	}
 	if e.visual() || e.fromVisual {
 		// Changes made from visual mode are not repeated: they would
 		// replay without their selection.

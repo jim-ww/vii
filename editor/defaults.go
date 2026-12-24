@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -788,6 +789,27 @@ var (
 	// cursors stay on their text.
 	ActionInsertIndent  = action("insert-indent", func(c *Context, _ int) { insertShift(c, false) })
 	ActionInsertOutdent = action("insert-outdent", func(c *Context, _ int) { insertShift(c, true) })
+	// ActionInsertNormalOnce runs one normal-mode command and returns to
+	// insert mode (<C-o>).
+	ActionInsertNormalOnce = &Action{Name: "insert-normal-once", NoRepeat: true, Fn: func(c *Context, _ int) {
+		e := c.e
+		e.dropUnusedIndent(c)
+		e.repeatInsert(c)
+		w := c.Window()
+		c.Buffer().setMark('^', w.Selections()[w.Primary()].Head)
+		c.SetMode(e.Normal)
+		e.insertOnce, e.insertOnceArmed = true, true
+		// Cursors past their line's end go onto its last character, and
+		// back after it if the command leaves them there, as in vim.
+		t := c.Text()
+		e.insertOnceEOL = e.insertOnceEOL[:0]
+		for _, s := range w.Selections() {
+			if p := s.Head; p > lineStart(t, p) && p == lineEnd(t, p) {
+				e.insertOnceEOL = append(e.insertOnceEOL, prevCluster(t, p))
+			}
+		}
+		e.clampCursors()
+	}}
 	// ActionInsertRegister inserts a register's content at each cursor
 	// (<C-r>x).
 	// ActionRedraw clears and redraws the screen (<C-l>), for a terminal
@@ -971,6 +993,7 @@ func installDefaults(e *Editor) {
 		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
 		"<C-w>": ActionInsertDeleteWord, "<C-u>": ActionInsertDeleteLine, "<C-r>": ActionInsertRegister,
 		"<C-v>": ActionInsertLiteral, "<C-t>": ActionInsertIndent, "<C-d>": ActionInsertOutdent,
+		"<C-o>": ActionInsertNormalOnce,
 	} {
 		must(e.Insert.Keys.Bind(keys, a))
 	}
@@ -980,6 +1003,39 @@ func installDefaults(e *Editor) {
 	} {
 		must(e.Insert.Keys.Bind(keys, m))
 	}
+}
+
+// endInsertOnce returns to insert mode once the command run with <C-o>
+// is complete and left the editor in normal mode.
+func (e *Editor) endInsertOnce() {
+	if !e.insertOnce {
+		return
+	}
+	if e.insertOnceArmed {
+		e.insertOnceArmed = false
+		return
+	}
+	switch {
+	case e.mode == e.Normal:
+		if len(e.seq) > 0 || e.op != nil || e.count > 0 || e.readReg || e.reg != 0 || e.argFor != nil {
+			return // still typing the command
+		}
+	case e.visual() || e.mode == e.Prompt || e.mode == e.PickerMode:
+		return // the command goes on
+	default:
+		e.insertOnce = false // it entered insert mode itself
+		return
+	}
+	e.insertOnce = false
+	t := e.win.buf.Text()
+	sels := e.win.Selections()
+	for i, s := range sels {
+		if slices.Contains(e.insertOnceEOL, s.Head) {
+			sels[i] = Cursor(lineEnd(t, s.Head))
+		}
+	}
+	e.win.SetSelections(sels, e.win.Primary())
+	e.startInsert(e.ctx(), 0, false)
 }
 
 // insertShift indents or outdents each cursor's line once.
