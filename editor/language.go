@@ -31,6 +31,9 @@ type Language struct {
 	// TextWidth is the width lines are broken at while typing and
 	// formatted to by gq, unless Editor.TextWidth is set; 0 for none.
 	TextWidth int
+	// Reindent computes indentation for =; nil leaves the language's
+	// lines alone.
+	Reindent Reindenter
 }
 
 // Contribution adds something to buffers of some languages: a language
