@@ -108,6 +108,7 @@ func (cfg Config) Bundle() editor.Package {
 				return err
 			}
 		}
+		e.CompleteArgs(editor.CompleteFiles, "tabnew", "tabedit", "tabe")
 		return nil
 	})
 }

@@ -67,6 +67,9 @@ func (FS) Open(path string) (editor.File, error) {
 // Stat returns the file's information.
 func (FS) Stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
 
+// ReadDir lists a directory (for completing file names).
+func (FS) ReadDir(path string) ([]fs.DirEntry, error) { return os.ReadDir(path) }
+
 // Save writes a temporary file next to the target, syncs it and renames
 // it over the target, so the file is never left half-written. A symlink
 // is followed and its target replaced. An existing file's permissions are
