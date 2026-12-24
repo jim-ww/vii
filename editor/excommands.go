@@ -397,6 +397,12 @@ func (c *Context) InsertBelow(s string) error { return insertBelow(c, s) }
 // SetReadCommand sets the handler of :r !cmd (the filter package's).
 func (e *Editor) SetReadCommand(fn func(c *Context, cmd string) error) { e.readCommand = fn }
 
+// SetWriteCommand sets the handler of :w !cmd, which gets the text of
+// the command's lines (every line without a range).
+func (e *Editor) SetWriteCommand(fn func(c *Context, cmd string, r Range) error) {
+	e.writeCommand = fn
+}
+
 func orReadCommand(a *Action) *Action {
 	return &Action{Name: a.Name, NoRepeat: true, Fn: func(c *Context, n int) {
 		if arg := strings.TrimSpace(c.Args()); strings.HasPrefix(arg, "!") {

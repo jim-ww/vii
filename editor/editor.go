@@ -170,7 +170,8 @@ type Editor struct {
 	shared        map[any]any
 	interactive   *Interactive
 	searchCache   *compiledSearch
-	readCommand   func(c *Context, cmd string) error // :r !cmd
+	readCommand   func(c *Context, cmd string) error          // :r !cmd
+	writeCommand  func(c *Context, cmd string, r Range) error // :w !cmd
 	replaceOnType *typeOver
 	askKey        *keyQuestion
 	redraw        bool // <C-l>: the shell redraws every cell

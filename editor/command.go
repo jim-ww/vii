@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"regexp"
 	"strconv"
@@ -322,10 +323,26 @@ func cmd(name string, fn func(c *Context) error) *Action {
 var errUnsaved = errors.New("unsaved changes (add ! to override)")
 
 var (
+	// CmdWrite saves the buffer or writes it to a file; with a range
+	// (other than the whole text) it writes those lines. ":w !cmd" sends
+	// them to a command (SetWriteCommand).
 	CmdWrite = cmd("write", func(c *Context) error {
+		if arg := c.Args(); !c.Bang() && strings.HasPrefix(arg, "!") {
+			if c.e.writeCommand == nil {
+				return errors.New(":w !cmd needs the filter package")
+			}
+			r, err := lineSpanRange(c.Text(), wholeOr(c))
+			if err != nil {
+				return err
+			}
+			return c.e.writeCommand(c, strings.TrimSpace(arg[1:]), r)
+		}
 		arg, err := c.FileArg()
 		if err != nil {
 			return err
+		}
+		if lr, ok := c.Lines(); ok && (lr.First > 0 || lr.Last < lastLine(c.Text())) {
+			return c.writeLines(arg, lr)
 		}
 		return c.writeTo(arg, nil)
 	})
@@ -503,6 +520,47 @@ func (c *Context) writeTo(path string, after func(c *Context) error) error {
 	if after != nil {
 		return after(c)
 	}
+	return nil
+}
+
+// wholeOr returns the command's line range, or every line.
+func wholeOr(c *Context) LineRange {
+	if lr, ok := c.Lines(); ok {
+		return lr
+	}
+	return LineRange{0, lastLine(c.Text())}
+}
+
+// writeLines writes lines of the buffer to another file (:{range}w
+// file). Unlike vim, the buffer's own file never takes part of it: the
+// buffer would count as saved while its file lost the other lines, and
+// a reload would drop them.
+func (c *Context) writeLines(path string, lr LineRange) error {
+	path = c.e.ExpandHome(path)
+	b := c.Buffer()
+	if path == "" || path == b.Path {
+		return errors.New("can't write part of the buffer to its own file")
+	}
+	if c.e.FS == nil {
+		return errors.New("no file access")
+	}
+	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
+		return fmt.Errorf("%s exists (add ! to override)", path)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	t := b.Text()
+	r, err := lineSpanRange(t, lr)
+	if err != nil {
+		return err
+	}
+	if err := c.e.FS.Save(path, func(w io.Writer) error {
+		_, err := io.Copy(w, io.NewSectionReader(t, r.Start, r.End-r.Start))
+		return err
+	}); err != nil {
+		return err
+	}
+	c.Message("%q %d lines written", path, lr.Last-lr.First+1)
 	return nil
 }
 

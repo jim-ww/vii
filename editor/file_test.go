@@ -88,3 +88,50 @@ func TestExitWritesOnlyWhenModified(t *testing.T) {
 		t.Fatal(":x wrote an unmodified buffer")
 	}
 }
+
+func TestWriteLines(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("a\nb\nc\n")}
+	e := openTest(t, fsys, "a.txt")
+	typeKeys(t, e, ":2,3w b.txt<CR>")
+	if string(fsys["b.txt"]) != "b\nc\n" {
+		t.Fatalf(":2,3w b.txt: %q (%s)", fsys["b.txt"], e.Message())
+	}
+	typeKeys(t, e, "Vj:w c.txt<CR>")
+	if string(fsys["c.txt"]) != "a\nb\n" {
+		t.Fatalf(":'<,'>w c.txt: %q (%s)", fsys["c.txt"], e.Message())
+	}
+	typeKeys(t, e, "<Esc>:1w!<CR>")
+	if string(fsys["a.txt"]) != "a\nb\nc\n" || e.Message() == "" {
+		t.Fatalf(":1w! to the own file: %q (%s)", fsys["a.txt"], e.Message())
+	}
+	typeKeys(t, e, ":1w! b.txt<CR>")
+	if string(fsys["b.txt"]) != "a\n" {
+		t.Fatalf(":1w! b.txt: %q", fsys["b.txt"])
+	}
+	typeKeys(t, e, ":%w d.txt<CR>")
+	if string(fsys["d.txt"]) != "a\nb\nc\n" {
+		t.Fatalf(":%%w d.txt: %q", fsys["d.txt"])
+	}
+}
+
+func TestWriteCommand(t *testing.T) {
+	e := openTest(t, memFS{"a.txt": []byte("a\nb\n")}, "a.txt")
+	typeKeys(t, e, ":w !wc<CR>")
+	if e.Message() != ":w !cmd needs the filter package" {
+		t.Fatalf("message %q", e.Message())
+	}
+	var got string
+	e.SetWriteCommand(func(c *Context, cmd string, r Range) error {
+		b, _ := c.Text().Bytes(r.Start, r.End-r.Start)
+		got = cmd + ":" + string(b)
+		return nil
+	})
+	typeKeys(t, e, ":w !wc -l<CR>")
+	if got != "wc -l:a\nb\n" {
+		t.Fatalf("got %q", got)
+	}
+	typeKeys(t, e, ":2w !cat<CR>")
+	if got != "cat:b\n" {
+		t.Fatalf("got %q", got)
+	}
+}
