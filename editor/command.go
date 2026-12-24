@@ -576,22 +576,43 @@ func lineOperator(c *Context, op *Operator) error {
 	return nil
 }
 
+// substitution is a :s command's pattern, replacement and flags.
+type substitution struct{ pat, rep, flags string }
+
+// substituteFlags are the flags :s takes.
+const substituteFlags = "gciIne"
+
 // substitute implements :s/pattern/replacement/flags, with any
 // delimiter. Flags: g every match in a line, i ignoring case, I matching
 // case, n counting matches without replacing, e no error without one, c
-// asking at each match.
+// asking at each match. Without a pattern (":s", ":s g") it repeats the
+// last substitution with the flags given; & keeps the last flags (":s&").
 func substitute(c *Context) error {
-	pat, rep, flags, err := splitSubstitute(c.Args())
-	if err != nil {
-		return err
-	}
-	c.e.lastSubstitute = "s" + c.Args()
-	if pat == "" {
-		pat = c.e.lastPattern
+	var pat, rep, flags string
+	args := strings.TrimSpace(c.Args())
+	if strings.Trim(args, substituteFlags+"&") == "" && !strings.Contains(args[min(1, len(args)):], "&") {
+		last := c.e.lastSub
+		if last == nil {
+			return errors.New("no previous substitute")
+		}
+		pat, rep, flags = last.pat, last.rep, args
+		if rest, ok := strings.CutPrefix(args, "&"); ok {
+			flags = last.flags + rest
+		}
+	} else {
+		var err error
+		if pat, rep, flags, err = splitSubstitute(c.Args()); err != nil {
+			return err
+		}
+		if pat == "" {
+			pat = c.e.lastPattern
+		}
 	}
 	if pat == "" {
 		return errors.New("no previous pattern")
 	}
+	c.e.lastSub = &substitution{pat, rep, flags}
+	var err error
 	var re *pattern
 	switch {
 	case strings.Contains(flags, "I"):
@@ -914,21 +935,18 @@ var (
 	}}
 )
 
+// repeatSubstitute repeats the last substitution on the cursor line
+// without its flags (&), or on every line with them (g&), as in vim.
 func repeatSubstitute(c *Context, all bool) {
-	if c.e.lastSubstitute == "" {
+	if c.e.lastSub == nil {
 		c.Message("no previous substitute")
 		return
 	}
-	line := c.e.lastSubstitute
 	if all {
-		c.Execute("%" + line)
+		c.Execute("%s&")
 		return
 	}
-	// & drops the flags, as in vim.
-	if pat, rep, _, err := splitSubstitute(strings.TrimPrefix(line, "s")); err == nil {
-		line = "s/" + pat + "/" + rep + "/"
-	}
-	c.Execute(line)
+	c.Execute("s")
 }
 
 func installCommands(e *Editor, must func(error)) {

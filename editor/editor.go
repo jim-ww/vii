@@ -186,8 +186,8 @@ type Editor struct {
 	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).
 	forceSave bool
-	// lastSubstitute is the last :s command (for & and g&).
-	lastSubstitute string
+	// lastSub is the last substitution (for :s, & and g&).
+	lastSub *substitution
 	// lastVisual is the visual mode last left (gv).
 	lastVisual *Mode
 	// replaceUndo holds, per cursor, what replace mode overwrote.

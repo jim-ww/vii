@@ -522,3 +522,27 @@ func TestFileNameExpansion(t *testing.T) {
 		t.Error("# without an alternate file: no error")
 	}
 }
+
+func TestSubstituteRepeat(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|a a\na a\n", ":s/a/b/<CR>j:s<CR>", "b a\nb a\n"},
+		{"|a a\na a\n", ":s/a/b/g<CR>j:s<CR>", "b b\nb a\n"},
+		{"|a a\na a\n", ":s/a/b/g<CR>j:s&<CR>", "b b\nb b\n"},
+		{"|a a\na a\n", ":s/a/b/<CR>j:s g<CR>", "b a\nb b\n"},
+		{"|a a\na a\n", ":s/a/b/g<CR>j&", "b b\nb a\n"},
+		{"|a a\na a\n", ":s/a/b/g<CR>g&", "b b\nb b\n"},
+		{"|x/y\nx/y\n", ":s#/#-#<CR>j&", "x-y\nx-y\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.keys, got, tt.want, e.Message())
+		}
+	}
+	e := newEditor(t, "|a\n")
+	typeKeys(t, e, ":s<CR>")
+	if e.Message() != "no previous substitute" {
+		t.Errorf("message %q", e.Message())
+	}
+}
+
