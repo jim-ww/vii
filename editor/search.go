@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 	"regexp/syntax"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
@@ -255,12 +256,38 @@ func searchBackward(t text.Text, re *pattern, from int64) (Range, bool, bool, er
 }
 
 // expandReplacement builds a :s replacement: & is the whole match, \1–\9
-// groups, \n a newline, \& and \\ literal characters.
+// groups, \n a newline, \& and \\ literal characters; \u and \l change
+// the case of the next character, \U and \L of what follows until \E or
+// \e (vim's).
 func expandReplacement(tmpl string, src []byte, m []int) []byte {
 	var out bytes.Buffer
+	var once, mode byte // 'u' or 'l'; 'U' or 'L'
+	write := func(b []byte) {
+		if once == 0 && mode == 0 {
+			out.Write(b)
+			return
+		}
+		for len(b) > 0 {
+			r, n := utf8.DecodeRune(b)
+			switch {
+			case r == utf8.RuneError && n <= 1:
+			case once == 'u' || once == 0 && mode == 'U':
+				r = unicode.ToUpper(r)
+			case once == 'l' || once == 0 && mode == 'L':
+				r = unicode.ToLower(r)
+			}
+			if r == utf8.RuneError && n <= 1 {
+				out.Write(b[:n])
+			} else {
+				out.WriteRune(r)
+			}
+			once = 0
+			b = b[n:]
+		}
+	}
 	group := func(i int) {
 		if 2*i+1 < len(m) && m[2*i] >= 0 {
-			out.Write(src[m[2*i]:m[2*i+1]])
+			write(src[m[2*i]:m[2*i+1]])
 		}
 	}
 	for i := 0; i < len(tmpl); i++ {
@@ -274,14 +301,22 @@ func expandReplacement(tmpl string, src []byte, m []int) []byte {
 			case '0' <= d && d <= '9':
 				group(int(d - '0'))
 			case d == 'n':
-				out.WriteByte('\n')
+				write([]byte{'\n'})
 			case d == 't':
-				out.WriteByte('\t')
+				write([]byte{'\t'})
+			case d == 'u' || d == 'l':
+				once = d
+			case d == 'U' || d == 'L':
+				mode, once = d, 0
+			case d == 'E' || d == 'e':
+				mode, once = 0, 0
 			default:
-				out.WriteByte(d)
+				write([]byte{d})
 			}
 		default:
-			out.WriteByte(c)
+			_, n := utf8.DecodeRuneInString(tmpl[i:])
+			write([]byte(tmpl[i : i+n]))
+			i += n - 1
 		}
 	}
 	return out.Bytes()

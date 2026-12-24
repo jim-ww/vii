@@ -546,3 +546,20 @@ func TestSubstituteRepeat(t *testing.T) {
 	}
 }
 
+func TestSubstituteCase(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|foo bar\n", `:s/\w+/\u&/g<CR>`, "Foo Bar\n"},
+		{"|foo bar\n", `:s/(\w+) (\w+)/\U\1\E \2/<CR>`, "FOO bar\n"},
+		{"|FOO\n", `:s/FOO/\L&/<CR>`, "foo\n"},
+		{"|FOO\n", `:s/FOO/\l&/<CR>`, "fOO\n"},
+		{"|äb\n", `:s/äb/\U&/<CR>`, "ÄB\n"},
+		{"|x\n", `:s/x/\uä/<CR>`, "Ä\n"},
+		{"|ab\n", `:s/ab/\L\uAB/<CR>`, "Ab\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
+		}
+	}
+}
