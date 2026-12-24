@@ -39,7 +39,7 @@ func (l *LSP) first(c *editor.Context, capability func(capabilities) json.RawMes
 func (l *LSP) hover(c *editor.Context) {
 	cs := l.clientsFor(c.Buffer(), func(c capabilities) json.RawMessage { return c.Hover })
 	if len(cs) == 0 {
-		c.Message("no language server for hover")
+		editor.ActionKeyword.Fn(c, 0)
 		return
 	}
 	var try func(i int)
