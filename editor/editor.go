@@ -883,6 +883,23 @@ func (e *Editor) playMacro(reg rune, count int) {
 		e.msg = err.Error()
 		return
 	}
+	if reg == ':' {
+		// @: repeats the last command line.
+		line := string(r.Joined())
+		if line == "" {
+			e.msg = "no previous command line"
+			return
+		}
+		e.lastMacro = reg
+		e.reset()
+		e.failed = false
+		for range max(count, 1) {
+			if e.Execute(line); e.failed {
+				return
+			}
+		}
+		return
+	}
 	keys, err := ParseKeys(string(r.Joined()))
 	if err != nil {
 		e.msg = err.Error()

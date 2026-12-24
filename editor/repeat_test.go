@@ -68,3 +68,15 @@ func TestMacroAppend(t *testing.T) {
 		t.Fatalf("register a = %q", r.Joined())
 	}
 }
+
+func TestRepeatCommandLine(t *testing.T) {
+	e := newEditor(t, "|a\nb\nc\nd")
+	typeKeys(t, e, ":d<CR>@:")
+	if got := formatState(e); got != "|c\nd" {
+		t.Fatalf("after :d @: = %q", got)
+	}
+	typeKeys(t, e, "@@")
+	if got := formatState(e); got != "|d" {
+		t.Fatalf("after @@ = %q", got)
+	}
+}
