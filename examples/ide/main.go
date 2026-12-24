@@ -5,25 +5,30 @@ package main
 
 import (
 	"github.com/jim-ww/vii/app"
+	"github.com/jim-ww/vii/arglist"
 	"github.com/jim-ww/vii/autoreload"
 	"github.com/jim-ww/vii/comment"
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/editorconfig"
+	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/git"
 	"github.com/jim-ww/vii/highlight"
 	"github.com/jim-ww/vii/highlight/chroma"
 	"github.com/jim-ww/vii/highlight/treesitter"
+	"github.com/jim-ww/vii/keywordprg"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/lang/golang"
 	"github.com/jim-ww/vii/lang/nix"
 	"github.com/jim-ww/vii/lang/typescript"
 	"github.com/jim-ww/vii/lang/web"
+	"github.com/jim-ww/vii/loclist"
 	"github.com/jim-ww/vii/options"
 	"github.com/jim-ww/vii/pairs"
 	"github.com/jim-ww/vii/pick"
 	"github.com/jim-ww/vii/session"
 	"github.com/jim-ww/vii/surround"
 	"github.com/jim-ww/vii/undofile"
+	"github.com/jim-ww/vii/vimgrep"
 	"github.com/jim-ww/vii/x/run"
 	"github.com/jim-ww/vii/x/statusline"
 	"github.com/jim-ww/vii/x/yankflash"
@@ -54,6 +59,11 @@ func main() {
 		autoreload.Bundle(),
 		editorconfig.Bundle(),
 		undofile.Bundle(),
+		fold.Config{Method: "treesitter", Level: 99}.Bundle(),
+		keywordprg.Bundle(),
+		arglist.Bundle(),
+		loclist.Bundle(),
+		vimgrep.Bundle(),
 		comment.Bundle(),
 		pairs.Bundle(),
 		surround.Bundle(),

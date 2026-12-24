@@ -85,6 +85,11 @@ let
     autoreload = spec "autoreload" "autoreload" "autoreload.Defaults()" [ ] "reloading files changed by other programs";
     undofile = spec "undofile" "undofile" "undofile.Defaults()" [ ] "undo history kept across sessions";
     editorconfig = spec "editorconfig" "editorconfig" null [ ] ".editorconfig indentation, tab and line widths, trailing whitespace and final newline";
+    fold = spec "fold" "fold" "fold.Defaults()" [ ] "folds (zf, zo, zc, zM, zR…) made by hand or found by indentation, language server or tree-sitter (settings.method, settings.level)";
+    loclist = spec "loclist" "loclist" null [ ] "a location list per window (]l, :lnext, :lopen…)";
+    arglist = spec "arglist" "arglist" null [ ] "the argument list (:args, :next, :argdo…)";
+    vimgrep = spec "vimgrep" "vimgrep" null [ ] ":vimgrep, and :lvimgrep with loclist";
+    keywordprg = spec "keywordprg" "keywordprg" "keywordprg.Defaults()" [ ] "K looks up the word under the cursor with man (settings.program)";
   };
 
   extras = {
@@ -251,8 +256,8 @@ let
       ];
       expr = bundleExpr "highlight.Defaults(highlight.Chain(treesitter.New(), chroma.Engine{}))" cfg.highlight.settings "highlight";
     }
-    # The "treesitter" fold source, used only with foldMethod = "treesitter".
-    ++ lib.optional cfg.highlight.enable {
+    # The "treesitter" fold source, for fold.settings.method = "treesitter".
+    ++ lib.optional (cfg.highlight.enable && cfg.fold.enable) {
       imports = [ "highlight/treesitter" ];
       expr = "treesitter.Folds()";
     }
