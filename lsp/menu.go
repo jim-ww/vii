@@ -92,6 +92,9 @@ func highlightSignature(s string, syntax map[string]editor.Style) []editor.Span 
 			j = min(j+1, len(s))
 			add(s[i:j], syntax["string"])
 			i = j
+		case strings.HasPrefix(s[i:], "//"):
+			add(s[i:], syntax["comment"])
+			i = len(s)
 		case unicode.IsSpace(r):
 			add(" ", editor.Style{})
 			i += n
@@ -126,4 +129,14 @@ func menuItem(it CompletionItem, syntax map[string]editor.Style) editor.ListItem
 		li.Detail = completionKinds[it.Kind]
 	}
 	return li
+}
+
+// codeStyle colors the code lines of an info box.
+func codeStyle(code []bool, syntax map[string]editor.Style) func(int, string) []editor.Span {
+	return func(i int, text string) []editor.Span {
+		if i < len(code) && code[i] {
+			return highlightSignature(text, syntax)
+		}
+		return nil
+	}
 }

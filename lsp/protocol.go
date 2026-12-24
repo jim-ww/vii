@@ -268,31 +268,53 @@ type documentSymbol struct {
 // documentation: MarkupContent, a MarkedString, or an array of them.
 // Code fence lines are dropped; their content stays.
 func markupText(raw json.RawMessage) string {
+	lines, _ := markupDoc(raw)
+	return strings.Join(lines, "\n")
+}
+
+// markupDoc turns hover or documentation content into lines for an info
+// box, and which of them are code.
+func markupDoc(raw json.RawMessage) ([]string, []bool) {
 	if len(raw) == 0 {
-		return ""
+		return nil, nil
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
-		return cleanMarkdown(s)
+		return cleanMarkdownLines(s)
 	}
 	var mc struct {
+		Kind     string `json:"kind"`
 		Value    string `json:"value"`
 		Language string `json:"language"`
 	}
 	if json.Unmarshal(raw, &mc) == nil && mc.Value != "" {
-		return cleanMarkdown(mc.Value)
+		if mc.Language != "" { // a MarkedString: all code
+			lines := strings.Split(strings.TrimSpace(mc.Value), "\n")
+			code := make([]bool, len(lines))
+			for i := range code {
+				code[i] = true
+			}
+			return lines, code
+		}
+		return cleanMarkdownLines(mc.Value)
 	}
 	var many []json.RawMessage
 	if json.Unmarshal(raw, &many) == nil {
-		var parts []string
+		var lines []string
+		var code []bool
 		for _, m := range many {
-			if t := markupText(m); t != "" {
-				parts = append(parts, t)
+			l, c := markupDoc(m)
+			if len(l) == 0 {
+				continue
 			}
+			if len(lines) > 0 {
+				lines, code = append(lines, ""), append(code, false)
+			}
+			lines, code = append(lines, l...), append(code, c...)
 		}
-		return strings.Join(parts, "\n\n")
+		return lines, code
 	}
-	return ""
+	return nil, nil
 }
 
 var (
@@ -306,7 +328,15 @@ var (
 // lines and markup go, links keep their text, rules become a short line.
 // Code inside fences is kept as it is.
 func cleanMarkdown(s string) string {
+	lines, _ := cleanMarkdownLines(s)
+	return strings.Join(lines, "\n")
+}
+
+// cleanMarkdownLines is cleanMarkdown giving lines, and which of them
+// were fenced code.
+func cleanMarkdownLines(s string) ([]string, []bool) {
 	var out []string
+	var code []bool
 	fenced := false
 	for line := range strings.SplitSeq(strings.TrimSpace(s), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -331,8 +361,9 @@ func cleanMarkdown(s string) string {
 			continue // one blank line between paragraphs
 		}
 		out = append(out, line)
+		code = append(code, fenced)
 	}
-	return strings.Join(out, "\n")
+	return out, code
 }
 
 // symbolKinds and completionKinds name LSP kinds briefly.

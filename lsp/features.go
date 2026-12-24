@@ -57,7 +57,8 @@ func (l *LSP) hover(c *editor.Context) {
 				try(i + 1)
 				return
 			}
-			ctx.ShowInfo(&editor.Info{Lines: strings.Split(markupText(h.Contents), "\n")})
+			lines, code := markupDoc(h.Contents)
+			ctx.ShowInfo(&editor.Info{Lines: lines, Style: codeStyle(code, ctx.Editor().Theme.Syntax)})
 		})
 	}
 	try(0)

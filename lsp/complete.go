@@ -63,6 +63,7 @@ func (l *LSP) completion(c *editor.Context, triggered bool) {
 			}
 			items := make([]editor.ListItem, len(all))
 			syntax := ctx.Editor().Theme.Syntax
+			var docCode []bool // which lines of the shown doc are code
 			for i, en := range all {
 				items[i] = menuItem(en.item, syntax)
 				items[i].Value = en
@@ -77,16 +78,24 @@ func (l *LSP) completion(c *editor.Context, triggered bool) {
 				Doc: func(it editor.ListItem) []string {
 					en := it.Value.(entry)
 					var lines []string
+					docCode = docCode[:0]
 					if en.item.Detail != "" {
-						lines = append(lines, en.item.Detail)
+						lines, docCode = append(lines, en.item.Detail), append(docCode, true)
 					}
-					if doc := markupText(en.item.Documentation); doc != "" {
+					if doc, code := markupDoc(en.item.Documentation); len(doc) > 0 {
 						if lines != nil {
-							lines = append(lines, "")
+							lines, docCode = append(lines, ""), append(docCode, false)
 						}
-						lines = append(lines, strings.Split(doc, "\n")...)
+						lines, docCode = append(lines, doc...), append(docCode, code...)
 					}
 					return lines
+				},
+				// Doc runs just before, for the item whose doc is drawn.
+				DocStyle: func(i int, text string) []editor.Span {
+					if i < len(docCode) && docCode[i] {
+						return highlightSignature(text, syntax)
+					}
+					return nil
 				},
 			})
 		})
