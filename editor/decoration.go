@@ -88,6 +88,25 @@ func (b *Buffer) SetDecorations(source string, ds []Decoration) {
 		}
 	}
 	b.decor[source] = stored
+	// Their order by position, found once: marks keep their order
+	// through edits, so the resolved list rarely needs sorting again.
+	order := make([]int, len(ds))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int { return cmpDecoration(ds[i], ds[j]) })
+	if b.decorOrder == nil {
+		b.decorOrder = map[string][]int{}
+	}
+	b.decorOrder[source] = order
+	var longest int64
+	for _, d := range ds {
+		longest = max(longest, d.Range.End-d.Range.Start)
+	}
+	if b.decorReach == nil {
+		b.decorReach = map[string]decorReach{}
+	}
+	b.decorReach[source] = decorReach{longest, b.inserted}
 	delete(b.decorCache, source)
 }
 
@@ -99,6 +118,67 @@ func (b *Buffer) ClearDecorations(source string) {
 	}
 	delete(b.decor, source)
 	delete(b.decorCache, source)
+	delete(b.decorOrder, source)
+	delete(b.decorReach, source)
+}
+
+// decorReach bounds how far before a range a source's decorations can
+// start and still reach into it: the longest at SetDecorations, plus
+// whatever was inserted since (which can only lengthen them that much).
+type decorReach struct {
+	longest  int64
+	inserted int64 // Buffer.inserted at SetDecorations
+}
+
+// visibleStored returns a source's decorations overlapping r, in order:
+// found by binary search over their order by position (which edits keep)
+// and resolved only around r, so typing in a buffer with many
+// decorations doesn't resolve them all per keystroke.
+func (b *Buffer) visibleStored(source string, r Range) []Decoration {
+	reach := b.decorReach[source]
+	back := reach.longest + b.inserted - reach.inserted
+	if back > 64<<10 {
+		// Lengthened too much to bound: all of them, once per change.
+		rd := b.resolved(source)
+		i, _ := slices.BinarySearch(rd.ends, r.Start)
+		var out []Decoration
+		for _, d := range rd.decs[i:] {
+			if d.Range.Start > r.End {
+				break
+			}
+			if d.Range.End >= r.Start {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	stored, order := b.decor[source], b.decorOrder[source]
+	startOf := func(i int) int64 {
+		off, _ := b.marks.Get(stored[order[i]].start)
+		return off
+	}
+	from := r.Start - back
+	lo, hi := 0, len(order)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if startOf(m) < from {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	var out []Decoration
+	for i := lo; i < len(order); i++ {
+		d := b.resolve(stored[order[i]])
+		if d.Range.Start > r.End {
+			break
+		}
+		if d.Range.End >= r.Start {
+			d.Source = source
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // resolvedDecorations is a source's decorations at their positions for
@@ -117,11 +197,13 @@ func (b *Buffer) resolved(source string) *resolvedDecorations {
 	}
 	stored := b.decor[source]
 	rd := &resolvedDecorations{version: b.version, decs: make([]Decoration, len(stored)), ends: make([]int64, len(stored))}
-	for i, s := range stored {
-		rd.decs[i] = b.resolve(s)
+	for i, k := range b.decorOrder[source] {
+		rd.decs[i] = b.resolve(stored[k])
 		rd.decs[i].Source = source
 	}
-	slices.SortStableFunc(rd.decs, cmpDecoration)
+	if !slices.IsSortedFunc(rd.decs, cmpDecoration) { // marks met in an edit
+		slices.SortStableFunc(rd.decs, cmpDecoration)
+	}
 	var m int64 = -1
 	for i, d := range rd.decs {
 		m = max(m, d.Range.End)
@@ -172,19 +254,7 @@ func (e *Editor) visibleDecorations(w *Window, r Range) []Decoration {
 	}
 	slices.Sort(names) // a fixed order for ties
 	for _, name := range names {
-		rd := w.buf.resolved(name)
-		// The first that can reach r, by the running maximum of ends.
-		i, _ := slices.BinarySearch(rd.ends, r.Start)
-		var ds []Decoration
-		for _, d := range rd.decs[i:] {
-			if d.Range.Start > r.End {
-				break
-			}
-			if d.Range.End >= r.Start {
-				ds = append(ds, d)
-			}
-		}
-		add(ds)
+		add(w.buf.visibleStored(name, r))
 	}
 	c := e.ctx()
 	for _, nd := range e.decorators {

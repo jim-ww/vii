@@ -35,6 +35,9 @@ type Buffer struct {
 	onChange    func(old, new text.Text, edits []text.Edit)
 	decor       map[string][]storedDecoration
 	decorCache  map[string]*resolvedDecorations
+	decorOrder  map[string][]int // stored decorations by position
+	decorReach  map[string]decorReach
+	inserted    int64 // bytes inserted over the buffer's life (decoration look-back)
 	diags       map[string][]storedDiagnostic
 	diagStyle   *DiagnosticStyle // the editor's DiagnosticStyle
 	tabWidth    int
@@ -125,6 +128,9 @@ func (b *Buffer) ReplaceMany(cs []Change) {
 	}
 	b.text = b.text.ReplaceAll(tc)
 	b.marks.ApplyBatch(edits)
+	for _, e := range edits {
+		b.inserted += e.Ins
+	}
 	b.version++
 	for i := len(edits) - 1; i >= 0; i-- {
 		b.pending = append(b.pending, edits[i])
@@ -199,6 +205,9 @@ func (b *Buffer) MarkSaved() {
 
 func (b *Buffer) changed(edits ...text.Edit) {
 	b.marks.Apply(edits...)
+	for _, e := range edits {
+		b.inserted += e.Ins
+	}
 	b.version++
 }
 

@@ -240,16 +240,26 @@ func BenchmarkUndo(b *testing.B) {
 // BenchmarkDecorations measures a frame with 10000 pushed decorations
 // spread over a 1MB file.
 func BenchmarkDecorations(b *testing.B) {
-	e := benchEditor(1 << 20)
-	var ds []Decoration
-	for i := range 10000 {
-		off := int64(i) * 100
-		ds = append(ds, Decoration{Kind: Highlight, Range: Range{off, off + 5}, Style: Style{Bold: true}})
-	}
-	e.Window().Buffer().SetDecorations("bench", ds)
-	g := NewGrid(200, 50)
-	for b.Loop() {
-		e.Render(g)
+	for _, typing := range []bool{false, true} {
+		b.Run(map[bool]string{false: "frame", true: "typing"}[typing], func(b *testing.B) {
+			e := benchEditor(1 << 20)
+			var ds []Decoration
+			for i := range 10000 {
+				off := int64(i) * 100
+				ds = append(ds, Decoration{Kind: Highlight, Range: Range{off, off + 5}, Style: Style{Bold: true}})
+			}
+			e.Window().Buffer().SetDecorations("bench", ds)
+			g := NewGrid(200, 50)
+			if typing {
+				feed(e, "i")
+			}
+			for b.Loop() {
+				if typing {
+					e.Handle(keyX)
+				}
+				e.Render(g)
+			}
+		})
 	}
 }
 
