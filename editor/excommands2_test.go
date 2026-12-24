@@ -130,3 +130,12 @@ func TestDoCommands(t *testing.T) {
 		t.Errorf(":cfirst: %d", e.qf.Index)
 	}
 }
+
+func TestQuickfixColumnInCharacter(t *testing.T) {
+	e := openTest(t, memFS{"a.go": []byte("x日本\n")}, "a.go")
+	e.SetQuickfix([]ListItem{{Text: "a", Loc: &Location{Path: "a.go", Line: 1, Col: 3}}})
+	typeKeys(t, e, "]q")
+	if got := formatState(e); got != "x|日本\n" {
+		t.Fatalf("got %q", got)
+	}
+}

@@ -289,15 +289,7 @@ var (
 	// MotionByte goes to byte count of the text, from 1 (go).
 	MotionByte = &Motion{Name: "byte", Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
 		t := c.Text()
-		off := min(int64(max(n, 1)-1), t.Size())
-		// The character holding the byte.
-		for k := 0; k < 3 && off > 0 && off < t.Size() && byteAt(t, off)&0xC0 == 0x80; k++ {
-			off--
-		}
-		if off < t.Size() {
-			off = clusterStart(t, off)
-		}
-		return Pos{normalPos(t, off), -1}, true
+		return Pos{normalPos(t, charStart(t, min(int64(max(n, 1)-1), t.Size()))), -1}, true
 	}}
 	// MotionPercent goes to the line count percent into the text (N%),
 	// or, without a count, to the matching bracket (%).
@@ -346,4 +338,15 @@ func installMotions2(e *Editor, must func(error)) {
 			must(m.Keys.Bind(keys, a))
 		}
 	}
+}
+
+// charStart returns the start of the character holding byte off.
+func charStart(t text.Text, off int64) int64 {
+	for k := 0; k < 3 && off > 0 && off < t.Size() && byteAt(t, off)&0xC0 == 0x80; k++ {
+		off--
+	}
+	if off < t.Size() {
+		off = clusterStart(t, off)
+	}
+	return off
 }

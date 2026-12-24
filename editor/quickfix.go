@@ -42,7 +42,7 @@ func (c *Context) jumpLocation(loc Location) {
 	if loc.Line > 0 {
 		t := b.Text()
 		if start, err := t.LineStart(int64(loc.Line - 1)); err == nil {
-			off = min(start+int64(max(loc.Col-1, 0)), lineEnd(t, start))
+			off = charStart(t, min(start+int64(max(loc.Col-1, 0)), lineEnd(t, start)))
 		}
 	}
 	c.Jump(b, off)
