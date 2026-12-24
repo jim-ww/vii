@@ -133,3 +133,37 @@ func testVimgrep(t *testing.T) {
 		t.Errorf("no match: %q", e.Message())
 	}
 }
+
+func TestLocList(t *testing.T) { synctest.Test(t, testLocList) }
+
+func testLocList(t *testing.T) {
+	fsys := treeFS{memFS{"a.go": []byte("foo\nfoo\n"), "b.go": []byte("x foo\n")}}
+	e := openTest(t, fsys.memFS, "a.go")
+	e.FS = fsys
+	typeKeys(t, e, ":lvimgrep /foo/j *.go<CR>")
+	settle(e)
+	if n := len(e.Window().LocList()); n != 3 || len(e.Quickfix()) != 0 {
+		t.Fatalf("loclist %d, quickfix %d (%s)", n, len(e.Quickfix()), e.Message())
+	}
+	typeKeys(t, e, "]l]l]l")
+	if e.Window().Buffer().Path != "b.go" || cursorOf(e.Window()) != 2 {
+		t.Fatalf("]l: %s %d (%s)", e.Window().Buffer().Path, cursorOf(e.Window()), e.Message())
+	}
+	typeKeys(t, e, ":lfirst<CR>")
+	if e.Message() != "(1 of 3) a.go:1: foo" {
+		t.Fatalf(":lfirst: %q", e.Message())
+	}
+	typeKeys(t, e, ":split<CR>")
+	if len(e.Window().LocList()) != 3 {
+		t.Fatal("split didn't copy the location list")
+	}
+	e.Window().SetLocList(nil)
+	typeKeys(t, e, ":lnext<CR>")
+	if e.Message() != "location list is empty" {
+		t.Fatalf("empty: %q", e.Message())
+	}
+	typeKeys(t, e, "<C-w>w:ll 3<CR>")
+	if e.Window().Buffer().Path != "b.go" {
+		t.Fatalf(":ll 3 in the first window: %s (%s)", e.Window().Buffer().Path, e.Message())
+	}
+}

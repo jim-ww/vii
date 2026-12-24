@@ -266,6 +266,8 @@ func (e *Editor) OpenWindow(b *Buffer) *Window {
 
 func (e *Editor) newWindow(b *Buffer) *Window {
 	nw := NewWindow(b)
+	// A new window starts with a copy of the location list.
+	nw.loc = placeList{slices.Clone(e.win.loc.items), e.win.loc.index}
 	if b == e.win.buf {
 		nw.SetSelections(e.win.Selections(), e.win.primary)
 		nw.top, nw.left = e.win.top, e.win.left

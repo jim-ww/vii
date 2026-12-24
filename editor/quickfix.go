@@ -251,19 +251,30 @@ func errorf(format string, args ...any) error { return fmt.Errorf(format, args..
 func installQuickfix(e *Editor, must func(error)) {
 	must(e.Normal.Keys.Bind("]q", ActionQuickfixNext))
 	must(e.Normal.Keys.Bind("[q", ActionQuickfixPrev))
+	must(e.Normal.Keys.Bind("]l", ActionLocListNext))
+	must(e.Normal.Keys.Bind("[l", ActionLocListPrev))
 	for _, c := range []struct {
 		a     *Action
 		names []string
 	}{
 		{ActionQuickfixList, []string{"copen", "cope", "clist", "cl"}},
 		{ActionQuickfixNext, []string{"cnext", "cn"}},
-		{ActionQuickfixPrev, []string{"cprev", "cp", "cprevious"}},
+		{ActionQuickfixPrev, []string{"cprev", "cp", "cprevious", "cNext", "cN"}},
 		{CmdQuickfixFirst, []string{"cfirst", "cfir", "crewind", "cr"}},
 		{CmdQuickfixLast, []string{"clast", "cla"}},
 		{CmdQuickfixGo, []string{"cc"}},
 		{CmdQuickfixClose, []string{"cclose", "ccl"}},
 		{CmdQuickfixDo, []string{"cdo"}},
 		{CmdQuickfixFileDo, []string{"cfdo"}},
+		{ActionLocListList, []string{"lopen", "lop", "llist", "lli"}},
+		{ActionLocListNext, []string{"lnext", "lne"}},
+		{ActionLocListPrev, []string{"lprevious", "lprev", "lp", "lNext", "lN"}},
+		{CmdLocListFirst, []string{"lfirst", "lfir", "lrewind", "lr"}},
+		{CmdLocListLast, []string{"llast", "lla"}},
+		{CmdLocListGo, []string{"ll"}},
+		{CmdLocListClose, []string{"lclose", "lcl"}},
+		{CmdLocListDo, []string{"ldo"}},
+		{CmdLocListFileDo, []string{"lfdo"}},
 	} {
 		must(e.Command(c.a, c.names...))
 	}
