@@ -287,6 +287,7 @@ let
     lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.wl-clipboard
     ++ lib.concatMap (n: cfg.languages.${n}.tools) (builtins.attrNames enabledLanguages)
     ++ lib.concatMap (n: cfg.${n}.tools) (builtins.attrNames enabledFeatures)
+    ++ lib.concatMap (n: cfg.extras.${n}.tools) (builtins.attrNames enabledExtras)
     ++ cfg.extraPackages;
 
   editor = vii.build {
