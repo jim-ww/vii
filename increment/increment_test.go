@@ -1,6 +1,34 @@
-package editor
+package increment_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/increment"
+	"github.com/jim-ww/vii/internal/vitest"
+)
+
+// state shows the text with | at each cursor.
+func state(e *editor.Editor) string {
+	w := e.Window()
+	s := w.Buffer().Text().String()
+	sels := w.Selections()
+	for i := len(sels) - 1; i >= 0; i-- {
+		h := sels[i].Head
+		s = s[:h] + "|" + s[h:]
+	}
+	return s
+}
+
+// open puts the cursor at the | in in.
+func open(t *testing.T, in string) *editor.Editor {
+	i := strings.Index(in, "|")
+	e := vitest.Open(t, map[string]string{"f": in[:i] + in[i+1:]}, "f", increment.Bundle())
+	w := e.Window()
+	w.SetSelections([]editor.Selection{editor.Cursor(int64(i))}, 0)
+	return e
+}
 
 func TestIncrement(t *testing.T) {
 	tests := []struct{ in, keys, want string }{
@@ -24,9 +52,9 @@ func TestIncrement(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in+" "+tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
+			e := open(t, tt.in)
+			vitest.Keys(t, e, tt.keys)
+			if got := state(e); got != tt.want {
 				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
 			}
 		})
@@ -44,9 +72,9 @@ func TestVisualIncrement(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in+" "+tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want || e.Mode() != e.Normal {
+			e := open(t, tt.in)
+			vitest.Keys(t, e, tt.keys)
+			if got := state(e); got != tt.want || e.Mode() != e.Normal {
 				t.Errorf("%q + %s = %q (%s), want %q", tt.in, tt.keys, got, e.Mode().Name, tt.want)
 			}
 		})
