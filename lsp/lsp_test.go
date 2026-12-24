@@ -159,7 +159,7 @@ func fakeServer() {
 				"textDocumentSync": 1, "hoverProvider": true, "definitionProvider": true,
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "renameProvider": true, "positionEncoding": "utf-8",
-				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"("}},
+				"signatureHelpProvider":   map[string]any{"triggerCharacters": []string{"("}},
 				"workspaceSymbolProvider": true,
 			}})
 		case "vii/doc":

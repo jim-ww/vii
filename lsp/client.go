@@ -300,7 +300,7 @@ func (c *client) initialize(ctx *editor.Context) {
 			"textDocument": map[string]any{
 				"synchronization": map[string]any{"didSave": true, "dynamicRegistration": false},
 				"completion": map[string]any{
-					"completionItem": map[string]any{"snippetSupport": true, "documentationFormat": []string{"markdown", "plaintext"}},
+					"completionItem": map[string]any{"snippetSupport": true, "documentationFormat": []string{"markdown", "plaintext"}, "labelDetailsSupport": true},
 					"contextSupport": true,
 				},
 				"hover":          map[string]any{"contentFormat": []string{"markdown", "plaintext"}},

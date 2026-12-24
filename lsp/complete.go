@@ -62,12 +62,10 @@ func (l *LSP) completion(c *editor.Context, triggered bool) {
 				all = all[:l.cfg.MaxCompletions]
 			}
 			items := make([]editor.ListItem, len(all))
+			syntax := ctx.Editor().Theme.Syntax
 			for i, en := range all {
-				text := en.item.Label
-				if en.item.FilterText != "" {
-					text = en.item.FilterText
-				}
-				items[i] = editor.ListItem{Text: text, Detail: completionKinds[en.item.Kind], Value: en}
+				items[i] = menuItem(en.item, syntax)
+				items[i].Value = en
 			}
 			ctx.ShowMenu(&editor.Menu{
 				Items: items,

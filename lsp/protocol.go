@@ -174,9 +174,13 @@ type CodeAction struct {
 }
 
 type CompletionItem struct {
-	Label               string          `json:"label"`
-	Kind                int             `json:"kind,omitempty"`
-	Detail              string          `json:"detail,omitempty"`
+	Label        string `json:"label"`
+	Kind         int    `json:"kind,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+	LabelDetails *struct {
+		Detail      string `json:"detail,omitempty"`
+		Description string `json:"description,omitempty"`
+	} `json:"labelDetails,omitempty"`
 	Documentation       json.RawMessage `json:"documentation,omitempty"`
 	SortText            string          `json:"sortText,omitempty"`
 	FilterText          string          `json:"filterText,omitempty"`
