@@ -118,19 +118,11 @@ func (b *Buffer) ReplaceMany(cs []Change) {
 		return
 	}
 	old := b.text
-	t := b.text
-	// Last first, so earlier offsets stay valid; in that order the
-	// edits also form a valid sequence for the history.
-	for i := len(cs) - 1; i >= 0; i-- {
-		c := cs[i]
-		if c.Del > 0 {
-			t = t.Delete(c.Off, c.Del)
-		}
-		if len(c.Ins) > 0 {
-			t = t.Insert(c.Off, c.Ins)
-		}
+	tc := make([]text.Change, len(cs))
+	for i, c := range cs {
+		tc[i] = text.Change{Off: c.Off, Del: c.Del, Ins: c.Ins}
 	}
-	b.text = t
+	b.text = b.text.ReplaceAll(tc)
 	b.marks.ApplyBatch(edits)
 	b.version++
 	for i := len(edits) - 1; i >= 0; i-- {

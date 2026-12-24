@@ -13,6 +13,7 @@ type node struct {
 	prio        uint64
 	p           piece
 	size        int64        // bytes in subtree
+	count       int          // pieces in subtree
 	nl          atomic.Int64 // newlines in subtree, -1 if not yet known
 	pnl         atomic.Int64 // newlines in p, -1 if not yet known
 	idx         atomic.Pointer[lineIndex]
@@ -132,6 +133,7 @@ func newNode(p piece) *node {
 func build(l *node, p piece, r *node, prio uint64, pnl int64) *node {
 	n := &node{left: l, right: r, prio: prio, p: p}
 	n.size = l.sz() + p.n + r.sz()
+	n.count = l.cnt() + 1 + r.cnt()
 	if pnl < 0 && p.data != nil {
 		pnl = int64(bytes.Count(p.data, nl))
 	}
@@ -152,6 +154,13 @@ func (n *node) with(l, r *node) *node {
 	c := build(l, n.p, r, n.prio, n.pnl.Load())
 	c.idx.Store(n.idx.Load())
 	return c
+}
+
+func (n *node) cnt() int {
+	if n == nil {
+		return 0
+	}
+	return n.count
 }
 
 func (n *node) sz() int64 {

@@ -345,3 +345,47 @@ func TestBalancedAfterEditingManyPlaces(t *testing.T) {
 	}
 	checkModel(t, tx, model)
 }
+
+// TestReplaceAll checks batches of changes, rebuilt or applied one by
+// one, against a byte slice model.
+func TestReplaceAll(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 9))
+	for round := range 300 {
+		model := []byte(strings.Repeat("abc\ndef ", 50+r.IntN(200)))
+		var tx Text
+		if round%2 == 0 {
+			tx = FromBytes(model)
+		} else {
+			tx = New(&memSource{b: append([]byte(nil), model...)}, int64(1+r.IntN(64)))
+			// Some edits first, so pieces are mixed.
+			tx = tx.Insert(int64(r.IntN(len(model))), []byte("zz"))
+			model = []byte(tx.String())
+		}
+		var cs []Change
+		var off int64
+		for off < int64(len(model)) && len(cs) < 600 {
+			off += int64(r.IntN(6))
+			if off > int64(len(model)) {
+				break
+			}
+			del := min(int64(r.IntN(4)), int64(len(model))-off)
+			if r.IntN(10) == 0 {
+				del = min(int64(r.IntN(200)), int64(len(model))-off) // across pieces
+			}
+			ins := []byte(strings.Repeat("Q", r.IntN(3)))
+			cs = append(cs, Change{off, del, ins})
+			off += del + 1
+		}
+		if r.IntN(4) == 0 {
+			cs = append(cs, Change{int64(len(model)), 0, []byte("END")})
+		}
+		got := tx.ReplaceAll(cs)
+		want := append([]byte(nil), model...)
+		for i := len(cs) - 1; i >= 0; i-- {
+			c := cs[i]
+			want = append(want[:c.Off:c.Off], append(append([]byte(nil), c.Ins...), want[c.Off+c.Del:]...)...)
+		}
+		checkModel(t, got, want)
+		checkModel(t, tx, model) // the old text is untouched
+	}
+}
