@@ -88,18 +88,20 @@ func change(c *editor.Context, r rune, open, close string) {
 	}
 	t := c.Text()
 	var cs []editor.Change
+	seen := map[editor.Range]bool{} // several cursors in one pair change it once
 	for _, s := range c.Window().Selections() {
 		rg, ok := obj.Fn(c, s, 1)
-		if !ok {
+		if !ok || seen[rg] {
 			continue
 		}
+		seen[rg] = true
 		start, end := rg.Start, rg.End
 		olen, clen := int64(1), int64(1)
 		if r == '"' || r == '\'' || r == '`' {
 			start, end = rg.Start-1, rg.End+1 // the inside: widen to the quotes
 		} else {
 			// A pair written with inner spaces loses them too.
-			if b, _ := t.Bytes(start+1, 1); string(b) == " " && hasSpaceBefore(t, end-1) {
+			if b, _ := t.Bytes(start+1, 1); string(b) == " " && hasSpaceBefore(t, end-1) && end-start >= 4 {
 				olen, clen = 2, 2
 			}
 		}
@@ -108,7 +110,18 @@ func change(c *editor.Context, r rune, open, close string) {
 			editor.Change{Off: end - clen, Del: clen, Ins: []byte(close)})
 	}
 	slices.SortFunc(cs, func(a, b editor.Change) int { return cmp.Compare(a.Off, b.Off) })
-	c.Buffer().ReplaceMany(cs)
+	// Pairs partly overlapping others (cursors in crossing pairs) are
+	// left out rather than mangled.
+	var keep []editor.Change
+	var end int64 = -1
+	for _, ch := range cs {
+		if ch.Off < end {
+			continue
+		}
+		keep = append(keep, ch)
+		end = ch.Off + ch.Del
+	}
+	c.Buffer().ReplaceMany(keep)
 }
 
 func hasSpaceBefore(t text.Text, off int64) bool {
