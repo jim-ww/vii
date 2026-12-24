@@ -3,6 +3,7 @@ package editor
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -178,30 +179,70 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 			col += w
 		}
 	}
-	inline := func(off int64) {
-		for _, dc := range decs {
-			if dc.Kind == Inline && dc.Range.Start == off {
-				add(dc.Text, dc.Style, -1)
-			}
+	// The decorations by kind, in their order (start, then priority).
+	// Offsets only grow while a line is laid out, so each kind is walked
+	// forward once instead of searched per cell.
+	var highlights, conceals, inlines []Decoration
+	for _, dc := range decs {
+		switch dc.Kind {
+		case Highlight:
+			highlights = append(highlights, dc)
+		case Conceal:
+			conceals = append(conceals, dc)
+		case Inline:
+			inlines = append(inlines, dc)
 		}
 	}
-	var highlights []Decoration
-	for _, dc := range decs {
-		if dc.Kind == Highlight {
-			highlights = append(highlights, dc)
+	ii := 0
+	inline := func(off int64) {
+		for ii < len(inlines) && inlines[ii].Range.Start < off {
+			ii++
 		}
+		for ii < len(inlines) && inlines[ii].Range.Start == off {
+			add(inlines[ii].Text, inlines[ii].Style, -1)
+			ii++
+		}
+	}
+	ci := 0
+	concealHere := func(off int64) (Decoration, bool) {
+		for ci < len(conceals) && conceals[ci].Range.Start < off {
+			ci++
+		}
+		var found Decoration
+		ok := false
+		for j := ci; j < len(conceals) && conceals[j].Range.Start == off; j++ {
+			found, ok = conceals[j], true // the last has the highest priority
+		}
+		return found, ok
 	}
 	plain := len(highlights) == 0 && len(sels) == 0
+	// The merged highlight style holds from hlFrom until hlUntil, where
+	// a highlight starts or ends.
+	hlFrom, hlUntil := int64(1), int64(0)
+	var hlStyle Style
+	highlightAt := func(off int64) Style {
+		if off >= hlFrom && off < hlUntil {
+			return hlStyle
+		}
+		hlStyle, hlFrom, hlUntil = Style{}, off, int64(math.MaxInt64)
+		for _, dc := range highlights {
+			if dc.Range.Start > off {
+				hlUntil = min(hlUntil, dc.Range.Start)
+				break // sorted by start: none of the rest has begun
+			}
+			if off < dc.Range.End {
+				hlStyle = mergeStyle(hlStyle, dc.Style)
+				hlUntil = min(hlUntil, dc.Range.End)
+			}
+		}
+		return hlStyle
+	}
 	styleAt := func(off int64) Style {
 		var st Style
 		if plain {
 			return st
 		}
-		for _, dc := range highlights {
-			if dc.Range.Start <= off && off < dc.Range.End {
-				st = mergeStyle(st, dc.Style)
-			}
-		}
+		st = highlightAt(off)
 		if off != p.primary && isSelected(sels, off) {
 			st = mergeStyle(st, p.theme.Selection)
 		}
@@ -221,7 +262,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 		inline(off)
 		if conceal {
-			if dc, ok := concealAt(decs, off); ok {
+			if dc, ok := concealHere(off); ok {
 				add(dc.Text, mergeStyle(dc.Style, selStyle(p.theme, sels, off)), -1)
 				next := min(max(dc.Range.End, off+1), end)
 				if next-off > int64(len(b)) {
@@ -291,17 +332,6 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 	}
 	return d
-}
-
-func concealAt(decs []Decoration, off int64) (Decoration, bool) {
-	var found Decoration
-	ok := false
-	for _, d := range decs {
-		if d.Kind == Conceal && d.Range.Start == off && (!ok || d.Priority >= found.Priority) {
-			found, ok = d, true
-		}
-	}
-	return found, ok
 }
 
 func selStyle(th *Theme, sels []Selection, off int64) Style {
