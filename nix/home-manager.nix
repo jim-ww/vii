@@ -31,6 +31,7 @@ let
 
   languages = with pkgs; {
     go = spec "lang/golang" "golang" "golang.Defaults()" [
+      go
       gopls
       golangci-lint
     ] "Go: gopls (gofumpt, organize imports, staticcheck, hints) and golangci-lint";
@@ -93,7 +94,10 @@ let
     statusline = spec "x/statusline" "statusline" "statusline.Defaults()" [ ] "a status line with servers, diagnostic counts and position";
     readline = spec "x/readline" "readline" null [ ] "readline word keys in insert mode";
     run = spec "x/run" "run" "run.Defaults()" [ ] "keys running interactive programs (shell, file manager)";
-    delve = spec "x/delve" "delve" "delve.Defaults()" [ pkgs.delve ] "Go breakpoints, delve and go test keys";
+    delve = spec "x/delve" "delve" "delve.Defaults()" [
+      pkgs.delve
+      pkgs.go
+    ] "Go breakpoints, delve and go test keys";
     markdown = spec "x/markdown" "markdown" "markdown.Defaults()" [ ] "markdown rendered in place";
     filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "filtering text through shell commands (!motion, :range!cmd, :!cmd)";
     tabs = spec "x/tabs" "tabs" "tabs.Defaults()" [ ] "tab pages (:tabnew, gt, gT)";
