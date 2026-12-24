@@ -149,6 +149,7 @@ type Editor struct {
 	macroReg   rune // register being recorded into, 0 if none
 	macroKeys  []Key
 	macroDepth int
+	noremap    int // replaying a :noremap mapping
 	// insertOnce is set while a normal-mode command runs from insert
 	// mode (<C-o>): armed until that key is handled, with the clamped
 	// positions of cursors that were past their line's end.

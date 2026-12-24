@@ -459,36 +459,42 @@ var (
 	})
 	// CmdKeys lists the key bindings of every mode with their sources;
 	// choosing a normal mode binding runs it.
-	CmdKeys = cmd("keys", func(c *Context) error {
-		var items []ListItem
-		e := c.e
-		for _, m := range []*Mode{e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode} {
-			for _, b := range m.Keys.Bindings() {
-				var keys string
-				if m == e.Normal {
-					keys = b.Keys
-				}
-				items = append(items, ListItem{Text: fmt.Sprintf("%-8s %-12s %-24s %s", strings.ToLower(m.Name), b.Keys, b.Name, b.Source), Value: keys})
+	CmdKeys = cmd("keys", keysCommand)
+)
+
+// keysCommand lists every key binding in a picker; Enter runs one.
+func keysCommand(c *Context) error {
+	var items []ListItem
+	e := c.e
+	for _, m := range []*Mode{e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode} {
+		for _, b := range m.Keys.Bindings() {
+			var keys string
+			if m == e.Normal {
+				keys = b.Keys
 			}
+			items = append(items, ListItem{Text: fmt.Sprintf("%-8s %-12s %-24s %s", strings.ToLower(m.Name), b.Keys, b.Name, b.Source), Value: keys})
 		}
-		c.Pick(&Picker{Title: "keys", Items: items, Accept: func(c *Context, it ListItem) {
-			keys, _ := it.Value.(string)
-			if keys == "" {
-				return
+	}
+	c.Pick(&Picker{Title: "keys", Items: items, Accept: func(c *Context, it ListItem) {
+		keys, _ := it.Value.(string)
+		if keys == "" {
+			return
+		}
+		seq, err := ParseKeys(keys)
+		if err != nil {
+			return
+		}
+		// After the key that accepted is done.
+		c.e.post("keys", "", func(c *Context) {
+			for _, k := range seq {
+				c.e.Handle(k)
 			}
-			seq, err := ParseKeys(keys)
-			if err != nil {
-				return
-			}
-			// After the key that accepted is done.
-			c.e.post("keys", "", func(c *Context) {
-				for _, k := range seq {
-					c.e.Handle(k)
-				}
-			})
-		}})
-		return nil
-	})
+		})
+	}})
+	return nil
+}
+
+var (
 	CmdSubstitute = cmd("substitute", func(c *Context) error { return substitute(c) })
 	CmdDelete     = cmd("delete", func(c *Context) error { return lineOperator(c, OpDelete) })
 	CmdYank       = cmd("yank", func(c *Context) error { return lineOperator(c, OpYank) })
@@ -1067,7 +1073,8 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdVNew, "vne", "vnew"))
 	must(e.Command(CmdClose, "clo", "close"))
 	must(e.Command(CmdOnly, "on", "only"))
-	must(e.Command(CmdKeys, "keys", "map"))
+	must(e.Command(CmdKeys, "keys"))
+	installMapCommands(e, must)
 	must(e.Command(CmdAttached, "attached", "info"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdSet, "set", "se", "setlocal", "setl"))

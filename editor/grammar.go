@@ -98,6 +98,9 @@ type keyNode struct {
 	next map[Key]*keyNode
 	b    Binding
 	src  string
+	// shadow is the binding a :map mapping replaced.
+	shadow    Binding
+	shadowSrc string
 }
 
 func (m *Keymap) source() string {
@@ -244,6 +247,9 @@ func (m *Keymap) lookup(seq []Key) (b Binding, prefix bool) {
 		if n = n.next[k]; n == nil {
 			return nil, false
 		}
+	}
+	if n.src == mapSource && m.owner != nil && m.owner.noremap > 0 {
+		return n.shadow, n.shadow == nil && len(n.next) > 0 // a :noremap mapping replaying
 	}
 	return n.b, n.b == nil && len(n.next) > 0
 }
