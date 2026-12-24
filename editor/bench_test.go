@@ -274,3 +274,31 @@ func BenchmarkRenderThemed(b *testing.B) {
 		e.Render(g)
 	}
 }
+
+// BenchmarkCommands measures commands over a whole 1MB file (32k lines),
+// and undoing them.
+func BenchmarkCommands(b *testing.B) {
+	for _, tc := range []struct{ name, keys string }{
+		{"substitute", ":%s/line/LINE/g<CR>"},
+		{"global", ":v/1/d<CR>"},
+		{"indent", "ggVG>"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			for b.Loop() {
+				b.StopTimer()
+				e := benchEditor(1 << 20)
+				b.StartTimer()
+				feed(e, tc.keys)
+				feed(e, "u")
+			}
+		})
+	}
+	b.Run("normal", func(b *testing.B) {
+		for b.Loop() {
+			b.StopTimer()
+			e := benchEditor(1 << 18)
+			b.StartTimer()
+			feed(e, ":%norm A;<CR>")
+		}
+	})
+}
