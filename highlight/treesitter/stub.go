@@ -10,8 +10,18 @@ import (
 	"errors"
 	"unsafe"
 
+	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/highlight"
 )
+
+// Folds adds a "treesitter" fold source that leaves every buffer to
+// indent folds: without cgo there are no parsers.
+func Folds() editor.Package {
+	return editor.PackageFunc("treesitter-folds", func(e *editor.Editor) error {
+		e.AddFoldSource("treesitter", func(_ *editor.Context, _ *editor.Buffer, done func([]editor.FoldRange, bool)) { done(nil, false) })
+		return nil
+	})
+}
 
 // Register does nothing without cgo.
 func Register(string, func() unsafe.Pointer, ...string) {}
