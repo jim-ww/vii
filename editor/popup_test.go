@@ -233,3 +233,13 @@ func TestMenuOnTinyScreen(t *testing.T) {
 		render(e, 20, h)
 	}
 }
+
+func TestPasteIntoPrompt(t *testing.T) {
+	e := newEditor(t, "|abc\n")
+	typeKeys(t, e, ":")
+	e.Handle(Paste{Text: "s/b/X/\n"})
+	typeKeys(t, e, "<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "aXc\n" {
+		t.Fatalf("paste into : went %q", got)
+	}
+}

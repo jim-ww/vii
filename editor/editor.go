@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jim-ww/vii/text"
@@ -392,6 +393,15 @@ func (e *Editor) handleInput(ev Input) {
 	case Key:
 		e.handleKey(ev)
 	case Paste:
+		if p := e.prompt; p != nil && (e.mode == e.Prompt || e.mode == e.PickerMode) {
+			// Into the command line or picker query: one line.
+			text := strings.ReplaceAll(strings.TrimRight(ev.Text, "\n"), "\n", " ")
+			p.insert(text)
+			if e.picker != nil {
+				e.refreshPicker()
+			}
+			return
+		}
 		e.record(ev)
 		e.paste(ev.Text)
 	case Focus:
