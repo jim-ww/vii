@@ -328,26 +328,40 @@ var (
 	// CmdWrite saves the buffer or writes it to a file; with a range
 	// (other than the whole text) it writes those lines. ":w !cmd" sends
 	// them to a command (SetWriteCommand).
-	CmdWrite = cmd("write", func(c *Context) error {
-		if arg := c.Args(); !c.Bang() && strings.HasPrefix(arg, "!") {
-			if c.e.writeCommand == nil {
-				return errors.New(":w !cmd needs the filter package")
-			}
-			r, err := lineSpanRange(c.Text(), wholeOr(c))
-			if err != nil {
-				return err
-			}
-			return c.e.writeCommand(c, strings.TrimSpace(arg[1:]), r)
-		}
-		arg, err := c.FileArg()
+	CmdWrite = cmd("write", writeCommand)
+)
+
+// writeCommand is :w: ":w", ":w file", ":{range}w file", ":w !cmd" and
+// ":w >> file" (appending).
+func writeCommand(c *Context) error {
+	if arg := c.Args(); strings.HasPrefix(arg, ">>") {
+		arg, err := c.e.expandFileName(strings.TrimSpace(arg[2:]), c.Buffer().Path, "")
 		if err != nil {
 			return err
 		}
-		if lr, ok := c.Lines(); ok && (lr.First > 0 || lr.Last < lastLine(c.Text())) {
-			return c.writeLines(arg, lr)
+		return c.appendTo(arg, wholeOr(c))
+	}
+	if arg := c.Args(); !c.Bang() && strings.HasPrefix(arg, "!") {
+		if c.e.writeCommand == nil {
+			return errors.New(":w !cmd needs the filter package")
 		}
-		return c.writeTo(arg, nil)
-	})
+		r, err := lineSpanRange(c.Text(), wholeOr(c))
+		if err != nil {
+			return err
+		}
+		return c.e.writeCommand(c, strings.TrimSpace(arg[1:]), r)
+	}
+	arg, err := c.FileArg()
+	if err != nil {
+		return err
+	}
+	if lr, ok := c.Lines(); ok && (lr.First > 0 || lr.Last < lastLine(c.Text())) {
+		return c.writeLines(arg, lr)
+	}
+	return c.writeTo(arg, nil)
+}
+
+var (
 	// CmdQuit closes the window; the last window quits the editor,
 	// unless a buffer has unsaved changes (override with !).
 	CmdQuit      = cmd("quit", func(c *Context) error { return c.e.quitWindow(c.Bang()) })
@@ -1057,6 +1071,7 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdAttached, "attached", "info"))
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdSet, "set", "se", "setlocal", "setl"))
+	installExCommands2(e, must)
 	e.CompleteArgs(CompleteOptions, "set", "se", "setlocal", "setl")
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))
