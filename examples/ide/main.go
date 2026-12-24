@@ -23,6 +23,7 @@ import (
 	"github.com/jim-ww/vii/pick"
 	"github.com/jim-ww/vii/session"
 	"github.com/jim-ww/vii/surround"
+	"github.com/jim-ww/vii/undofile"
 	"github.com/jim-ww/vii/x/run"
 	"github.com/jim-ww/vii/x/statusline"
 	"github.com/jim-ww/vii/x/yankflash"
@@ -51,6 +52,7 @@ func main() {
 		session.Bundle(),
 		autoreload.Bundle(),
 		editorconfig.Bundle(),
+		undofile.Bundle(),
 		comment.Bundle(),
 		pairs.Bundle(),
 		surround.Bundle(),

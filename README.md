@@ -30,7 +30,7 @@ The root `main.go` is the minimal default. For your own setup, write a `main.go`
 | `lsp`, `format`, `lint` | language server client, external formatters and linters |
 | `pick` | file, grep, buffer and line pickers |
 | `git` | change signs, hunks, blame |
-| `session`, `autoreload`, `editorconfig` | cursor positions and recent files; reloading files changed elsewhere; `.editorconfig` indentation and widths |
+| `session`, `autoreload`, `editorconfig`, `undofile` | cursor positions and recent files; reloading files changed elsewhere; `.editorconfig` indentation and widths; undo history across sessions |
 | `comment`, `pairs`, `surround` | editing helpers |
 | `keys` | binding keys to actions and commands by name |
 | `x/…` | extras: `base16` (themes), `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` (shell, file manager), `delve` (Go breakpoints, debugging, tests), `markdown` (rendering in place), `filter` (`!`, `:\|`, `:r !`, `:w !` through shell commands, `:make`), `tabs` (tab pages) |

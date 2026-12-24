@@ -83,6 +83,7 @@ let
     pairs = spec "pairs" "pairs" null [ ] "auto-closing brackets and quotes";
     surround = spec "surround" "surround" null [ ] "ds, cs and visual S surround";
     autoreload = spec "autoreload" "autoreload" "autoreload.Defaults()" [ ] "reloading files changed by other programs";
+    undofile = spec "undofile" "undofile" "undofile.Defaults()" [ ] "undo history kept across sessions";
     editorconfig = spec "editorconfig" "editorconfig" null [ ] ".editorconfig indentation, tab and line widths, trailing whitespace and final newline";
   };
 
