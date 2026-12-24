@@ -35,7 +35,9 @@ func TestFuzzPackages(t *testing.T) {
 	if n, err := strconv.Atoi(os.Getenv("VII_FUZZ")); err == nil {
 		runs = n
 	}
-	for seed := range runs {
+	first, _ := strconv.Atoi(os.Getenv("VII_FUZZ_SEED")) // to explore new inputs
+	for i := range runs {
+		seed := first + i
 		r := rand.New(rand.NewPCG(uint64(seed), 11))
 		parts := []string{"func f() {", "}", "\n", "\t", "x := \"s\"", " ", "// c", "(a, b)", "日本", "\r\n", "'q'"}
 		var src strings.Builder
