@@ -1083,7 +1083,6 @@ func installCommands(e *Editor, must func(error)) {
 	must(e.Command(CmdSubstitute, "s", "substitute"))
 	must(e.Command(CmdSet, "set", "se", "setlocal", "setl"))
 	installExCommands2(e, must)
-	installVimgrep(e, must)
 	e.CompleteArgs(CompleteOptions, "set", "se", "setlocal", "setl")
 	must(e.Command(CmdDelete, "d", "delete"))
 	must(e.Command(orStructural('y', CmdYank), "y"))

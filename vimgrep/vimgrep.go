@@ -1,4 +1,8 @@
-package editor
+// Package vimgrep adds vim's :vimgrep, searching files for a pattern
+// into the quickfix list in the background, and :lvimgrep, into the
+// window's location list (package loclist). Open buffers are searched as
+// they are, not as saved.
+package vimgrep
 
 import (
 	"bytes"
@@ -8,23 +12,37 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/glob"
+	"github.com/jim-ww/vii/loclist"
 	"github.com/jim-ww/vii/text"
 )
 
-// :vimgrep searches files for a pattern into the quickfix list, in the
-// background. Open buffers are searched as they are, not as saved.
-
 const (
-	maxGrepMatches = 100000
-	maxGrepFile    = 64 << 20
+	maxMatches = 100000
+	maxFile    = 64 << 20
 )
+
+// Bundle installs :vimgrep (:vim) and :lvimgrep (:lv).
+func Bundle() editor.Package {
+	return editor.PackageFunc("vimgrep", func(e *editor.Editor) error {
+		if err := e.Command(cmdVimgrep, "vimgrep", "vim"); err != nil {
+			return err
+		}
+		if err := e.Command(cmdLocVimgrep, "lvimgrep", "lv"); err != nil {
+			return err
+		}
+		e.CompleteArgs(editor.CompleteFiles, "vimgrep", "vim", "lvimgrep", "lv")
+		return nil
+	})
+}
 
 // parseGrepArgs splits ":vimgrep /pat/gj files" (or "pat files") into the
 // pattern, its flags and the file patterns.
 func parseGrepArgs(arg string) (pat, flags string, files []string, err error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
-		return "", "", nil, errorf("usage: vimgrep /pattern/[g][j] files")
+		return "", "", nil, fmt.Errorf("usage: vimgrep /pattern/[g][j] files")
 	}
 	r := arg[0]
 	if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= 0x80 {
@@ -43,7 +61,7 @@ func parseGrepArgs(arg string) (pat, flags string, files []string, err error) {
 		}
 	}
 	if end < 0 {
-		return "", "", nil, errorf("missing %c after the pattern", r)
+		return "", "", nil, fmt.Errorf("missing %c after the pattern", r)
 	}
 	pat = strings.ReplaceAll(arg[1:end], `\`+string(r), string(r))
 	rest := arg[end+1:]
@@ -55,11 +73,11 @@ func parseGrepArgs(arg string) (pat, flags string, files []string, err error) {
 }
 
 // grepText appends the matches of re in data, from path, to items.
-func grepText(items []ListItem, re *regexp.Regexp, path string, data []byte, all bool) []ListItem {
+func grepText(items []editor.ListItem, re *regexp.Regexp, path string, data []byte, all bool) []editor.ListItem {
 	if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
 		return items // binary
 	}
-	for n := 1; len(data) > 0 && len(items) < maxGrepMatches; n++ {
+	for n := 1; len(data) > 0 && len(items) < maxMatches; n++ {
 		line := data
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
 			line, data = data[:i], data[i+1:]
@@ -74,72 +92,76 @@ func grepText(items []ListItem, re *regexp.Regexp, path string, data []byte, all
 			ms = [][]int{m}
 		}
 		for _, m := range ms {
-			items = append(items, ListItem{
+			items = append(items, editor.ListItem{
 				Text: fmt.Sprintf("%s:%d: %s", path, n, strings.TrimSpace(string(line))),
-				Loc:  &Location{Path: path, Line: n, Col: m[0] + 1},
+				Loc:  &editor.Location{Path: path, Line: n, Col: m[0] + 1},
 			})
 		}
 	}
 	return items
 }
 
-// CmdVimgrep searches files into the quickfix list and goes to the first
+// cmdVimgrep searches files into the quickfix list and goes to the first
 // match, unless the j flag is given; g lists every match of a line.
-var CmdVimgrep = cmd("vimgrep", func(c *Context) error {
-	return c.vimgrep(func(c *Context, items []ListItem, jump bool) {
-		c.e.SetQuickfix(items)
+var cmdVimgrep = editor.NewCommand("vimgrep", func(c *editor.Context) error {
+	return search(c, func(c *editor.Context, items []editor.ListItem, jump bool) {
+		c.Editor().SetQuickfix(items)
 		if jump {
-			quickfixKind.goTo(c, 0)
+			editor.QuickfixCommands.GoTo(c, 0)
 		} else {
 			c.Message("%d matches in the quickfix list", len(items))
 		}
 	})
 })
 
-// vimgrep runs a :vimgrep search and gives its matches to done.
-func (c *Context) vimgrep(done func(c *Context, items []ListItem, jump bool)) error {
-	e := c.e
+// cmdLocVimgrep is :vimgrep into the window's location list.
+var cmdLocVimgrep = editor.NewCommand("lvimgrep", func(c *editor.Context) error {
+	w := c.Window()
+	return search(c, func(c *editor.Context, items []editor.ListItem, jump bool) {
+		loclist.Set(w, items)
+		if jump && c.Window() == w {
+			loclist.Commands.GoTo(c, 0)
+		} else {
+			c.Message("%d matches in the location list", len(items))
+		}
+	})
+})
+
+// search runs a :vimgrep search and gives its matches to done.
+func search(c *editor.Context, done func(c *editor.Context, items []editor.ListItem, jump bool)) error {
+	e := c.Editor()
 	pat, flags, files, err := parseGrepArgs(c.Args())
 	if err != nil {
 		return err
 	}
-	if pat == "" {
-		pat = e.lastPattern
-	}
-	if pat == "" {
-		return errorf("no previous pattern")
-	}
 	if len(files) == 0 {
-		return errorf("no files to search")
+		return fmt.Errorf("no files to search")
 	}
-	if e.IgnoreCase && !(e.SmartCase && hasUpper(pat)) {
-		pat = "(?i)" + pat
-	}
-	re, err := regexp.Compile(pat)
+	re, err := e.SearchRegexp(pat)
 	if err != nil {
 		return err
 	}
 	if e.FS == nil {
-		return errorf("no file access")
+		return fmt.Errorf("no file access")
 	}
 	for i, f := range files {
 		files[i] = e.ExpandHome(f)
 	}
 	fsys := e.FS
 	open := map[string]text.Text{}
-	for _, b := range e.buffers {
+	for _, b := range e.Buffers() {
 		if b.Path != "" {
 			open[b.Path] = b.Text()
 		}
 	}
 	all, jump := strings.Contains(flags, "g"), !strings.Contains(flags, "j")
-	Go(c, TaskOptions{Name: "vimgrep", Source: "vimgrep", Key: "vimgrep", Timeout: -1},
-		func(ctx context.Context, _ text.Text) ([]ListItem, error) {
-			var items []ListItem
+	editor.Go(c, editor.TaskOptions{Name: "vimgrep", Source: "vimgrep", Key: "vimgrep", Timeout: -1},
+		func(ctx context.Context, _ text.Text) ([]editor.ListItem, error) {
+			var items []editor.ListItem
 			seen := map[string]bool{}
 			for _, f := range files {
-				for _, path := range globFS(fsys, f) {
-					if seen[path] || len(items) >= maxGrepMatches {
+				for _, path := range glob.Expand(fsys, f) {
+					if seen[path] || len(items) >= maxMatches {
 						continue
 					}
 					seen[path] = true
@@ -154,7 +176,7 @@ func (c *Context) vimgrep(done func(c *Context, items []ListItem, jump bool)) er
 						if err != nil {
 							continue
 						}
-						if src.Size() <= maxGrepFile {
+						if src.Size() <= maxFile {
 							data, _ = io.ReadAll(io.NewSectionReader(src, 0, src.Size()))
 						}
 						src.Close()
@@ -164,7 +186,7 @@ func (c *Context) vimgrep(done func(c *Context, items []ListItem, jump bool)) er
 			}
 			return items, nil
 		},
-		func(c *Context, items []ListItem, err error) {
+		func(c *editor.Context, items []editor.ListItem, err error) {
 			switch {
 			case err != nil:
 				c.Message("vimgrep: %v", err)
@@ -175,9 +197,4 @@ func (c *Context) vimgrep(done func(c *Context, items []ListItem, jump bool)) er
 			}
 		})
 	return nil
-}
-
-func installVimgrep(e *Editor, must func(error)) {
-	must(e.Command(CmdVimgrep, "vimgrep", "vim"))
-	e.CompleteArgs(CompleteFiles, "vimgrep", "vim")
 }
