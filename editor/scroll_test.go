@@ -132,3 +132,32 @@ func TestScrollOffWrapped(t *testing.T) {
 		t.Errorf("top %d row %d, want 10 row 0", w.top, w.topRow)
 	}
 }
+
+func TestSideScrollOff(t *testing.T) {
+	e := newEditor(t, "|"+strings.Repeat("abcdefghij", 5))
+	e.Wrap, e.Gutter, e.SideScrollOff = false, nil, 3
+	render(e, 20, 5)
+	typeKeys(t, e, "16l")
+	render(e, 20, 5)
+	if w := e.Window(); w.left != 0 {
+		t.Fatalf("left %d at column 16, want 0", w.left)
+	}
+	typeKeys(t, e, "l")
+	render(e, 20, 5)
+	if w := e.Window(); w.left != 1 {
+		t.Fatalf("left %d at column 17, want 1 (3 columns kept right)", w.left)
+	}
+	typeKeys(t, e, "$")
+	render(e, 20, 5)
+	typeKeys(t, e, "10h")
+	render(e, 20, 5)
+	// $ at column 49 scrolled to 33; column 39 is still 3 columns in.
+	if w := e.Window(); w.left != 33 {
+		t.Fatalf("left %d at column 39 coming from the end, want 33", w.left)
+	}
+	typeKeys(t, e, "8h")
+	render(e, 20, 5)
+	if w := e.Window(); w.left != 28 {
+		t.Fatalf("left %d at column 31, want 28", w.left)
+	}
+}

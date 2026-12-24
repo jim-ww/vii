@@ -28,8 +28,9 @@ type Config struct {
 	// (breakindent).
 	Wrap, WrapWords, BreakIndent bool
 	// ScrollOff is how many lines stay visible above and below the
-	// cursor (scrolloff).
-	ScrollOff int
+	// cursor (scrolloff); SideScrollOff how many columns left and right
+	// of it when lines aren't wrapped (sidescrolloff).
+	ScrollOff, SideScrollOff int
 	// Indent is one level of indentation in files whose indentation
 	// is neither detected nor set by their language.
 	Indent string
@@ -79,7 +80,7 @@ func (cfg Config) Bundle() editor.Package {
 		e.IgnoreCase, e.SmartCase = cfg.IgnoreCase, cfg.SmartCase
 		e.TabMarker = cfg.TabMarker
 		e.Wrap, e.WrapWords, e.BreakIndent = cfg.Wrap, cfg.WrapWords, cfg.BreakIndent
-		e.ScrollOff = max(cfg.ScrollOff, 0)
+		e.ScrollOff, e.SideScrollOff = max(cfg.ScrollOff, 0), max(cfg.SideScrollOff, 0)
 		if cfg.Indent != "" {
 			e.Indent = cfg.Indent
 		}

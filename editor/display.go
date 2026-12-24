@@ -660,12 +660,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		if ls, le, ok := lineBounds(cur.line); ok {
 			start := segAt(t, ls, le, cur.seg)
 			if head-start > fastColumnMin && !widthDecorations(decs, start, head) {
-				x := textWidth(t, start, head, p.tabWidth)
-				if x < w.left {
-					w.left = x
-				} else if x >= w.left+textW {
-					w.left = x - textW + 1
-				}
+				w.followColumn(textWidth(t, start, head, p.tabWidth), textW, e.SideScrollOff)
 				curFast = true
 			}
 		}
@@ -730,12 +725,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	case curFast: // scrolled to the counted column above
 	case !e.Wrap:
 		if _, x, ok := lay(cur).find(head); ok {
-			x += lay(cur).startCol
-			if x < w.left {
-				w.left = x
-			} else if x >= w.left+textW {
-				w.left = x - textW + 1
-			}
+			w.followColumn(x+lay(cur).startCol, textW, e.SideScrollOff)
 		}
 	default:
 		w.left = 0
@@ -865,6 +855,17 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int
 		g.set(x0+x, y, c.s, c.w, c.st)
 	}
 	return col
+}
+
+// followColumn scrolls horizontally so column x is visible in width
+// columns, with so columns on either side (vim's sidescrolloff).
+func (w *Window) followColumn(x, width, so int) {
+	so = min(max(so, 0), (width-1)/2)
+	if x-so < w.left {
+		w.left = max(x-so, 0)
+	} else if x+so >= w.left+width {
+		w.left = x + so - width + 1
+	}
 }
 
 // ensureVisible scrolls so the row with head (in display segment cur)
