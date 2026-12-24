@@ -46,7 +46,25 @@ type Window struct {
 
 	alt  *Buffer // alternate buffer (<C-^>)
 	loc  placeList
+	vars map[any]any // package values (Var)
 	rect Rect // screen area at the last render, including the status line
+}
+
+// Var returns the value a package keeps in w under key, or nil.
+func (w *Window) Var(key any) any { return w.vars[key] }
+
+// SetVar keeps a package's value in w under key; nil removes it. A window
+// split from w starts with the same values, so they should not be changed
+// in place.
+func (w *Window) SetVar(key, v any) {
+	if v == nil {
+		delete(w.vars, key)
+		return
+	}
+	if w.vars == nil {
+		w.vars = map[any]any{}
+	}
+	w.vars[key] = v
 }
 
 // view is a window's state in a buffer, kept by the buffer while it is
