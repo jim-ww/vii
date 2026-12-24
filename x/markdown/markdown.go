@@ -358,15 +358,77 @@ func (tb *table) measureRow(row string) {
 	}
 }
 
+// fit shrinks column widths so a row of them, with its borders, takes at
+// most avail columns: the widest columns are cut to a common width, and
+// none goes below a few columns.
+func fit(widths []int, avail int) []int {
+	const least = 3
+	avail -= 3*len(widths) + 1 // "│ " before each cell, " " after, and the last "│"
+	sum := 0
+	for _, w := range widths {
+		sum += w
+	}
+	if sum <= avail {
+		return widths
+	}
+	// The largest cap c with sum(min(w, c)) <= avail.
+	lo, hi := least, slices.Max(widths)
+	for lo < hi {
+		c := (lo + hi + 1) / 2
+		n := 0
+		for _, w := range widths {
+			n += min(w, c)
+		}
+		if n <= avail {
+			lo = c
+		} else {
+			hi = c - 1
+		}
+	}
+	out := make([]int, len(widths))
+	used := 0
+	for i, w := range widths {
+		out[i] = max(min(w, lo), min(w, least))
+		used += out[i]
+	}
+	// Hand what's left to the cut columns, left to right.
+	for i, w := range widths {
+		if used >= avail {
+			break
+		}
+		if w > out[i] {
+			out[i]++
+			used++
+		}
+	}
+	return out
+}
+
+// truncate cuts s to width w, ending it with an ellipsis.
+func truncate(s string, w int) string {
+	var out strings.Builder
+	at := 0
+	g := uniseg.NewGraphemes(s)
+	for g.Next() {
+		cw := g.Width()
+		if at+cw > w-1 {
+			break
+		}
+		out.WriteString(g.Str())
+		at += cw
+	}
+	return strings.TrimRight(out.String(), " ") + "…"
+}
+
 // renderRow draws a table row's pipes as box lines and pads its cells
-// to the column widths.
-func renderRow(s string, ls, le int64, header bool, tb *table, style func(string) editor.Style,
+// to the column widths; cells wider than theirs are cut.
+func renderRow(s string, ls, le int64, header bool, tb *table, widths []int, style func(string) editor.Style,
 	conceal func(int64, int64, string, editor.Style), high func(int64, int64, editor.Style)) {
 	border := style("comment")
 	if isDelim(s) {
 		var out strings.Builder
 		out.WriteString(s[:strings.IndexByte(s, '|')])
-		for i, w := range tb.widths {
+		for i, w := range widths {
 			if i == 0 {
 				out.WriteString("├")
 			} else {
@@ -383,14 +445,29 @@ func renderRow(s string, ls, le int64, header bool, tb *table, style func(string
 		return
 	}
 	at := func(i int) int64 { return ls + int64(i) }
+	// cut returns cell i cut to its column, if it doesn't fit.
+	cut := func(i int) (string, bool) {
+		c := s[rs[i][0]:rs[i][1]]
+		if i < len(widths) && shownWidth(c) > widths[i] {
+			return truncate(shown(c), widths[i]), true
+		}
+		return "", false
+	}
+	// cellW is the width cell i takes.
+	cellW := func(i int) int {
+		if c, ok := cut(i); ok {
+			return uniseg.StringWidth(c)
+		}
+		return shownWidth(s[rs[i][0]:rs[i][1]])
+	}
 	// Each conceal covers a pipe with the blanks around it.
 	// left is the padding a cell gets before its text (right and centered
 	// columns), drawn by the conceal before it.
 	left := func(i int) string {
-		if i >= len(tb.widths) || i >= len(tb.align) || tb.align[i] == 'l' {
+		if i >= len(widths) || i >= len(tb.align) || tb.align[i] == 'l' {
 			return ""
 		}
-		free := max(tb.widths[i]-shownWidth((s[rs[i][0]:rs[i][1]])), 0)
+		free := max(widths[i]-cellW(i), 0)
 		if tb.align[i] == 'c' {
 			free /= 2
 		}
@@ -398,16 +475,24 @@ func renderRow(s string, ls, le int64, header bool, tb *table, style func(string
 	}
 	conceal(at(strings.IndexByte(s, '|')), at(rs[0][0]), "│ "+left(0), border)
 	for i, r := range rs {
+		var st editor.Style
 		if header {
-			high(at(r[0]), at(r[1]), editor.Style{Bold: true})
+			st.Bold = true
 		}
-		inline(s[:r[1]], r[0], ls, style, conceal, high)
+		if c, ok := cut(i); ok {
+			conceal(at(r[0]), at(r[1]), c, st)
+		} else {
+			if header {
+				high(at(r[0]), at(r[1]), st)
+			}
+			inline(s[:r[1]], r[0], ls, style, conceal, high)
+		}
 		if i == len(rs)-1 && !closed {
 			return
 		}
 		pad := " "
-		if i < len(tb.widths) {
-			pad = strings.Repeat(" ", max(tb.widths[i]-shownWidth((s[r[0]:r[1]]))-len(left(i)), 0)+1)
+		if i < len(widths) {
+			pad = strings.Repeat(" ", max(widths[i]-cellW(i)-len(left(i)), 0)+1)
 		}
 		if i == len(rs)-1 {
 			conceal(at(r[1]), le, pad+"│", border)
@@ -461,21 +546,24 @@ func (lc *lineCache) render(c *editor.Context, t text.Text, vis editor.Range, f 
 		b, _ := t.Bytes(ls, le-ls)
 		s := string(b)
 		tb := f.tables[line]
+		var widths []int
 		if tb != nil && isRow(s) {
 			tb.measure(t)
+			indent := uniseg.StringWidth(s[:strings.IndexByte(s, '|')])
+			widths = fit(tb.widths, width-indent)
 		} else {
 			tb = nil
 		}
 		key.Reset()
 		fmt.Fprintf(&key, "%d %d %v", f.kind(line), width, tb != nil && line == tb.header)
 		if tb != nil {
-			fmt.Fprintf(&key, " %v %s", tb.widths, tb.align)
+			fmt.Fprintf(&key, " %v %s", widths, tb.align)
 		}
 		key.WriteByte(0)
 		key.WriteString(s)
 		decs, ok := lc.m[key.String()]
 		if !ok {
-			decs = renderLine(s, f.kind(line), tb, tb != nil && line == tb.header, width, style)
+			decs = renderLine(s, f.kind(line), tb, widths, tb != nil && line == tb.header, width, style)
 			lc.m[key.String()] = decs
 		}
 		for _, d := range decs {
@@ -488,7 +576,7 @@ func (lc *lineCache) render(c *editor.Context, t text.Text, vis editor.Range, f 
 }
 
 // renderLine returns the decorations of one line, at offsets within it.
-func renderLine(s string, kind uint8, tb *table, header bool, width int, style func(string) editor.Style) []editor.Decoration {
+func renderLine(s string, kind uint8, tb *table, widths []int, header bool, width int, style func(string) editor.Style) []editor.Decoration {
 	var ds []editor.Decoration
 	conceal := func(start, end int64, s string, st editor.Style) {
 		ds = append(ds, editor.Decoration{Kind: editor.Conceal, Range: editor.Range{Start: start, End: end}, Text: s, Style: st, Priority: 50})
@@ -510,7 +598,7 @@ func renderLine(s string, kind uint8, tb *table, header bool, width int, style f
 		conceal(ls, le, label+strings.Repeat("─", fill), style("comment"))
 		return ds
 	case tb != nil:
-		renderRow(s, ls, le, header, tb, style, conceal, high)
+		renderRow(s, ls, le, header, tb, widths, style, conceal, high)
 		return ds
 	case ruleRe.MatchString(s):
 		conceal(ls, le, strings.Repeat("─", max(width-1, 1)), style("comment"))

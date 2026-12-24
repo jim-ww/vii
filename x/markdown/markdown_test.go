@@ -60,6 +60,31 @@ func TestTable(t *testing.T) {
 	}
 }
 
+// TestWideTable checks a table wider than the window has its widest
+// columns cut to fit, so its rows don't wrap.
+func TestWideTable(t *testing.T) {
+	src := "x\n| a | b |\n|---|---|\n| short | a very long cell that would never fit |\n| **bold text here** | c |\n"
+	e := editor.New(editor.NewBuffer("a.md", text.FromBytes([]byte(src))))
+	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	g := editor.NewGrid(24, 6)
+	e.Render(g)
+	rows := strings.Split(g.String(), "\n")
+	want := []string{
+		"x",
+		"│ a         │ b        │",
+		"├───────────┼──────────┤",
+		"│ short     │ a very…  │",
+		"│ bold tex… │ c        │",
+	}
+	for i, w := range want {
+		if got := strings.TrimRight(rows[i], " "); got != w {
+			t.Errorf("row %d: %q, want %q", i, got, w)
+		}
+	}
+}
+
 // TestStructureFollowsEdits checks the kept scan stays right through
 // edits that change fences and tables and ones that don't.
 func TestStructureFollowsEdits(t *testing.T) {
