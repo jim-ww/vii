@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -21,7 +22,7 @@ var fuzzTokens = strings.Fields(`h j k l w b e W B E 0 ^ $ gg G H M L % f( t) F"
 	:sort<CR> :m0<CR> :m$<CR> :t.<CR> :j<CR> :2,3j!<CR> :><CR> :%<lt><CR> :norm dw<CR> :%norm .<CR> :%s/a/b/gc<CR> y n a é 日 \t`)
 
 func fuzzText(r *rand.Rand) string {
-	parts := []string{"abc", " ", "\n", "\t", "(x)", "\"q\"", "日本", "é", "\r\n", "  ", "foo bar", "\n\n", "{", "}"}
+	parts := []string{"abc", " ", "\n", "\t", "(x)", "\"q\"", "日本", "é", "\r\n", "  ", "foo bar", "\n\n", "{", "}", "\xff", "\xe6\x9c", "\xac"}
 	var b strings.Builder
 	for range r.IntN(40) {
 		b.WriteString(parts[r.IntN(len(parts))])
@@ -83,6 +84,9 @@ func TestFuzzKeys(t *testing.T) {
 				}
 				e.Render(g)
 				checkInvariants(t, e, fmt.Sprintf("seed %d text %q keys %q", seed, src, strings.Join(keys, "")))
+				if utf8.ValidString(src) && !utf8.Valid(mustAll(e.Window().Buffer().Text())) {
+					t.Fatalf("seed %d: valid text became invalid UTF-8\ntext %q\nkeys %q", seed, src, strings.Join(keys, ""))
+				}
 				if e.Quitting() {
 					return
 				}
@@ -114,3 +118,8 @@ var fuzzRuns = func() int {
 	}
 	return 3000
 }()
+
+func mustAll(t text.Text) []byte {
+	b, _ := t.Bytes(0, t.Size())
+	return b
+}

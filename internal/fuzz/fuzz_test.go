@@ -56,6 +56,9 @@ func TestFuzzPackages(t *testing.T) {
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
+					if os.Getenv("VII_FUZZ_STACK") != "" {
+						panic(p)
+					}
 					t.Fatalf("seed %d: panic %v\ntext %q\nkeys %q", seed, p, src.String(), strings.Join(ks, " "))
 				}
 			}()
