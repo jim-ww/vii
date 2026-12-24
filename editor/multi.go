@@ -487,6 +487,7 @@ func expandEscapes(s string) string {
 }
 
 func installMulti(e *Editor, must func(error)) {
+	installMulti2(e, must)
 	must(e.Normal.Keys.Bind("<C-n>", ActionSelectWord))
 	for _, m := range []*Mode{e.Visual, e.VisualLine} {
 		must(m.Keys.Bind("<C-n>", ActionSelectNext))
