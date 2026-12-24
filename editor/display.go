@@ -543,8 +543,9 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		visEnd = t.Size()
 	}
 	visEnd = min(visEnd, visStart+int64(r.H+1)*LongLine)
-	if cur.line >= w.top {
-		visEnd = max(visEnd, min(head+LongLine, t.Size()))
+	if cur.line >= w.top && head >= visEnd {
+		// The cursor's long line runs past the lines counted.
+		visEnd = min(head+LongLine, t.Size())
 	}
 	decs := e.visibleDecorations(w, Range{visStart, visEnd})
 	cursorLines := map[int64]bool{}
