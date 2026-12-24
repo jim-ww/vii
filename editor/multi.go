@@ -410,6 +410,11 @@ func exOnLines(c *Context, ranges []Range, line string) error {
 	t := b.Text()
 	for _, r := range ranges {
 		l, _ := t.LineOf(r.Start)
+		if b := byteAt(t, r.Start); (b == '\n' || b == '\r') && r.End == t.Size() && r.End > r.Start+1 {
+			// A last line without a final break: its range starts with
+			// the break before it.
+			l, _ = t.LineOf(r.End - 1)
+		}
 		start, _ := t.LineStart(l)
 		end := t.Size()
 		if next, err := t.LineStart(l + 1); err == nil {

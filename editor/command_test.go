@@ -465,3 +465,22 @@ func TestNormalManyLines(t *testing.T) {
 		t.Fatal("undo didn't restore the text")
 	}
 }
+
+// TestMoveLastLineWithoutBreak moves and copies lines around a last line
+// without a final break, with \n and \r\n line ends.
+func TestMoveLastLineWithoutBreak(t *testing.T) {
+	for _, tt := range []struct{ in, cmd, want string }{
+		{"|a\nb日本", ":g/^/m0<CR>", "b日本\na"},
+		{"|a\nb\nc", ":g/^/m0<CR>", "c\nb\na"},
+		{"|a\r\nb\r\nc", ":g/^/m0<CR>", "c\r\nb\r\na"},
+		{"|a\r\nb\r\nc", ":1m$<CR>", "b\r\nc\r\na"},
+		{"|a\r\nb\r\nc", ":$t0<CR>", "c\r\na\r\nb\r\nc"},
+		{"|a\r\nb\r\nc", ":1t$<CR>", "a\r\nb\r\nc\r\na"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.cmd)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q", tt.in, tt.cmd, got, tt.want)
+		}
+	}
+}

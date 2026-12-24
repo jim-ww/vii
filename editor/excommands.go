@@ -244,9 +244,18 @@ func lineBlock(t text.Text, first, last int64) (string, Range, error) {
 	}
 	s := string(b)
 	if !strings.HasSuffix(s, "\n") {
-		s += "\n"
+		s += string(textBreak(t))
 	}
 	return s, Range{start, end}, nil
+}
+
+// textBreak returns the line break the text uses: that of its first
+// line, "\n" if it has none.
+func textBreak(t text.Text) []byte {
+	if end := lineEnd(t, 0); end < t.Size() {
+		return lineBreak(t, end)
+	}
+	return []byte("\n")
 }
 
 // destination parses the address after :m or :t: the lines go below it
@@ -273,7 +282,9 @@ func insertLinesAt(b *Buffer, at int64, block string) int64 {
 	if err != nil || !lineExists(t, at) {
 		off = t.Size()
 		if off > 0 && byteAt(t, off-1) != '\n' {
-			block = "\n" + strings.TrimSuffix(block, "\n")
+			// After an unterminated last line: the break goes before.
+			br := string(textBreak(t))
+			block = br + strings.TrimSuffix(strings.TrimSuffix(block, "\n"), "\r")
 		}
 	}
 	b.Insert(off, []byte(block))
@@ -321,7 +332,7 @@ var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 	// Delete first, then insert where the destination is now.
 	del := rg
 	if rg.End == t.Size() && rg.Start > 0 && !strings.HasSuffix(string(mustBytes(t, rg)), "\n") {
-		del.Start-- // the last line: take the break before it instead
+		del.Start = lineEnd(t, rg.Start-1) // the last line: take the break before it instead
 	}
 	b.Delete(del.Start, del.End-del.Start)
 	if at > r.Last {
