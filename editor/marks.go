@@ -1,13 +1,80 @@
 package editor
 
 import (
+	"fmt"
+
 	"github.com/jim-ww/vii/text"
 )
 
 // Named marks and the jumplist.
 //
-// Marks a–z belong to a buffer. Special marks: ` and ' (position before
-// the last jump), . (last change), < and > (last visual selection).
+// Marks a–z belong to a buffer, A–Z to the editor (file marks: going to
+// one opens its file). Special marks: ` and ' (position before the last
+// jump), . (last change), < and > (last visual selection).
+
+// fileMark is a mark A–Z: a mark in an open buffer, or a file position
+// once the buffer is closed.
+type fileMark struct {
+	buf       *Buffer
+	mark      text.Mark
+	path      string
+	line, col int64
+}
+
+// setFileMark sets file mark name at off in b.
+func (e *Editor) setFileMark(name rune, b *Buffer, off int64) {
+	if e.fileMarks == nil {
+		e.fileMarks = make(map[rune]*fileMark)
+	}
+	if old := e.fileMarks[name]; old != nil && old.buf != nil {
+		old.buf.marks.Remove(old.mark)
+	}
+	e.fileMarks[name] = &fileMark{buf: b, mark: b.marks.Add(off, text.Right), path: b.Path}
+}
+
+// closeFileMarks turns the file marks in b into file positions.
+func (e *Editor) closeFileMarks(b *Buffer) {
+	t := b.Text()
+	for name, m := range e.fileMarks {
+		if m.buf != b {
+			continue
+		}
+		off, _ := b.marks.Get(m.mark)
+		b.marks.Remove(m.mark)
+		if b.Path == "" {
+			delete(e.fileMarks, name)
+			continue
+		}
+		line, _ := t.LineOf(off)
+		start, _ := t.LineStart(line)
+		*m = fileMark{path: b.Path, line: line, col: off - start}
+	}
+}
+
+// fileMark returns the buffer and position of file mark name, opening
+// its file if it was closed.
+func (e *Editor) fileMark(name rune) (*Buffer, int64, error) {
+	m := e.fileMarks[name]
+	if m == nil {
+		return nil, 0, fmt.Errorf("mark not set: %c", name)
+	}
+	if m.buf != nil {
+		off, _ := m.buf.marks.Get(m.mark)
+		return m.buf, off, nil
+	}
+	b, err := e.OpenFile(m.path)
+	if err != nil {
+		return nil, 0, err
+	}
+	t := b.Text()
+	start, err := t.LineStart(m.line)
+	if err != nil {
+		start = lineStart(t, t.Size())
+	}
+	off := min(start+m.col, lineEnd(t, start))
+	e.setFileMark(name, b, off)
+	return b, off, nil
+}
 
 // setMark sets a named mark at off.
 func (b *Buffer) setMark(name rune, off int64) {
@@ -34,7 +101,7 @@ func (b *Buffer) mark(name rune) (int64, bool) {
 }
 
 func validMark(r rune) bool {
-	return 'a' <= r && r <= 'z' || r == '`' || r == '\'' || r == '.' || r == '<' || r == '>' || r == '^'
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '`' || r == '\'' || r == '.' || r == '<' || r == '>' || r == '^'
 }
 
 // jump is a jumplist entry.
@@ -100,15 +167,19 @@ func (w *Window) jumpBy(n int) bool {
 }
 
 var (
-	// ActionSetMark sets mark {a-z} at the primary cursor.
+	// ActionSetMark sets mark {a-zA-Z} at the primary cursor.
 	ActionSetMark = &Action{Name: "set-mark", Arg: true, NoRepeat: true, Fn: func(c *Context, _ int) {
 		r := c.Arg()
-		if !('a' <= r && r <= 'z') {
-			c.Message("invalid mark %c", r)
-			return
-		}
 		w := c.Window()
-		c.Buffer().setMark(r, w.Selections()[w.primary].Head)
+		head := w.Selections()[w.primary].Head
+		switch {
+		case 'a' <= r && r <= 'z':
+			c.Buffer().setMark(r, head)
+		case 'A' <= r && r <= 'Z':
+			c.e.setFileMark(r, c.Buffer(), head)
+		default:
+			c.Message("invalid mark %c", r)
+		}
 	}}
 	MotionMark     = markMotion("goto-mark", false)
 	MotionMarkLine = markMotion("goto-mark-line", true)
@@ -134,10 +205,33 @@ func markMotion(name string, linewise bool) *Motion {
 			c.Message("invalid mark %c", r)
 			return p, false
 		}
-		off, ok := c.Buffer().mark(r)
-		if !ok {
-			c.Message("mark not set: %c", r)
-			return p, false
+		var off int64
+		if 'A' <= r && r <= 'Z' {
+			b, o, err := c.e.fileMark(r)
+			if err != nil {
+				c.Message("%v", err)
+				return p, false
+			}
+			if b != c.Buffer() {
+				// Another file: go there, as a jump of its own.
+				if c.e.op != nil || c.e.visual() {
+					c.Message("mark %c is in another file", r)
+					return p, false
+				}
+				if linewise {
+					o = firstNonBlank(b.Text(), o)
+				}
+				c.Jump(b, o)
+				return p, false
+			}
+			off = o
+		} else {
+			o, ok := c.Buffer().mark(r)
+			if !ok {
+				c.Message("mark not set: %c", r)
+				return p, false
+			}
+			off = o
 		}
 		t := c.Text()
 		off = min(off, t.Size())

@@ -89,6 +89,23 @@ var CmdMarks = cmd("marks", func(c *Context) error {
 		text, _ := t.Bytes(start, min(lineEnd(t, start)-start, 200))
 		lines = append(lines, fmt.Sprintf(" %c %6d %4d %s", name, line+1, off-start, oneLine(string(text), 60)))
 	}
+	var files []rune
+	for name := range c.e.fileMarks {
+		files = append(files, name)
+	}
+	slices.Sort(files)
+	for _, name := range files {
+		m := c.e.fileMarks[name]
+		line, col, path := m.line, m.col, m.path
+		if m.buf != nil {
+			mt := m.buf.Text()
+			off, _ := m.buf.marks.Get(m.mark)
+			line, _ = mt.LineOf(off)
+			start, _ := mt.LineStart(line)
+			col, path = off-start, m.buf.DisplayName()
+		}
+		lines = append(lines, fmt.Sprintf(" %c %6d %4d %s", name, line+1, col, path))
+	}
 	if len(lines) == 1 {
 		return errorf("no marks set")
 	}

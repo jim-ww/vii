@@ -135,3 +135,30 @@ func TestWriteCommand(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestFileMarks(t *testing.T) {
+	fsys := memFS{"a.txt": []byte("a1\na2\n"), "b.txt": []byte("b1\n  b2\n")}
+	e := openTest(t, fsys, "a.txt")
+	typeKeys(t, e, "jlmA:e b.txt<CR>jmB")
+	typeKeys(t, e, "`A")
+	if b := e.Window().Buffer(); b.Path != "a.txt" || formatState(e) != "a1\na|2\n" {
+		t.Fatalf("`A: %s %q (%s)", b.Path, formatState(e), e.Message())
+	}
+	typeKeys(t, e, "'B")
+	if b := e.Window().Buffer(); b.Path != "b.txt" || formatState(e) != "b1\n  |b2\n" {
+		t.Fatalf("'B: %s %q (%s)", b.Path, formatState(e), e.Message())
+	}
+	typeKeys(t, e, "d`A")
+	if e.Message() != "mark A is in another file" || e.Window().Buffer().Text().String() != "b1\n  b2\n" {
+		t.Fatalf("d`A: %q (%s)", e.Window().Buffer().Text().String(), e.Message())
+	}
+	// Closed buffers keep their file marks as positions.
+	typeKeys(t, e, ":bd a.txt<CR>`A")
+	if b := e.Window().Buffer(); b.Path != "a.txt" || formatState(e) != "a1\na|2\n" {
+		t.Fatalf("`A after :bd: %s %q (%s)", b.Path, formatState(e), e.Message())
+	}
+	typeKeys(t, e, "`C")
+	if e.Message() != "mark not set: C" {
+		t.Fatalf("`C: %s", e.Message())
+	}
+}

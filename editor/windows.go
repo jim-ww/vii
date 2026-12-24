@@ -341,6 +341,7 @@ func (e *Editor) CloseBuffer(b *Buffer, force bool) error {
 		w.alt = nil
 	}
 	e.cancelBufferTasks(b)
+	e.closeFileMarks(b)
 	b.dropView()
 	b.Close()
 	e.emit(BufferClosed{b})

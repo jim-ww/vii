@@ -134,6 +134,7 @@ type Editor struct {
 	macroReg   rune // register being recorded into, 0 if none
 	macroKeys  []Key
 	macroDepth int
+	fileMarks  map[rune]*fileMark // A–Z
 	// tooDeep stops every macro, @: and :normal running once one of
 	// them recursed too deep, until the next key typed.
 	tooDeep   bool
@@ -637,8 +638,9 @@ func (e *Editor) totalCount() int {
 func (e *Editor) move(c *Context, m *Motion) {
 	sels := e.win.Selections()
 	from := sels[e.win.primary].Head
+	buf := e.win.buf
 	defer func() {
-		if to := e.win.Selections()[e.win.primary].Head; m.Jump && to != from {
+		if to := e.win.Selections()[e.win.primary].Head; m.Jump && to != from && e.win.buf == buf {
 			e.win.pushJump(from)
 		}
 	}()
@@ -648,6 +650,9 @@ func (e *Editor) move(c *Context, m *Motion) {
 	for i, s := range sels {
 		out[i], cols[i] = s, -1
 		p, ok := m.Fn(c, Pos{s.Head, e.win.col(i)}, max(c.Count, 1))
+		if e.win.buf != buf {
+			return // the motion went to another buffer (a file mark)
+		}
 		if ok {
 			out[i], cols[i] = Cursor(p.Off), p.Col
 			if e.visual() {
