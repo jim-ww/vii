@@ -54,6 +54,9 @@ type (
 		Ranges   []Range
 		Linewise bool
 	}
+	// CommandDone: a command typed in normal, visual or insert mode
+	// finished; Motion is the motion it moved by, if any.
+	CommandDone struct{ Motion *Motion }
 )
 
 func (BufferOpened) editorEvent()    {}
@@ -68,6 +71,7 @@ func (Closing) editorEvent()         {}
 func (FocusGained) editorEvent()     {}
 func (LanguageChanged) editorEvent() {}
 func (Yanked) editorEvent()          {}
+func (CommandDone) editorEvent()     {}
 
 // Close tells packages the editor is shutting down (they save state and
 // stop servers) and releases the buffers' files. Call it once, after the

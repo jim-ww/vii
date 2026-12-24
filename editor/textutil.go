@@ -309,7 +309,10 @@ func atColumn(t text.Text, start int64, col, tw int) int64 {
 	return end
 }
 
-// firstNonBlank returns the first non-blank offset in the line containing off.
+// FirstNonBlank returns the first non-blank offset in the line
+// containing off.
+func FirstNonBlank(t text.Text, off int64) int64 { return firstNonBlank(t, off) }
+
 func firstNonBlank(t text.Text, off int64) int64 {
 	pos, end := lineStart(t, off), lineEnd(t, off)
 	for pos < end {

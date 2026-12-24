@@ -27,7 +27,7 @@ func TestFindFolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []editor.FoldRange{{First: 2, Last: 6}, {First: 3, Last: 5}}
+	want := []editor.LineRange{{First: 2, Last: 6}, {First: 3, Last: 5}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("folds %v, want %v", got, want)
 	}

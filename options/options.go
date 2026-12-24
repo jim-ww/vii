@@ -38,11 +38,6 @@ type Config struct {
 	// Indent is one level of indentation in files whose indentation
 	// is neither detected nor set by their language.
 	Indent string
-	// FoldMethod is where folds come from: "manual" (zf), "indent", or
-	// "lsp" or "treesitter" with those packages; FoldLevel is the depth
-	// past which found folds start closed (foldlevel).
-	FoldMethod string
-	FoldLevel  int
 	// MessageLine reserves the bottom row for messages and the prompt;
 	// without it they cover the status line while shown.
 	MessageLine bool
@@ -93,10 +88,6 @@ func (cfg Config) Bundle() editor.Package {
 		if cfg.Indent != "" {
 			e.Indent = cfg.Indent
 		}
-		if cfg.FoldMethod != "" {
-			e.FoldMethod = cfg.FoldMethod
-		}
-		e.FoldLevel = max(cfg.FoldLevel, 0)
 		e.MessageLine = cfg.MessageLine
 		e.TextWidth = max(cfg.TextWidth, 0)
 		ds := &e.DiagnosticStyle

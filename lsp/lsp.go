@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
@@ -151,7 +152,7 @@ func install(e *editor.Editor, cfg Config) error {
 	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints, startErr: map[string]error{}}
 	e.Shared(sharedKey{}, func() any { return l })
 	e.Subscribe(l.event)
-	e.AddFoldSource("lsp", l.folds)
+	fold.AddSource(e, "lsp", l.folds)
 	return l.bind(e)
 }
 
@@ -288,7 +289,7 @@ func (l *LSP) open(c *client, b *editor.Buffer) {
 		l.requestHints(b)
 	}
 	if has(c.caps.FoldingRange) {
-		l.e.RefreshFolds(b)
+		fold.Refresh(l.e, b)
 	}
 }
 

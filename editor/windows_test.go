@@ -196,7 +196,9 @@ func TestEvents(t *testing.T) {
 	e := openTest(t, fsys, "a")
 	var got []string
 	e.Subscribe(func(_ *Context, ev Event) {
-		got = append(got, strings.TrimPrefix(fmt.Sprintf("%T", ev), "editor."))
+		if _, ok := ev.(CommandDone); !ok {
+			got = append(got, strings.TrimPrefix(fmt.Sprintf("%T", ev), "editor."))
+		}
 	})
 	typeKeys(t, e, ":e b<CR>:sp<CR><C-w>c:bd<CR>")
 	want := "BufferOpened BufferShown WindowOpened FocusChanged WindowClosed FocusChanged BufferShown BufferClosed"

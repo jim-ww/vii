@@ -762,7 +762,7 @@ func unitsToByte(s string, units int, enc encoding) int {
 }
 
 // folds is the "lsp" fold source: the first server's folding ranges.
-func (l *LSP) folds(_ *editor.Context, b *editor.Buffer, done func([]editor.FoldRange, bool)) {
+func (l *LSP) folds(_ *editor.Context, b *editor.Buffer, done func([]editor.LineRange, bool)) {
 	cs := l.clientsFor(b, func(c capabilities) json.RawMessage { return c.FoldingRange })
 	if len(cs) == 0 {
 		done(nil, false)
@@ -779,9 +779,9 @@ func (l *LSP) folds(_ *editor.Context, b *editor.Buffer, done func([]editor.Fold
 				done(nil, false)
 				return
 			}
-			out := make([]editor.FoldRange, 0, len(rs))
+			out := make([]editor.LineRange, 0, len(rs))
 			for _, r := range rs {
-				out = append(out, editor.FoldRange{First: r.StartLine, Last: r.EndLine})
+				out = append(out, editor.LineRange{First: r.StartLine, Last: r.EndLine})
 			}
 			done(out, true)
 		})

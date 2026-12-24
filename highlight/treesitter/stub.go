@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/highlight"
 )
 
@@ -18,7 +19,7 @@ import (
 // indent folds: without cgo there are no parsers.
 func Folds() editor.Package {
 	return editor.PackageFunc("treesitter-folds", func(e *editor.Editor) error {
-		e.AddFoldSource("treesitter", func(_ *editor.Context, _ *editor.Buffer, done func([]editor.FoldRange, bool)) { done(nil, false) })
+		fold.AddSource(e, "treesitter", func(_ *editor.Context, _ *editor.Buffer, done func([]editor.LineRange, bool)) { done(nil, false) })
 		return nil
 	})
 }

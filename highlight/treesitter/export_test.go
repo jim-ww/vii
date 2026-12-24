@@ -16,6 +16,6 @@ func FoldQuery(lang string) (bool, error) {
 }
 
 // FindFolds returns the folds of src in lang.
-func FindFolds(lang, src string) ([]editor.FoldRange, error) {
+func FindFolds(lang, src string) ([]editor.LineRange, error) {
 	return findFolds(context.Background(), foldsFor(lang), text.FromBytes([]byte(src)))
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/text"
@@ -300,15 +301,15 @@ func TestFakeServer(t *testing.T) {
 	wait(t, e, "cleared diagnostics", func() bool { return !strings.Contains(l.Status(b), "E:") })
 
 	// Folds from the server.
-	e.FoldMethod = "lsp"
-	e.RefreshFolds(b)
+	if err := e.Use(fold.Config{Method: "lsp"}.Bundle()); err != nil {
+		t.Fatal(err)
+	}
 	wait(t, e, "lsp folds", func() bool {
 		g := editor.NewGrid(40, 8)
 		e.Render(g)
 		return strings.Contains(g.String(), "··· 2 lines")
 	})
-	press(t, e, "zR")
-	e.FoldMethod = ""
+	press(t, e, ":set fdm=manual<CR>zR")
 
 	// Hover.
 	press(t, e, "ggK")

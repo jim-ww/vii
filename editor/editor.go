@@ -108,14 +108,6 @@ type Editor struct {
 	// Program, if set, returns a function running argv on the terminal,
 	// for Context.RunInteractive.
 	Program func(argv []string) func() error
-	// FoldMethod is where folds come from (vim's foldmethod): "manual"
-	// (or empty) for zf, "indent", or a fold source a package added
-	// ("lsp", "treesitter"), which falls back to indent where it can't
-	// serve a buffer.
-	FoldMethod string
-	// FoldLevel is the depth past which folds found for a buffer start
-	// closed (foldlevel): 0 closes all, a large number none.
-	FoldLevel int
 	// TopBar, if set, draws a row above the windows (a tab line).
 	TopBar Bar
 	// CloseLastWindow, if set, is called when :q closes the layout's
@@ -227,9 +219,8 @@ type Editor struct {
 	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	qf            PlaceList
-	foldSources   map[string]FoldSource
 	settings      []setOption // added by packages (AddSetting)
-	lastMotion    *Motion     // the motion of the command being finished
+	lastMotion    *Motion     // the motion of the command being finished (CommandDone)
 	// area is the windows' screen area at the last render.
 	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).
@@ -882,7 +873,9 @@ func (e *Editor) finish() {
 		e.block = false
 	}
 	e.trackTyped()
-	e.adjustFolds()
+	m := e.lastMotion
+	e.lastMotion = nil
+	e.emit(CommandDone{m})
 	if e.inserting() {
 		e.recPrefix = max(e.recPrefix, prefix)
 		return
@@ -1285,6 +1278,12 @@ func (c *Context) SetMode(m *Mode) { c.e.mode = m }
 // Editor returns the editor, for the rare binding that needs more than
 // the context provides.
 func (c *Context) Editor() *Editor { return c.e }
+
+// Fail shows err and fails the command, stopping a macro running it.
+func (c *Context) Fail(err error) {
+	c.Message("%v", err)
+	c.e.failed = true
+}
 
 // Message shows a message in the status line.
 func (c *Context) Message(format string, args ...any) {

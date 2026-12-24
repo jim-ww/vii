@@ -12,6 +12,7 @@ import (
 	ts "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -71,12 +72,12 @@ func foldsFor(lang string) *foldGrammar {
 // query fall back to indent folds.
 func Folds() editor.Package {
 	return editor.PackageFunc("treesitter-folds", func(e *editor.Editor) error {
-		e.AddFoldSource("treesitter", foldSource)
+		fold.AddSource(e, "treesitter", foldSource)
 		return nil
 	})
 }
 
-func foldSource(c *editor.Context, b *editor.Buffer, done func([]editor.FoldRange, bool)) {
+func foldSource(c *editor.Context, b *editor.Buffer, done func([]editor.LineRange, bool)) {
 	l := b.Language()
 	if l == nil {
 		done(nil, false)
@@ -91,8 +92,8 @@ func foldSource(c *editor.Context, b *editor.Buffer, done func([]editor.FoldRang
 		return
 	}
 	editor.Go(c, editor.TaskOptions{Name: "tree-sitter folds", Source: "treesitter-folds", Buffer: b, Key: "treesitter-folds", Policy: editor.DiscardIfChanged},
-		func(ctx context.Context, t text.Text) ([]editor.FoldRange, error) { return findFolds(ctx, g, t) },
-		func(c *editor.Context, ranges []editor.FoldRange, err error) {
+		func(ctx context.Context, t text.Text) ([]editor.LineRange, error) { return findFolds(ctx, g, t) },
+		func(c *editor.Context, ranges []editor.LineRange, err error) {
 			if err != nil {
 				done(nil, false)
 				return
@@ -102,7 +103,7 @@ func foldSource(c *editor.Context, b *editor.Buffer, done func([]editor.FoldRang
 }
 
 // findFolds parses t and returns the lines of the nodes captured.
-func findFolds(ctx context.Context, g *foldGrammar, t text.Text) ([]editor.FoldRange, error) {
+func findFolds(ctx context.Context, g *foldGrammar, t text.Text) ([]editor.LineRange, error) {
 	parser := ts.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(g.lang); err != nil {
@@ -125,8 +126,8 @@ func findFolds(ctx context.Context, g *foldGrammar, t text.Text) ([]editor.FoldR
 	qc := ts.NewQueryCursor()
 	defer qc.Close()
 	captures := qc.Captures(g.query, tree.RootNode(), src)
-	seen := map[editor.FoldRange]bool{}
-	var out []editor.FoldRange
+	seen := map[editor.LineRange]bool{}
+	var out []editor.LineRange
 	for n := 0; ; n++ {
 		m, idx := captures.Next()
 		if m == nil {
@@ -141,7 +142,7 @@ func findFolds(ctx context.Context, g *foldGrammar, t text.Text) ([]editor.FoldR
 		if end.Column == 0 && end.Row > first.Row {
 			last-- // ends at the start of the next line
 		}
-		r := editor.FoldRange{First: int64(first.Row), Last: last}
+		r := editor.LineRange{First: int64(first.Row), Last: last}
 		if r.Last > r.First && !seen[r] {
 			seen[r] = true
 			out = append(out, r)

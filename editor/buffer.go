@@ -36,8 +36,8 @@ type Buffer struct {
 	// position in it.
 	changes   []text.Mark
 	changeIdx int
-	folds     foldState
-	saved     *view // the last window's view, while hidden
+	hidden    func() *HiddenLines // SetHidden
+	saved     *view               // the last window's view, while hidden
 	// Indent is the buffer's indentation unit: detected from its
 	// content, else its language's, else the editor's.
 	Indent      string
