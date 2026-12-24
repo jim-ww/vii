@@ -12,16 +12,26 @@ func (w *Window) height() int64 {
 	return 24
 }
 
-// followCursor scrolls vertically so the primary cursor is visible.
-func (w *Window) followCursor() {
-	line, err := w.buf.Text().LineOf(w.Selections()[w.primary].Head)
+// scrollOff returns the lines kept visible around the cursor
+// (Editor.ScrollOff), at most half the window.
+func (w *Window) scrollOff(so int) int64 {
+	return min(int64(max(so, 0)), (w.height()-1)/2)
+}
+
+// followCursor scrolls vertically so the primary cursor is visible with
+// so lines around it.
+func (w *Window) followCursor(so int) {
+	t := w.buf.Text()
+	line, err := t.LineOf(w.Selections()[w.primary].Head)
 	if err != nil {
 		return
 	}
-	if line < w.top {
-		w.top, w.topSeg, w.topRow = line, 0, 0
-	} else if line >= w.top+w.height() {
-		w.top, w.topSeg, w.topRow = line-w.height()+1, 0, 0
+	off := w.scrollOff(so)
+	below := min(off, max(lastLineBefore(t, line+off)-line, 0))
+	if line-off < w.top {
+		w.top, w.topSeg, w.topRow = max(line-off, 0), 0, 0
+	} else if line+below >= w.top+w.height() {
+		w.top, w.topSeg, w.topRow = line+below-w.height()+1, 0, 0
 	}
 }
 
@@ -29,11 +39,21 @@ func (w *Window) followCursor() {
 // screen; with moveCursors they move by n lines too (<C-d>, <C-f>).
 func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 	w := e.win
-	w.followCursor()
+	w.followCursor(e.ScrollOff)
 	t := c.Text()
 	last := lastLineBefore(t, w.top+n+w.height())
 	top := min(max(w.top+n, 0), max(last-w.height()+1, 0))
 	bottom := min(top+w.height()-1, last)
+	// Cursors stay ScrollOff lines from the edges, except at the ends
+	// of the text.
+	off := w.scrollOff(e.ScrollOff)
+	lo, hi := top, bottom
+	if top > 0 {
+		lo = top + off
+	}
+	if lineExists(t, bottom+1) {
+		hi = bottom - off
+	}
 	sels := w.Selections()
 	cols := make([]int, len(sels))
 	for i, s := range sels {
@@ -46,7 +66,7 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 		if moveCursors {
 			target += n
 		}
-		target = min(max(target, top), bottom)
+		target = min(max(target, lo), hi)
 		if target == line {
 			continue
 		}
@@ -76,7 +96,8 @@ func placeLine(name string, num, den int64) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
 		w := c.Window()
 		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
-		w.top, w.topSeg, w.topRow = max(line-(w.height()-1)*num/den, 0), 0, 0
+		off := w.scrollOff(c.e.ScrollOff)
+		w.top, w.topSeg, w.topRow = max(line-off-(w.height()-1-2*off)*num/den, 0), 0, 0
 	}}
 }
 
@@ -84,17 +105,27 @@ func placeLine(name string, num, den int64) *Action {
 func screenLine(name string, which int) *Motion {
 	return &Motion{Name: name, Linewise: true, Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
 		w := c.Window()
-		w.followCursor()
+		w.followCursor(c.e.ScrollOff)
 		t := c.Text()
 		last := lastLineBefore(t, w.top+w.height()-1)
+		// H and L stop ScrollOff lines from the edges, except at the
+		// ends of the text.
+		off := w.scrollOff(c.e.ScrollOff)
+		lo, hi := w.top, last
+		if w.top > 0 {
+			lo = min(w.top+off, last)
+		}
+		if lineExists(t, last+1) {
+			hi = max(last-off, lo)
+		}
 		var line int64
 		switch which {
 		case 0:
-			line = min(w.top+int64(n-1), last)
+			line = min(max(w.top+int64(n-1), lo), hi)
 		case 1:
 			line = w.top + (last-w.top)/2
 		case 2:
-			line = max(last-int64(n-1), w.top)
+			line = max(min(last-int64(n-1), hi), lo)
 		}
 		start, err := t.LineStart(line)
 		if err != nil {

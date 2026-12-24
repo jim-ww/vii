@@ -60,6 +60,7 @@ func TestFuzzKeys(t *testing.T) {
 		src := fuzzText(r)
 		e := New(NewBuffer("f.go", text.FromBytes([]byte(src))))
 		e.MessageLine = true
+		e.ScrollOff = int(seed % 4)
 		g := NewGrid(30, 8)
 		var keys []string
 		func() {

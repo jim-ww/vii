@@ -56,3 +56,79 @@ func TestScrolling(t *testing.T) {
 		})
 	}
 }
+
+func TestScrollOff(t *testing.T) {
+	tests := []struct {
+		keys      string
+		top, line int64
+	}{
+		{"7j", 0, 7},
+		{"8j", 1, 8}, // 2 lines kept below
+		{"20j k", 13, 19},
+		{"20j 8k", 10, 12}, // 2 lines kept above
+		{"G", 90, 99},      // not past the end
+		{"Gk", 90, 98},
+		{"<C-e>", 1, 3},
+		{"20j 9<C-y>", 4, 11},
+		{"H", 0, 0}, // at the start
+		{"<C-e>H", 1, 3},
+		{"L", 0, 7},
+		{"GH", 90, 92},
+		{"GL", 90, 99},
+		{"50Gzt", 47, 49},
+		{"50Gzb", 42, 49},
+		{"50Gzz", 45, 49},
+	}
+	for _, tt := range tests {
+		t.Run(tt.keys, func(t *testing.T) {
+			e := newEditor(t, "|"+lines100())
+			e.ScrollOff = 2
+			render(e, 20, 12) // 10 text rows
+			for _, k := range strings.Fields(tt.keys) {
+				typeKeys(t, e, k)
+				render(e, 20, 12)
+			}
+			if top := e.Window().top; top != tt.top {
+				t.Errorf("top %d, want %d", top, tt.top)
+			}
+			if l := cursorLine(e); l != tt.line {
+				t.Errorf("cursor line %d, want %d", l, tt.line)
+			}
+		})
+	}
+}
+
+func TestScrollOffWrapped(t *testing.T) {
+	// Lines 0-19, line 10 wrapping to 3 rows in a 10-column text area.
+	var b strings.Builder
+	for i := range 20 {
+		if i == 10 {
+			b.WriteString(strings.Repeat("x", 25) + "\n")
+			continue
+		}
+		fmt.Fprintf(&b, "%d\n", i)
+	}
+	e := newEditor(t, "|"+b.String())
+	e.ScrollOff = 2
+	e.Gutter = nil
+	render(e, 10, 7) // 5 text rows
+	typeKeys(t, e, "8j")
+	render(e, 10, 7)
+	// Line 8 with rows of lines 9 and 10 below it.
+	w := e.Window()
+	if w.top != 6 || w.topRow != 0 {
+		t.Errorf("top %d row %d, want 6 row 0", w.top, w.topRow)
+	}
+	typeKeys(t, e, "j")
+	render(e, 10, 7)
+	// Line 9, then the first two rows of line 10.
+	if w.top != 7 || w.topRow != 0 {
+		t.Errorf("top %d row %d, want 7 row 0", w.top, w.topRow)
+	}
+	typeKeys(t, e, "j$")
+	render(e, 10, 7)
+	// The last row of line 10 with lines 11 and 12 below it.
+	if w.top != 10 || w.topRow != 0 {
+		t.Errorf("top %d row %d, want 10 row 0", w.top, w.topRow)
+	}
+}

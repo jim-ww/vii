@@ -56,6 +56,9 @@ type Editor struct {
 	Indent string
 	// Wrap wraps long lines; otherwise they scroll horizontally.
 	Wrap bool
+	// ScrollOff is how many lines are kept visible above and below the
+	// cursor (vim's scrolloff), at most half the window.
+	ScrollOff int
 	// Gutter is the columns left of the text, in order.
 	Gutter []GutterColumn
 	// TaskTimeout bounds background tasks that set no timeout.

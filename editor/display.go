@@ -578,7 +578,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		}
 	}
 	head := sels[w.primary].Head
-	w.followCursor()
+	w.followCursor(e.ScrollOff)
 	cur := unitOf(t, head)
 	// Decorations for at most the part that can be visible: height lines
 	// or height segments from the top, whichever is shorter.
@@ -724,7 +724,8 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		ls, le, _ := lineBounds(u.line - 1)
 		return unit{u.line - 1, segments(ls, le) - 1}, true
 	}
-	w.ensureVisible(lay, next, prev, cur, head, r.H)
+	w.ensureVisible(lay, next, prev, cur, head, r.H, e.ScrollOff)
+	last = lastLineBefore(t, w.top+int64(r.H)+1)
 	switch {
 	case curFast: // scrolled to the counted column above
 	case !e.Wrap:
@@ -867,13 +868,16 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int
 }
 
 // ensureVisible scrolls so the row with head (in display segment cur)
-// is within the window's height rows.
-func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (unit, bool), cur unit, head int64, height int) {
+// is within the window's height rows, with so rows around it where the
+// text has them.
+func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (unit, bool), cur unit, head int64, height, so int) {
+	so = min(max(so, 0), (height-1)/2)
 	top := unit{w.top, w.topSeg}
 	hrow, _, _ := lay(cur).find(head)
 	before := cur.line < top.line || cur.line == top.line && cur.seg < top.seg
 	if before || cur == top && hrow < w.topRow {
-		w.top, w.topSeg, w.topRow = cur.line, cur.seg, max(hrow-height+1, 0)
+		// The line's earlier rows too, where they fit.
+		w.placeRow(lay, prev, cur, hrow, max(so, min(hrow, height-1)))
 		return
 	}
 	// Rows from the scroll position to the cursor row, giving up once
@@ -885,15 +889,30 @@ func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (uni
 			n += lay(u).height()
 		}
 	}
-	if n <= height {
+	if n-1 < so {
+		w.placeRow(lay, prev, cur, hrow, so)
 		return
 	}
-	// Put the cursor row at the bottom.
-	remaining := height - (hrow + 1)
-	if remaining < 0 {
-		w.top, w.topSeg, w.topRow = cur.line, cur.seg, hrow-height+1
+	// Rows after the cursor row, up to so.
+	below := lay(cur).height() - hrow - 1
+	for u, ok := next(cur); ok && below < so; u, ok = next(u) {
+		below += lay(u).height()
+	}
+	below = min(below, so)
+	if n <= height-below {
 		return
 	}
+	w.placeRow(lay, prev, cur, hrow, height-1-below)
+}
+
+// placeRow scrolls so that above rows precede the row hrow of cur, or
+// as many as there are.
+func (w *Window) placeRow(lay func(unit) *dline, prev func(unit) (unit, bool), cur unit, hrow, above int) {
+	if above <= hrow {
+		w.top, w.topSeg, w.topRow = cur.line, cur.seg, hrow-above
+		return
+	}
+	remaining := above - hrow
 	u, topRow := cur, 0
 	for remaining > 0 {
 		pu, ok := prev(u)
