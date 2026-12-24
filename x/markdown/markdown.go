@@ -6,9 +6,11 @@
 package markdown
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/rivo/uniseg"
@@ -64,6 +66,7 @@ type table struct {
 // Bundle installs this configuration.
 func (cfg Config) Bundle() editor.Package {
 	cache := map[*editor.Buffer]*fences{}
+	lines := &lineCache{}
 	off := false
 	return editor.PackageFunc("markdown", func(e *editor.Editor) error {
 		if cfg.Key != "" {
@@ -92,7 +95,7 @@ func (cfg Config) Bundle() editor.Package {
 			if width <= 0 {
 				width = 60
 			}
-			return render(c, b.Text(), vis, f, width)
+			return lines.render(c, b.Text(), vis, f, width)
 		})
 		return nil
 	})
@@ -255,6 +258,28 @@ func shown(s string) string {
 	return out.String()
 }
 
+// widthCache remembers shown widths of table cells, which are measured
+// again after every edit.
+var widthCache struct {
+	sync.Mutex
+	m map[string]int
+}
+
+// shownWidth returns the width of s with its inline markup rendered.
+func shownWidth(s string) int {
+	widthCache.Lock()
+	defer widthCache.Unlock()
+	if w, ok := widthCache.m[s]; ok {
+		return w
+	}
+	if widthCache.m == nil || len(widthCache.m) > 16384 {
+		widthCache.m = map[string]int{}
+	}
+	w := uniseg.StringWidth(shown(s))
+	widthCache.m[s] = w
+	return w
+}
+
 // measure finds the column widths, once.
 func (tb *table) measure(t text.Text) {
 	if tb.widths != nil {
@@ -289,7 +314,7 @@ func (tb *table) measureRow(row string) {
 	}
 	rs, _ := cells(row)
 	for i, r := range rs {
-		w := uniseg.StringWidth(shown(row[r[0]:r[1]]))
+		w := shownWidth((row[r[0]:r[1]]))
 		if i < len(tb.widths) {
 			tb.widths[i] = max(tb.widths[i], w)
 		} else {
@@ -300,7 +325,7 @@ func (tb *table) measureRow(row string) {
 
 // renderRow draws a table row's pipes as box lines and pads its cells
 // to the column widths.
-func renderRow(s string, ls, le int64, line int64, tb *table, style func(string) editor.Style,
+func renderRow(s string, ls, le int64, header bool, tb *table, style func(string) editor.Style,
 	conceal func(int64, int64, string, editor.Style), high func(int64, int64, editor.Style)) {
 	border := style("comment")
 	if isDelim(s) {
@@ -330,7 +355,7 @@ func renderRow(s string, ls, le int64, line int64, tb *table, style func(string)
 		if i >= len(tb.widths) || i >= len(tb.align) || tb.align[i] == 'l' {
 			return ""
 		}
-		free := max(tb.widths[i]-uniseg.StringWidth(shown(s[rs[i][0]:rs[i][1]])), 0)
+		free := max(tb.widths[i]-shownWidth((s[rs[i][0]:rs[i][1]])), 0)
 		if tb.align[i] == 'c' {
 			free /= 2
 		}
@@ -338,7 +363,7 @@ func renderRow(s string, ls, le int64, line int64, tb *table, style func(string)
 	}
 	conceal(at(strings.IndexByte(s, '|')), at(rs[0][0]), "│ "+left(0), border)
 	for i, r := range rs {
-		if line == tb.header {
+		if header {
 			high(at(r[0]), at(r[1]), editor.Style{Bold: true})
 		}
 		inline(s[:r[1]], r[0], ls, style, conceal, high)
@@ -347,7 +372,7 @@ func renderRow(s string, ls, le int64, line int64, tb *table, style func(string)
 		}
 		pad := " "
 		if i < len(tb.widths) {
-			pad = strings.Repeat(" ", max(tb.widths[i]-uniseg.StringWidth(shown(s[r[0]:r[1]]))-len(left(i)), 0)+1)
+			pad = strings.Repeat(" ", max(tb.widths[i]-shownWidth((s[r[0]:r[1]]))-len(left(i)), 0)+1)
 		}
 		if i == len(rs)-1 {
 			conceal(at(r[1]), le, pad+"│", border)
@@ -371,9 +396,64 @@ var (
 
 var headingTokens = []string{"heading", "keyword", "builtin", "type", "number", "tag"}
 
-func render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width int) []editor.Decoration {
+// lineCache keeps each line's decorations (relative to the line start)
+// by the line's text and what else they depend on, so a frame or an edit
+// elsewhere doesn't run the regexps again.
+type lineCache struct {
+	m     map[string][]editor.Decoration
+	theme [3]editor.Style // styles the entries were made with
+}
+
+func (lc *lineCache) render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width int) []editor.Decoration {
 	th := &c.Editor().Theme
 	style := func(tok string) editor.Style { return th.Syntax[tok] }
+	if theme := [3]editor.Style{style("comment"), style("keyword"), style("heading")}; lc.m == nil || len(lc.m) > 8192 || theme != lc.theme {
+		lc.m, lc.theme = map[string][]editor.Decoration{}, theme
+	}
+	var ds []editor.Decoration
+	first, _ := t.LineOf(vis.Start)
+	last, _ := t.LineOf(min(vis.End, t.Size()))
+	var key strings.Builder
+	for line := first; line <= last; line++ {
+		ls, err := t.LineStart(line)
+		if err != nil {
+			break
+		}
+		le := editor.LineEnd(t, ls)
+		if le-ls > 4096 || f.kind(line) == insideFence {
+			continue
+		}
+		b, _ := t.Bytes(ls, le-ls)
+		s := string(b)
+		tb := f.tables[line]
+		if tb != nil && isRow(s) {
+			tb.measure(t)
+		} else {
+			tb = nil
+		}
+		key.Reset()
+		fmt.Fprintf(&key, "%d %d %v", f.kind(line), width, tb != nil && line == tb.header)
+		if tb != nil {
+			fmt.Fprintf(&key, " %v %s", tb.widths, tb.align)
+		}
+		key.WriteByte(0)
+		key.WriteString(s)
+		decs, ok := lc.m[key.String()]
+		if !ok {
+			decs = renderLine(s, f.kind(line), tb, tb != nil && line == tb.header, width, style)
+			lc.m[key.String()] = decs
+		}
+		for _, d := range decs {
+			d.Range.Start += ls
+			d.Range.End += ls
+			ds = append(ds, d)
+		}
+	}
+	return ds
+}
+
+// renderLine returns the decorations of one line, at offsets within it.
+func renderLine(s string, kind uint8, tb *table, header bool, width int, style func(string) editor.Style) []editor.Decoration {
 	var ds []editor.Decoration
 	conceal := func(start, end int64, s string, st editor.Style) {
 		ds = append(ds, editor.Decoration{Kind: editor.Conceal, Range: editor.Range{Start: start, End: end}, Text: s, Style: st, Priority: 50})
@@ -383,66 +463,50 @@ func render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width i
 			ds = append(ds, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: start, End: end}, Style: st, Priority: 5})
 		}
 	}
-	first, _ := t.LineOf(vis.Start)
-	last, _ := t.LineOf(min(vis.End, t.Size()))
-	for line := first; line <= last; line++ {
-		ls, err := t.LineStart(line)
-		if err != nil {
-			break
+	ls, le := int64(0), int64(len(s))
+	switch {
+	case kind == fenceLine:
+		_, info, _ := fence(s)
+		label := "──"
+		if info != "" {
+			label += " " + info + " "
 		}
-		le := editor.LineEnd(t, ls)
-		if le-ls > 4096 {
-			continue
-		}
-		b, _ := t.Bytes(ls, le-ls)
-		s := string(b)
-		switch {
-		case f.kind(line) == fenceLine:
-			_, info, _ := fence(s)
-			label := "──"
-			if info != "" {
-				label += " " + info + " "
-			}
-			fill := max(width-1-utf8.RuneCountInString(label), 0)
-			conceal(ls, le, label+strings.Repeat("─", fill), style("comment"))
-			continue
-		case f.kind(line) == insideFence:
-			continue
-		case f.tables[line] != nil && isRow(s):
-			f.tables[line].measure(t)
-			renderRow(s, ls, le, line, f.tables[line], style, conceal, high)
-			continue
-		case ruleRe.MatchString(s):
-			conceal(ls, le, strings.Repeat("─", max(width-1, 1)), style("comment"))
-			continue
-		}
-		body := 0 // where inline content starts
-		if m := headingRe.FindStringSubmatchIndex(s); m != nil {
-			level := m[3] - m[2]
-			conceal(ls, ls+int64(m[1]), "▎"+strings.Repeat(" ", level-1), style(headingTokens[level-1]))
-			st := style(headingTokens[level-1])
-			st.Bold = true
-			high(ls+int64(m[1]), le, st)
-			body = m[1]
-		} else if m := bulletRe.FindStringSubmatchIndex(s); m != nil {
-			depth := (m[3] - m[2]) / 2
-			sym := []string{"•", "◦", "▪"}[depth%3]
-			conceal(ls+int64(m[4]), ls+int64(m[5]), sym, style("keyword"))
-			if m[6] >= 0 {
-				box := "☐ "
-				if strings.ContainsAny(s[m[6]:m[7]], "xX") {
-					box = "☑ "
-				}
-				conceal(ls+int64(m[6]), ls+int64(m[7]), box, style("keyword"))
-			}
-			body = m[1]
-		} else if m := quoteRe.FindStringIndex(s); m != nil {
-			conceal(ls+int64(m[0]), ls+int64(m[1]), "▎ ", style("comment"))
-			high(ls+int64(m[1]), le, editor.Style{Italic: true})
-			body = m[1]
-		}
-		inline(s, body, ls, style, conceal, high)
+		fill := max(width-1-utf8.RuneCountInString(label), 0)
+		conceal(ls, le, label+strings.Repeat("─", fill), style("comment"))
+		return ds
+	case tb != nil:
+		renderRow(s, ls, le, header, tb, style, conceal, high)
+		return ds
+	case ruleRe.MatchString(s):
+		conceal(ls, le, strings.Repeat("─", max(width-1, 1)), style("comment"))
+		return ds
 	}
+	body := 0 // where inline content starts
+	if m := headingRe.FindStringSubmatchIndex(s); m != nil {
+		level := m[3] - m[2]
+		conceal(ls, ls+int64(m[1]), "▎"+strings.Repeat(" ", level-1), style(headingTokens[level-1]))
+		st := style(headingTokens[level-1])
+		st.Bold = true
+		high(ls+int64(m[1]), le, st)
+		body = m[1]
+	} else if m := bulletRe.FindStringSubmatchIndex(s); m != nil {
+		depth := (m[3] - m[2]) / 2
+		sym := []string{"•", "◦", "▪"}[depth%3]
+		conceal(ls+int64(m[4]), ls+int64(m[5]), sym, style("keyword"))
+		if m[6] >= 0 {
+			box := "☐ "
+			if strings.ContainsAny(s[m[6]:m[7]], "xX") {
+				box = "☑ "
+			}
+			conceal(ls+int64(m[6]), ls+int64(m[7]), box, style("keyword"))
+		}
+		body = m[1]
+	} else if m := quoteRe.FindStringIndex(s); m != nil {
+		conceal(ls+int64(m[0]), ls+int64(m[1]), "▎ ", style("comment"))
+		high(ls+int64(m[1]), le, editor.Style{Italic: true})
+		body = m[1]
+	}
+	inline(s, body, ls, style, conceal, high)
 	return ds
 }
 
@@ -450,6 +514,9 @@ func render(c *editor.Context, t text.Text, vis editor.Range, f *fences, width i
 // from byte from on; nothing inside a code span is touched.
 func inline(s string, from int, base int64, style func(string) editor.Style,
 	conceal func(int64, int64, string, editor.Style), high func(int64, int64, editor.Style)) {
+	if !strings.ContainsAny(s[from:], "`*_~[") {
+		return // no markup: skip the regexps
+	}
 	used := make([]bool, len(s)+1)
 	free := func(a, b int) bool {
 		for i := a; i < b; i++ {
