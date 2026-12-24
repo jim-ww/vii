@@ -330,45 +330,7 @@ func wordEndFrom(t text.Text, off int64, cls func(rune) charClass, skip bool) in
 // wordObject returns the word or whitespace run at off; with around,
 // trailing whitespace is included (leading if there is none).
 func wordObject(t text.Text, off int64, around bool) Range {
-	r, _ := runeAt(t, off)
-	k := class(r)
-	start, end := off, off
-	for start > 0 {
-		r, sz := runeBefore(t, start)
-		if r == '\n' || class(r) != k {
-			break
-		}
-		start -= int64(sz)
-	}
-	for end < t.Size() {
-		r, sz := runeAt(t, end)
-		if r == '\n' || class(r) != k {
-			break
-		}
-		end += int64(sz)
-	}
-	if !around || k == classSpace {
-		return Range{start, end}
-	}
-	ws := end
-	for ws < t.Size() {
-		if r, sz := runeAt(t, ws); r != '\n' && class(r) == classSpace {
-			ws += int64(sz)
-			continue
-		}
-		break
-	}
-	if ws > end {
-		return Range{start, ws}
-	}
-	for start > 0 {
-		if r, sz := runeBefore(t, start); r != '\n' && class(r) == classSpace {
-			start -= int64(sz)
-			continue
-		}
-		break
-	}
-	return Range{start, end}
+	return wordObjectClass(t, off, around, class)
 }
 
 // edit is one change computed per selection: replace R with Ins, then put
@@ -956,6 +918,7 @@ func installDefaults(e *Editor) {
 			must(e.TextObject("a"+k, around))
 		}
 	}
+	installObjects2(e, must)
 	must(e.TextObject("ip", paragraphObject(false)))
 	must(e.TextObject("ap", paragraphObject(true)))
 	for keys, op := range map[string]*Operator{
