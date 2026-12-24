@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,6 +87,15 @@ func of(e *editor.Editor) *linting {
 		e.Use(editor.PackageFunc("lint", func(e *editor.Editor) error {
 			l := &linting{}
 			e.Shared(sharedKey{}, func() any { return l })
+			e.AddHealthCheck("lint", func(c *editor.Context) []string {
+				var lines []string
+				for _, li := range l.linters {
+					if l.applies(li, c.Buffer()) {
+						lines = append(lines, fmt.Sprintf("%-20s %s", li.Name, toolout.Health(li.Command, c.Buffer().Path)))
+					}
+				}
+				return lines
+			})
 			e.Subscribe(l.event)
 			return e.Command(&editor.Action{Name: "lint", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 				l.run(c, c.Buffer(), func(Linter) bool { return true })

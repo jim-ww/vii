@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -104,6 +105,7 @@ type LSP struct {
 	clients  map[string]*client // name + root
 	byBuf    map[*editor.Buffer][]*client
 	hints    bool
+	startErr map[string]error // last failed start per server
 	quitting bool
 	complete struct {
 		ids map[*client]int
@@ -146,7 +148,7 @@ func Get(e *editor.Editor) *LSP {
 }
 
 func install(e *editor.Editor, cfg Config) error {
-	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints}
+	l := &LSP{cfg: cfg, e: e, clients: map[string]*client{}, byBuf: map[*editor.Buffer][]*client{}, hints: cfg.InlayHints, startErr: map[string]error{}}
 	e.Shared(sharedKey{}, func() any { return l })
 	e.Subscribe(l.event)
 	return l.bind(e)
@@ -167,7 +169,31 @@ func Add(e *editor.Editor, s Server) {
 			return srv.When == nil || srv.When(findRoot(b.Path, srv.Roots))
 		},
 		Attach: func(c *editor.Context, b *editor.Buffer) { l.attach(c, srv, b) },
+		Health: func(c *editor.Context, b *editor.Buffer) string { return l.health(srv, b) },
 	})
+}
+
+// health describes srv's state for b in :health.
+func (l *LSP) health(srv *Server, b *editor.Buffer) string {
+	for _, cl := range l.byBuf[b] {
+		if cl.cfg.Name != srv.Name {
+			continue
+		}
+		switch {
+		case cl.dead != nil:
+			return fmt.Sprintf("✗ %v (log %s)", cl.dead, logPath(srv.Name))
+		case !cl.ready:
+			return "… starting, root " + toolout.ShortPath(cl.root)
+		}
+		return "✓ running, root " + toolout.ShortPath(cl.root)
+	}
+	if err := l.startErr[srv.Name]; err != nil {
+		return "✗ " + err.Error()
+	}
+	if size := b.Text().Size(); l.cfg.MaxSize > 0 && size > l.cfg.MaxSize {
+		return "off: the file is over lsp MaxSize"
+	}
+	return "not started"
 }
 
 // findRoot returns the nearest directory above path holding one of the
@@ -219,9 +245,11 @@ func (l *LSP) attach(ctx *editor.Context, s *Server, b *editor.Buffer) {
 	if c == nil {
 		var err error
 		if c, err = l.start(ctx, s, root); err != nil {
+			l.startErr[s.Name] = err
 			ctx.Message("%v", err)
 			return
 		}
+		delete(l.startErr, s.Name)
 		l.clients[key] = c
 	}
 	if !slices.Contains(l.byBuf[b], c) {

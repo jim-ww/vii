@@ -85,6 +85,16 @@ func of(e *editor.Editor) *formatter {
 func install(e *editor.Editor, cfg Config) error {
 	f := &formatter{cfg: cfg}
 	e.Shared(sharedKey{}, func() any { return f })
+	e.AddHealthCheck("format", func(c *editor.Context) []string {
+		var lines []string
+		for _, fm := range f.matching(c.Buffer()) {
+			lines = append(lines, fmt.Sprintf("%-20s %s", fm.Name, toolout.Health(fm.Command, c.Buffer().Path)))
+		}
+		if len(lines) > 0 && !cfg.OnSave {
+			lines = append(lines, "(not on save: format OnSave is off)")
+		}
+		return lines
+	})
 	if cfg.OnSave || cfg.TrimTrailingSpace || cfg.TrimFinalNewlines || cfg.FinalNewline {
 		e.AddSaveHook("format", f.saveHook)
 	}

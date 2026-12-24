@@ -1,6 +1,9 @@
 package toolout
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestSummary(t *testing.T) {
 	for _, tt := range []struct{ in, want string }{
@@ -12,5 +15,15 @@ func TestSummary(t *testing.T) {
 		if got := Summary(tt.in, "/x/flake.nix"); got != tt.want {
 			t.Errorf("Summary(%q) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestShortPath(t *testing.T) {
+	if got := ShortPath("/nix/store/0vp1j78hawfry2iyk3yxwa8ind1gg39a-golangci-lint-2.16.0/bin/golangci-lint"); got != "golangci-lint-2.16.0" {
+		t.Errorf("store path: %q", got)
+	}
+	home, _ := os.UserHomeDir()
+	if got := ShortPath(home + "/x/y"); got != "~/x/y" {
+		t.Errorf("home path: %q", got)
 	}
 }

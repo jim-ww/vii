@@ -228,11 +228,40 @@ func (cfg Config) Bundle() editor.Package {
 		h := &highlighter{cfg: cfg, states: map[*editor.Buffer]*state{}}
 		e.Subscribe(h.event)
 		e.AddDecorator("highlight", h.decorate)
+		e.AddHealthCheck("highlight", h.health)
 		for _, b := range e.Buffers() {
 			h.start(e, b)
 		}
 		return nil
 	})
+}
+
+// health describes how the current buffer is highlighted, for :health.
+func (h *highlighter) health(c *editor.Context) []string {
+	b := c.Buffer()
+	lang, ok := h.lang(b)
+	if !ok {
+		return []string{"✗ no engine for this language"}
+	}
+	name := h.cfg.Engine.Name()
+	if ch, isChain := h.cfg.Engine.(chain); isChain {
+		for _, e := range ch {
+			if e.Supports(lang) {
+				name = e.Name()
+				break
+			}
+		}
+	}
+	st := h.states[b]
+	switch {
+	case st == nil:
+		return []string{name + ": not started"}
+	case st.session != nil:
+		return []string{"✓ " + name + ", incremental"}
+	case st.whole:
+		return []string{"✓ " + name + ", whole file"}
+	}
+	return []string{"✓ " + name + ", around the visible part (file over the size for whole-file highlighting)"}
 }
 
 func (h *highlighter) lang(b *editor.Buffer) (string, bool) {
