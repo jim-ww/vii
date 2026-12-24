@@ -577,6 +577,9 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			hl[i] = Selection{lineStart(t, s.Start()), lineEnd(t, s.End())}
 		}
 	}
+	if current && e.blockwise() {
+		hl = w.blockHighlight(t)
+	}
 	head := sels[w.primary].Head
 	w.followCursor(e.ScrollOff)
 	cur := unitOf(t, head)

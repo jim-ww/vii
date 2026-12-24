@@ -527,6 +527,10 @@ func put(c *Context, count int, before bool, after ...bool) {
 		c.Message("count too large: %d copies", count)
 		return
 	}
+	if r.Block && len(r.Values) != n && n == 1 {
+		putBlock(c, r, count, before)
+		return
+	}
 	eachSelection(c, func(t text.Text, i int, s Selection) edit {
 		v := r.Joined()
 		if len(r.Values) == n {
@@ -721,6 +725,10 @@ var (
 			}
 			return edit{R: Range{p, p}, Cursor: p}
 		})
+		if c.e.blockCursors {
+			c.e.blockCursors = false
+			c.Window().SetSelections(c.Window().Selections()[:1], 0)
+		}
 		c.SetMode(c.e.Normal)
 	})
 	ActionInsertBackspace = action("insert-backspace", func(c *Context, _ int) {
@@ -985,7 +993,7 @@ func installDefaults(e *Editor) {
 		"gp": ActionPutAfter, "gP": ActionPutBeforeAfter, "gi": ActionInsertLast, "gf": ActionGotoFile,
 		"r": ActionReplace, "~": ActionToggleCase, "J": ActionJoin, "gJ": ActionJoinRaw,
 		"s": ActionSubstitute, "S": ActionSubstituteLine,
-		"v": ActionVisual, "V": ActionVisualLine, "gv": ActionReselect,
+		"v": ActionVisual, "V": ActionVisualLine, "<C-v>": ActionVisualBlock, "gv": ActionReselect,
 		".": ActionRepeat, "q": ActionRecordMacro, "@": ActionPlayMacro,
 		"<C-l>": ActionRedraw, "U": ActionUndoLine, "ZQ": ActionQuit, "<C-z>": ActionSuspend, "ZZ": ActionWriteQuit,
 	} {

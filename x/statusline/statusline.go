@@ -42,7 +42,7 @@ func (cfg Config) line(c *editor.Context, w *editor.Window) []editor.Span {
 	current := w == c.Window()
 	var parts []string
 	if current && (cfg.NormalMode || e.Mode() != e.Normal) {
-		mode := e.Mode().Name
+		mode := e.ModeName()
 		if r := e.Recording(); r != 0 {
 			mode += " @" + string(r)
 		}

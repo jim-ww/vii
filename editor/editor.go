@@ -161,6 +161,13 @@ type Editor struct {
 
 	lastFind   find // for ; and ,
 	fromVisual bool // the command left visual mode
+	// block makes visual mode select a block (<C-v>); lastBlock is
+	// whether the last visual selection was one (gv); storeBlock makes
+	// Store keep text as a block.
+	block, lastBlock, storeBlock bool
+	// blockCursors: the cursors of a block insert (I, A, c) become one
+	// when it ends.
+	blockCursors bool
 
 	prompt        *prompt
 	commands      map[string]*Action
@@ -837,6 +844,9 @@ func (e *Editor) fail() {
 func (e *Editor) finish() {
 	prefix := e.prefix
 	e.reset()
+	if !e.visual() {
+		e.block = false
+	}
 	if e.inserting() {
 		e.recPrefix = max(e.recPrefix, prefix)
 		return
@@ -1159,7 +1169,7 @@ func (c *Context) Register() rune { return c.e.reg }
 // where the register policy says.
 func (c *Context) Store(op *Operator, ranges []Range, linewise bool) {
 	t := c.Text()
-	r := Register{Linewise: linewise}
+	r := Register{Linewise: linewise, Block: c.e.storeBlock && !linewise}
 	for _, rg := range ranges {
 		b, err := t.Bytes(rg.Start, rg.End-rg.Start)
 		if err != nil {

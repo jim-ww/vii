@@ -368,7 +368,7 @@ func DefaultStatusLine(c *Context, w *Window, _ int) []Span {
 	left := " " + name
 	right := ""
 	if w == e.win {
-		left = " " + e.Mode().Name + "  " + name
+		left = " " + e.ModeName() + "  " + name
 		if e.macroReg != 0 {
 			left += "  recording @" + string(e.macroReg)
 		}

@@ -4,6 +4,9 @@ package editor
 // both ends, or whole lines in VisualLine mode.
 func (e *Editor) selectionRanges() ([]Range, bool) {
 	t := e.win.buf.Text()
+	if e.blockwise() {
+		return e.win.blockRanges(), false
+	}
 	linewise := e.mode == e.VisualLine
 	var ranges []Range
 	for _, s := range e.win.Selections() {
@@ -20,14 +23,31 @@ func (e *Editor) selectionRanges() ([]Range, bool) {
 // leaves visual mode, unless the operator chose another mode (c).
 func (e *Editor) operateVisual() {
 	ranges, linewise := e.selectionRanges()
+	block := e.blockwise()
+	e.storeBlock = block
+	defer func() { e.storeBlock = false }()
 	e.leaveVisual()
 	e.operate(ranges, linewise)
+	if block {
+		e.oneBlockCursor()
+	}
+}
+
+// oneBlockCursor leaves the first cursor of a block operation, or marks
+// a block insert's cursors to become one when it ends.
+func (e *Editor) oneBlockCursor() {
+	if e.inserting() {
+		e.blockCursors = true
+		return
+	}
+	sels := e.win.Selections()
+	e.win.SetSelections(sels[:1], 0)
 }
 
 // rememberVisual sets the < and > marks to the primary selection, for gv
 // and '<,'>.
 func (e *Editor) rememberVisual() {
-	e.lastVisual = e.mode
+	e.lastVisual, e.lastBlock = e.mode, e.blockwise()
 	s := e.win.Selections()[e.win.primary]
 	e.win.buf.setMark('<', s.Start())
 	e.win.buf.setMark('>', s.End())
@@ -41,7 +61,7 @@ func (e *Editor) leaveVisual() {
 		sels[i] = Cursor(s.Start())
 	}
 	e.win.SetSelections(sels, e.win.Primary())
-	e.mode = e.Normal
+	e.mode, e.block = e.Normal, false
 	e.fromVisual = true
 }
 
@@ -69,11 +89,11 @@ func (e *Editor) selectObject(c *Context, o *TextObject) {
 func enterVisual(mode func(*Editor) *Mode) *Action {
 	return &Action{Name: "visual", NoRepeat: true, Fn: func(c *Context, _ int) {
 		m := mode(c.e)
-		if c.e.mode == m {
+		if c.e.mode == m && !c.e.blockwise() {
 			c.e.leaveVisualKeepHead()
 			return
 		}
-		c.e.mode = m
+		c.e.mode, c.e.block = m, false
 	}}
 }
 
@@ -86,7 +106,7 @@ func (e *Editor) leaveVisualKeepHead() {
 		sels[i] = Cursor(s.Head)
 	}
 	e.win.SetSelections(sels, e.win.Primary())
-	e.mode = e.Normal
+	e.mode, e.block = e.Normal, false
 }
 
 var (
@@ -104,7 +124,7 @@ var (
 			mode = c.e.Visual
 		}
 		c.Window().SetSelections([]Selection{{Anchor: start, Head: end}}, 0)
-		c.e.mode = mode
+		c.e.mode, c.e.block = mode, c.e.lastBlock && mode == c.e.Visual
 	}}
 	ActionVisual     = enterVisual(func(e *Editor) *Mode { return e.Visual })
 	ActionVisualLine = enterVisual(func(e *Editor) *Mode { return e.VisualLine })
@@ -157,11 +177,19 @@ var (
 	// ActionVisualInsert inserts before each selection; in VisualLine
 	// mode, at the start of every selected line.
 	ActionVisualInsert = &Action{Name: "visual-insert", Fn: func(c *Context, _ int) {
+		if c.e.blockwise() {
+			c.e.blockInsert(c, false)
+			return
+		}
 		c.e.visualInsert(false)
 	}}
 	// ActionVisualAppend appends after each selection; in VisualLine
 	// mode, at the end of every selected line.
 	ActionVisualAppend = &Action{Name: "visual-append", Fn: func(c *Context, _ int) {
+		if c.e.blockwise() {
+			c.e.blockInsert(c, true)
+			return
+		}
 		c.e.visualInsert(true)
 	}}
 	// ActionVisualPut replaces the selections with a register's content,
@@ -229,6 +257,7 @@ func installVisual(e *Editor, must func(error)) {
 			"p": ActionVisualPut, "P": ActionVisualPut, "r": ActionVisualReplace,
 			"D": ActionVisualDeleteLines, "X": ActionVisualDeleteLines, "Y": ActionVisualYankLines,
 			"C": ActionVisualChangeLines, "S": ActionVisualChangeLines, "R": ActionVisualChangeLines,
+			"<C-v>": ActionVisualBlock, "O": ActionVisualBlockSwap,
 		} {
 			must(m.Keys.Bind(keys, b))
 		}

@@ -17,6 +17,9 @@ type Clipboard interface {
 type Register struct {
 	Values   [][]byte
 	Linewise bool
+	// Block values are the lines of a block (visual block mode), put
+	// back as one.
+	Block bool
 }
 
 // multiline reports whether a value holds a line break.
