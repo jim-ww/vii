@@ -43,6 +43,9 @@ type Contribution struct {
 	// Attach runs when the contribution applies to a buffer: on open,
 	// and when the buffer's language changes.
 	Attach func(c *Context, b *Buffer)
+	// Health, if set, describes its state for b in :health (running,
+	// tool missing, last error).
+	Health func(c *Context, b *Buffer) string
 }
 
 type contribution struct {

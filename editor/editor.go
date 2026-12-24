@@ -166,7 +166,8 @@ type Editor struct {
 	readCommand   func(c *Context, cmd string) error // :r !cmd
 	replaceOnType *typeOver
 	askKey        *keyQuestion
-	redraw        bool      // <C-l>: the shell redraws every cell
+	redraw        bool // <C-l>: the shell redraws every cell
+	health        []healthCheck
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	quickfix      []ListItem
 	qfIndex       int

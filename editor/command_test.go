@@ -351,3 +351,15 @@ func TestInspectCommands(t *testing.T) {
 		t.Errorf(":marks shows\n%s", g)
 	}
 }
+
+func TestHealth(t *testing.T) {
+	e := newEditor(t, "|x\n")
+	e.AddHealthCheck("extra", func(c *Context) []string { return []string{"all good"} })
+	typeKeys(t, e, ":health<CR>")
+	g := render(e, 80, 20).String()
+	for _, want := range []string{"health", "buffer", "extra", "all good"} {
+		if !strings.Contains(g, want) {
+			t.Errorf("no %q in\n%s", want, g)
+		}
+	}
+}
