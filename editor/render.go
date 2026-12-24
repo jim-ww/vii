@@ -74,8 +74,12 @@ func NewGrid(w, h int) *Grid {
 
 // Clear blanks every cell.
 func (g *Grid) Clear() {
-	for i := range g.Cells {
-		g.Cells[i] = Cell{Str: " ", Width: 1}
+	if len(g.Cells) > 0 {
+		// Doubling copies: bulk moves instead of a write per cell.
+		g.Cells[0] = Cell{Str: " ", Width: 1}
+		for n := 1; n < len(g.Cells); n *= 2 {
+			copy(g.Cells[n:], g.Cells[:n])
+		}
 	}
 	g.CursorX, g.CursorY = -1, -1
 }
@@ -387,7 +391,14 @@ func applyBase(g *Grid, base Style) {
 	if base == (Style{}) {
 		return
 	}
+	// Neighbouring cells mostly share a style: merge once per run.
+	var in, out Style
+	in = Style{Underline: 255} // matches no cell
 	for i := range g.Cells {
-		g.Cells[i].Style = mergeStyle(base, g.Cells[i].Style)
+		st := &g.Cells[i].Style
+		if *st != in {
+			in, out = *st, mergeStyle(base, *st)
+		}
+		*st = out
 	}
 }

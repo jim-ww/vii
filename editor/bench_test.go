@@ -263,3 +263,14 @@ func BenchmarkPaste(b *testing.B) {
 		e.Render(g)
 	}
 }
+
+// BenchmarkRenderThemed measures a frame with a theme base style, which
+// applies to every cell.
+func BenchmarkRenderThemed(b *testing.B) {
+	e := benchEditor(1 << 20)
+	e.Theme.Text = Style{Fg: RGB | 0xcccccc, Bg: RGB | 0x111111}
+	g := NewGrid(200, 50)
+	for b.Loop() {
+		e.Render(g)
+	}
+}
