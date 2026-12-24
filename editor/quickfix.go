@@ -29,7 +29,7 @@ func (e *Editor) Quickfix() []ListItem { return e.qf.Items }
 
 // jumpLocation opens loc's file and moves there.
 func (c *Context) jumpLocation(loc Location) {
-	path, err := c.e.findFile(loc.Path, "")
+	path, err := c.e.FindFile(loc.Path, "")
 	if err != nil {
 		path = loc.Path
 	}

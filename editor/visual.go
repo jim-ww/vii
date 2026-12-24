@@ -267,7 +267,7 @@ func installVisual(e *Editor, must func(error)) {
 			"p": ActionVisualPut, "P": ActionVisualPut, "r": ActionVisualReplace,
 			"D": ActionVisualDeleteLines, "X": ActionVisualDeleteLines, "Y": ActionVisualYankLines,
 			"C": ActionVisualChangeLines, "S": ActionVisualChangeLines, "R": ActionVisualChangeLines,
-			"<C-v>": ActionVisualBlock, "O": ActionVisualBlockSwap, "gx": ActionOpenExternal,
+			"<C-v>": ActionVisualBlock, "O": ActionVisualBlockSwap,
 		} {
 			must(m.Keys.Bind(keys, b))
 		}

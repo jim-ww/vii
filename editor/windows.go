@@ -768,13 +768,6 @@ var (
 	ActionWindowMoveBottom = moveWindow("window-move-bottom", Rows, false)
 	ActionWindowMoveLeft   = moveWindow("window-move-left", Columns, true)
 	ActionWindowMoveRight  = moveWindow("window-move-right", Columns, false)
-	// ActionSplitGotoFile opens the file under the cursor in a new
-	// window (<C-w>f).
-	ActionSplitGotoFile = windowAction("split-goto-file", func(c *Context, n int) error {
-		c.e.SplitWindow(Rows, c.Buffer())
-		ActionGotoFile.Fn(c, n)
-		return nil
-	})
 	// CmdResize sets the window's height, or width with :vertical, to N
 	// rows or columns, or changes it by +N or -N (:resize).
 	CmdResize = cmd("resize", func(c *Context) error { return resizeTo(c, Rows) })
@@ -855,7 +848,7 @@ func installWindows(e *Editor, must func(error)) {
 		"_": ActionWindowMaxHigh, "|": ActionWindowMaxWide, "=": ActionWindowEqualize,
 		"x": ActionWindowExchange, "<C-x>": ActionWindowExchange, "r": ActionWindowRotate, "<C-r>": ActionWindowRotate,
 		"R": ActionWindowRotateBack, "K": ActionWindowMoveTop, "J": ActionWindowMoveBottom,
-		"H": ActionWindowMoveLeft, "L": ActionWindowMoveRight, "f": ActionSplitGotoFile, "<C-f>": ActionSplitGotoFile,
+		"H": ActionWindowMoveLeft, "L": ActionWindowMoveRight,
 	} {
 		must(e.Normal.Keys.Bind("<C-w>"+keys, a))
 	}

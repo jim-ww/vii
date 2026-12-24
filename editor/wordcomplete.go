@@ -220,3 +220,8 @@ func installWordComplete(e *Editor, must func(error)) {
 	must(e.Insert.Keys.Bind("<C-x><C-l>", ActionCompleteLine))
 	must(e.Insert.Keys.Bind("<C-x><C-f>", ActionCompleteFile))
 }
+
+func isFileChar(r rune) bool {
+	return r == '/' || r == '.' || r == '_' || r == '-' || r == '~' || r == '+' || r == ':' || r == '@' ||
+		'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r > 127
+}

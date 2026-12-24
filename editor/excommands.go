@@ -364,7 +364,7 @@ var CmdRead = cmd("read", func(c *Context) error {
 	if c.e.FS == nil {
 		return errorf("no file access")
 	}
-	path, err := c.e.findFile(name, c.Buffer().Path)
+	path, err := c.e.FindFile(name, c.Buffer().Path)
 	if err != nil {
 		return err
 	}

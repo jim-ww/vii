@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path/filepath"
+	"strings"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -201,4 +203,33 @@ func (b *Buffer) Close() error {
 	}
 	b.files = nil
 	return errors.Join(errs...)
+}
+
+// FindFile resolves a file name from a buffer at from: absolute, next to
+// it, or relative to the working directory, checking existence when the
+// file system can.
+func (e *Editor) FindFile(name, from string) (string, error) {
+	name = e.ExpandHome(name)
+	if strings.HasPrefix(name, "~/") {
+		return "", errors.New("~ paths need Editor.Home")
+	}
+	var candidates []string
+	if filepath.IsAbs(name) {
+		candidates = []string{name}
+	} else {
+		if from != "" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(from), name))
+		}
+		candidates = append(candidates, name)
+	}
+	sfs, ok := e.FS.(StatFS)
+	if !ok {
+		return candidates[0], nil
+	}
+	for _, p := range candidates {
+		if fi, err := sfs.Stat(p); err == nil && !fi.IsDir() {
+			return p, nil
+		}
+	}
+	return "", errors.New("no file " + name)
 }
