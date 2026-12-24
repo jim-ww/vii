@@ -818,8 +818,8 @@ func (e *Editor) finish() {
 
 // repeat replays the last change, with count replacing its count.
 func (e *Editor) repeat(count int) {
-	if len(e.dot) == 0 {
-		return
+	if len(e.dot) == 0 || e.dotReplay {
+		return // nothing to repeat, or a . within the repeated keys
 	}
 	if count > 0 {
 		e.dotPrefix = count

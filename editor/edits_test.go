@@ -287,3 +287,13 @@ func TestCursorOnLastMultibyteChar(t *testing.T) {
 		}
 	}
 }
+// TestDotWithinRepeat checks a . among the repeated keys (a change whose
+// first command fails on replay) doesn't repeat again.
+func TestDotWithinRepeat(t *testing.T) {
+	e := newEditor(t, "|abc\n")
+	e.dot = []Input{Key{Code: KeyRune, Rune: '.'}}
+	typeKeys(t, e, ".")
+	if got := e.Window().Buffer().Text().String(); got != "abc\n" {
+		t.Fatalf("%q", got)
+	}
+}
