@@ -197,6 +197,25 @@ func (m *Keymap) Bindings() []BindingInfo {
 	return out
 }
 
+// byName returns a binding with this name (an action, motion or
+// operator bound to some keys), searching without listing.
+func (m *Keymap) byName(name string) (Binding, bool) {
+	var find func(n *keyNode) Binding
+	find = func(n *keyNode) Binding {
+		if n.b != nil && n.b.name() == name {
+			return n.b
+		}
+		for _, c := range n.next {
+			if b := find(c); b != nil {
+				return b
+			}
+		}
+		return nil
+	}
+	b := find(&m.root)
+	return b, b != nil
+}
+
 // Unbind removes the binding of keys, if any.
 func (m *Keymap) Unbind(keys string) {
 	seq, err := ParseKeys(keys)

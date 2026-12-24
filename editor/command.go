@@ -922,10 +922,8 @@ func (e *Editor) FindBinding(mode *Mode, name string) (Binding, bool) {
 		if m == nil {
 			continue
 		}
-		for _, b := range m.Keys.Bindings() {
-			if b.Name == name {
-				return b.Binding, true
-			}
+		if b, ok := m.Keys.byName(name); ok {
+			return b, true
 		}
 	}
 	for _, a := range e.commands {
