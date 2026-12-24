@@ -3,6 +3,9 @@
 package fuzz
 
 import (
+	"unicode/utf8"
+
+	"github.com/jim-ww/vii/x/tabs"
 	"math/rand/v2"
 	"os"
 	"strconv"
@@ -28,7 +31,7 @@ import (
 var tokens = strings.Fields(`h j k l w b e 0 $ gg G % f( ; x dd yy p P u <C-r> . a i A o O <Esc> <Esc> <Esc> <BS> <CR> v V <C-v>
 	d c y gc gcc ds( ds" cs([ cs"' S( S" ( ) [ ] { } " ' \x60 <M-b> <M-f> <M-BS> iw i( a( i" 2
 	<C-n> <C-x> <C-j> <C-k> <C-w>v <C-w>s <C-w>w <C-w>q <C-w>o 5<C-w>+ <C-w>- <C-w><lt> 3<C-w>> <C-w>_ <C-w>| <C-w>= :bn<CR> :e<Space>other.go<CR> <C-^>
-	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q`)
+	/a<CR> n :s/a/b/g<CR> é 日 \t <Space>q :tabnew<CR> gt gT :tabclose<CR> :q<CR> :tabo<CR>`)
 
 func TestFuzzPackages(t *testing.T) {
 	runs := 2000
@@ -39,14 +42,14 @@ func TestFuzzPackages(t *testing.T) {
 	for i := range runs {
 		seed := first + i
 		r := rand.New(rand.NewPCG(uint64(seed), 11))
-		parts := []string{"func f() {", "}", "\n", "\t", "x := \"s\"", " ", "// c", "(a, b)", "日本", "\r\n", "'q'"}
+		parts := []string{"func f() {", "}", "\n", "\t", "x := \"s\"", " ", "// c", "(a, b)", "日本", "\r\n", "'q'", "\xff", "\xe6\x9c"}
 		var src strings.Builder
 		for range r.IntN(30) {
 			src.WriteString(parts[r.IntN(len(parts))])
 		}
 		e := editor.New(editor.NewBuffer("f.go", text.FromBytes([]byte(src.String()))))
 		err := e.Use(options.Bundle(), lang.Bundle(), comment.Bundle(), pairs.Bundle(), surround.Bundle(),
-			readline.Bundle(), statusline.Bundle(), cursorline.Bundle(), trailing.Bundle(), ruler.Bundle(), yankflash.Bundle(),
+			readline.Bundle(), statusline.Bundle(), cursorline.Bundle(), trailing.Bundle(), ruler.Bundle(), yankflash.Bundle(), tabs.Bundle(),
 			keys.Config{Normal: map[string]string{"<Space>q": "line-diagnostics"}}.Bundle())
 		if err != nil {
 			t.Fatal(err)
@@ -74,7 +77,17 @@ func TestFuzzPackages(t *testing.T) {
 				}
 				e.RunPosted()
 				e.Render(g)
+				if e.Quitting() {
+					return
+				}
+				valid := utf8.ValidString(src.String())
 				for _, w := range e.Windows() {
+					if b := w.Buffer(); valid && b.Path == "f.go" {
+						all, _ := b.Text().Bytes(0, b.Text().Size())
+						if !utf8.Valid(all) {
+							t.Fatalf("seed %d: valid text became invalid UTF-8\ntext %q\nkeys %q", seed, src.String(), strings.Join(ks, " "))
+						}
+					}
 					size := w.Buffer().Text().Size()
 					for _, s := range w.Selections() {
 						if s.Head < 0 || s.Head > size || s.Anchor < 0 || s.Anchor > size {
