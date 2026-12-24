@@ -1028,7 +1028,6 @@ func installDefaults(e *Editor) {
 	installReplace(e, must)
 	installQuickfix(e, must)
 	installExCommands(e, must)
-	installInspect(e, must)
 	installWordComplete(e, must)
 	installHealth(e, must)
 	installCommandComplete(e, must)

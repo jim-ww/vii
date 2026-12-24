@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // More vim ex commands: undo states, jumps, marks, :put, :retab,
@@ -41,51 +40,6 @@ var (
 		return nil
 	})
 	CmdRedo = cmd("redo", func(c *Context) error { ActionRedo.Fn(c, 1); return nil })
-	// CmdUndoList lists the ends of the undo tree's branches (:undolist).
-	CmdUndoList = cmd("undolist", func(c *Context) error {
-		b := c.Buffer()
-		b.Commit()
-		leaves := b.hist.Leaves()
-		if len(leaves) == 0 {
-			return errorf("nothing to undo")
-		}
-		lines := []string{"number changes  when"}
-		for _, l := range leaves {
-			lines = append(lines, fmt.Sprintf("%6d %7d  %s", l.Seq, l.Changes, ago(l.Time)))
-		}
-		lines = append(lines, fmt.Sprintf("current: %d", b.hist.Seq()))
-		c.ShowInfo(&Info{Lines: lines, Title: "undo list", Center: true})
-		return nil
-	})
-	// CmdJumps lists the window's jumplist (:jumps).
-	CmdJumps = cmd("jumps", func(c *Context) error {
-		w := c.Window()
-		lines := []string{" jump line  col file/text"}
-		for i, j := range w.jumps {
-			off, ok := j.buf.marks.Get(j.mark)
-			if !ok {
-				continue
-			}
-			t := j.buf.Text()
-			line, _ := t.LineOf(off)
-			start, _ := t.LineStart(line)
-			what := j.buf.DisplayName()
-			if j.buf == w.buf {
-				txt, _ := t.Bytes(start, min(lineEnd(t, start)-start, 200))
-				what = oneLine(string(txt), 60)
-			}
-			mark := " "
-			if i == w.jumpIdx {
-				mark = ">"
-			}
-			lines = append(lines, fmt.Sprintf("%s%4d %5d %4d %s", mark, abs(i-w.jumpIdx), line+1, off-start, what))
-		}
-		if w.jumpIdx == len(w.jumps) {
-			lines = append(lines, ">")
-		}
-		c.ShowInfo(&Info{Lines: lines, Title: "jumps", Center: true})
-		return nil
-	})
 	// CmdDelMarks deletes marks: letters, ranges like a-d, or every
 	// lowercase mark with ! (:delmarks).
 	CmdDelMarks = cmd("delmarks", func(c *Context) error {
@@ -331,15 +285,6 @@ func (c *Context) appendTo(path string, lr LineRange) error {
 	})
 }
 
-// ago describes how long ago t was.
-func ago(t time.Time) string {
-	d := time.Since(t).Round(time.Second)
-	if d < time.Second {
-		return "just now"
-	}
-	return d.String() + " ago"
-}
-
 func installExCommands2(e *Editor, must func(error)) {
 	for _, c := range []struct {
 		a     *Action
@@ -347,8 +292,6 @@ func installExCommands2(e *Editor, must func(error)) {
 	}{
 		{CmdUndo, []string{"undo", "u", "un"}},
 		{CmdRedo, []string{"redo", "red"}},
-		{CmdUndoList, []string{"undolist", "undol"}},
-		{CmdJumps, []string{"jumps", "ju"}},
 		{CmdDelMarks, []string{"delmarks", "delm"}},
 		{CmdMark, []string{"mark", "ma"}},
 		{CmdPut, []string{"put", "pu"}},

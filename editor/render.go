@@ -199,7 +199,7 @@ func (e *Editor) Render(g *Grid) {
 		e.renderPrompt(g, p)
 		return
 	}
-	e.logMessage()
+	e.announceMessage()
 	if e.msg != "" || e.MessageLine {
 		// Without a message line, a message covers the bottom status
 		// line until the next key.

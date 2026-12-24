@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -340,4 +341,13 @@ func class(r rune) charClass {
 		return classWord
 	}
 	return classPunct
+}
+
+// oneLine shows s on one line: line breaks as ^J, cut to n runes.
+func oneLine(s string, n int) string {
+	s = strings.NewReplacer("\n", "^J", "\t", "^I", "\r", "^M").Replace(s)
+	if utf8.RuneCountInString(s) > n {
+		s = string([]rune(s)[:n]) + "…"
+	}
+	return s
 }

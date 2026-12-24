@@ -215,7 +215,6 @@ type Editor struct {
 	redraw        bool // <C-l>: the shell redraws every cell
 	health        []healthCheck
 	argComplete   map[string]ArgCompleter
-	messages      []loggedMessage // :messages
 	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	qf            PlaceList
@@ -1125,13 +1124,13 @@ func (e *Editor) scrollInfo(k Key) bool {
 	half := max(in.rows/2, 1)
 	switch k.Rune {
 	case 'd':
-		in.top += half
+		in.Top += half
 	case 'u':
-		in.top = max(in.top-half, 0)
+		in.Top = max(in.Top-half, 0)
 	case 'e':
-		in.top++
+		in.Top++
 	case 'y':
-		in.top = max(in.top-1, 0)
+		in.Top = max(in.Top-1, 0)
 	default:
 		return false
 	}

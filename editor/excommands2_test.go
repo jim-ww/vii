@@ -25,10 +25,6 @@ func TestUndoCommands(t *testing.T) {
 	if e.Message() != "no undo state 9" {
 		t.Fatalf(":undo 9: %q", e.Message())
 	}
-	typeKeys(t, e, ":undolist<CR>")
-	if e.info == nil || len(e.info.Lines) != 4 {
-		t.Fatalf(":undolist: %+v", e.info)
-	}
 }
 
 func TestMarkCommands(t *testing.T) {

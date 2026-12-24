@@ -57,6 +57,8 @@ type (
 	// CommandDone: a command typed in normal, visual or insert mode
 	// finished; Motion is the motion it moved by, if any.
 	CommandDone struct{ Motion *Motion }
+	// MessageShown: a new message appeared in the status line.
+	MessageShown struct{ Text string }
 )
 
 func (BufferOpened) editorEvent()    {}
@@ -72,6 +74,7 @@ func (FocusGained) editorEvent()     {}
 func (LanguageChanged) editorEvent() {}
 func (Yanked) editorEvent()          {}
 func (CommandDone) editorEvent()     {}
+func (MessageShown) editorEvent()    {}
 
 // Close tells packages the editor is shutting down (they save state and
 // stop servers) and releases the buffers' files. Call it once, after the

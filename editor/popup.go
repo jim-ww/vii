@@ -281,8 +281,8 @@ type Info struct {
 	// the cursor.
 	Center bool
 	Title  string
-	// top is the first line shown (scrolling).
-	top int
+	// Top is the first line shown; scrolling moves it.
+	Top int
 	// rows is how many lines fit, as last drawn.
 	rows int
 }
@@ -554,8 +554,8 @@ func (e *Editor) renderInfo(g *Grid, area Rect) {
 	lines, origin := wrapOrigin(lines, w-2)
 	h := min(len(lines)+2, area.H)
 	in.rows = max(h-2, 1)
-	in.top = min(in.top, max(len(lines)-in.rows, 0))
-	lines, origin = lines[in.top:], origin[in.top:]
+	in.Top = min(in.Top, max(len(lines)-in.rows, 0))
+	lines, origin = lines[in.Top:], origin[in.Top:]
 	var r Rect
 	if in.Center {
 		w = max(w, min(area.W, 40))
