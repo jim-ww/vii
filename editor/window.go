@@ -152,14 +152,28 @@ func (w *Window) SetSelections(s []Selection, primary int) {
 		}
 		last.primary = last.primary || x.primary
 	}
-	w.release()
 	w.primary = 0
 	w.cols = w.cols[:0]
+	if len(merged) == len(w.sels) {
+		// As many as before: move the marks instead of replacing them.
+		for i, x := range merged {
+			w.buf.marks.Set(w.sels[i].anchor, x.Anchor)
+			w.buf.marks.Set(w.sels[i].head, x.Head)
+			w.cols = append(w.cols, -1)
+			if x.primary {
+				w.primary = i
+			}
+		}
+		return
+	}
+	w.release()
+	offs := make([]int64, 0, 2*len(merged))
+	for _, x := range merged {
+		offs = append(offs, x.Anchor, x.Head)
+	}
+	marks := w.buf.marks.AddMany(offs, text.Right)
 	for i, x := range merged {
-		w.sels = append(w.sels, selMarks{
-			anchor: w.buf.marks.Add(x.Anchor, text.Right),
-			head:   w.buf.marks.Add(x.Head, text.Right),
-		})
+		w.sels = append(w.sels, selMarks{anchor: marks[2*i], head: marks[2*i+1]})
 		w.cols = append(w.cols, -1)
 		if x.primary {
 			w.primary = i
@@ -194,9 +208,15 @@ func (w *Window) Close() {
 }
 
 func (w *Window) release() {
-	for _, m := range w.sels {
-		w.buf.marks.Remove(m.anchor)
-		w.buf.marks.Remove(m.head)
+	if len(w.sels) == 1 {
+		w.buf.marks.Remove(w.sels[0].anchor)
+		w.buf.marks.Remove(w.sels[0].head)
+	} else if len(w.sels) > 1 {
+		ms := make([]text.Mark, 0, 2*len(w.sels))
+		for _, m := range w.sels {
+			ms = append(ms, m.anchor, m.head)
+		}
+		w.buf.marks.RemoveMany(ms)
 	}
 	w.sels = w.sels[:0]
 }
