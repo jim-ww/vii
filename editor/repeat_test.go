@@ -80,3 +80,23 @@ func TestRepeatCommandLine(t *testing.T) {
 		t.Fatalf("after @@ = %q", got)
 	}
 }
+
+func TestRepeatCommandLineRecursion(t *testing.T) {
+	e := newEditor(t, "|a")
+	typeKeys(t, e, ":norm @:<CR>")
+	if e.Message() != "macro recursion too deep" {
+		t.Fatalf("message %q", e.Message())
+	}
+}
+
+func TestRepeatCommandLineRecursionOnLines(t *testing.T) {
+	e := newEditor(t, "|a\nb\nc\nd\ne\nf")
+	typeKeys(t, e, ":%norm @:<CR>")
+	if e.Message() != "macro recursion too deep" {
+		t.Fatalf("message %q", e.Message())
+	}
+	typeKeys(t, e, "x")
+	if got := formatState(e); got != "|\nb\nc\nd\ne\nf" {
+		t.Fatalf("after x: %q", got)
+	}
+}

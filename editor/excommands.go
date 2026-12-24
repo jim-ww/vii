@@ -49,7 +49,7 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 	esc := Key{Code: KeyEsc}
 	remaining := last - first + 1
 	addMarks(first, min(remaining, window+1))
-	for remaining > 0 && len(marks) > 0 {
+	for remaining > 0 && len(marks) > 0 && !e.tooDeep {
 		m := marks[0]
 		if len(marks) == 1 && remaining > 1 {
 			// The window is used up: count the next one from here.
@@ -67,6 +67,9 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 		c.Window().SetSelections([]Selection{Cursor(off)}, 0)
 		e.reset() // no state left from the command line
 		for _, k := range keys {
+			if e.tooDeep {
+				break
+			}
 			e.handleInput(k)
 		}
 		for e.mode != e.Normal {

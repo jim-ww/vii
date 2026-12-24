@@ -134,8 +134,11 @@ type Editor struct {
 	macroReg   rune // register being recorded into, 0 if none
 	macroKeys  []Key
 	macroDepth int
-	lastMacro  rune
-	failed     bool // a command failed; stops macro playback
+	// tooDeep stops every macro, @: and :normal running once one of
+	// them recursed too deep, until the next key typed.
+	tooDeep   bool
+	lastMacro rune
+	failed    bool // a command failed; stops macro playback
 
 	lastFind   find // for ; and ,
 	fromVisual bool // the command left visual mode
@@ -379,6 +382,7 @@ func (e *Editor) Handle(ev Input) {
 		e.loop.held = append(e.loop.held, ev)
 		return
 	}
+	e.tooDeep = false
 	if e.macroReg != 0 && e.macroDepth == 0 {
 		switch ev := ev.(type) {
 		case Key:
@@ -874,9 +878,9 @@ func (e *Editor) playMacro(reg rune, count int) {
 		e.msg = "no previous macro"
 		return
 	}
-	if e.macroDepth >= maxMacroDepth {
+	if e.macroDepth >= maxMacroDepth || e.tooDeep {
 		e.msg = "macro recursion too deep"
-		e.failed = true
+		e.failed, e.tooDeep = true, true
 		return
 	}
 	r, err := e.ctx().GetRegister(reg)
@@ -893,9 +897,11 @@ func (e *Editor) playMacro(reg rune, count int) {
 		}
 		e.lastMacro = reg
 		e.reset()
+		e.macroDepth++
+		defer func() { e.macroDepth-- }()
 		e.failed = false
 		for range max(count, 1) {
-			if e.Execute(line); e.failed {
+			if e.Execute(line); e.failed || e.tooDeep {
 				return
 			}
 		}
