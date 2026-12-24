@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -131,7 +132,91 @@ var (
 	ActionCompletePrev = &Action{Name: "complete-word-back", Fn: func(c *Context, _ int) { completeWords(c, true) }}
 )
 
+// completeLines opens a menu of lines from the open buffers starting
+// with the current line's text before the cursor, ignoring indentation
+// (<C-x><C-l>).
+func completeLines(c *Context) {
+	e := c.e
+	t := c.Text()
+	head := c.Window().Selections()[c.Window().Primary()].Head
+	start := firstNonBlank(t, head)
+	if start > head {
+		start = head
+	}
+	prefix, _ := t.Bytes(start, head-start)
+	seen := map[string]bool{}
+	var items []ListItem
+	add := func(data []byte, skip int) {
+		for i, l := range strings.Split(string(data), "\n") {
+			if i == skip {
+				continue
+			}
+			l = strings.TrimRight(strings.TrimLeft(l, " \t"), "\r")
+			if len(l) > len(prefix) && strings.HasPrefix(l, string(prefix)) && !seen[l] && len(items) < wordMax {
+				seen[l] = true
+				items = append(items, ListItem{Text: l})
+			}
+		}
+	}
+	from := lineStart(t, max(head-wordScanNear/2, 0))
+	to := lineEnd(t, min(head+wordScanNear/2, t.Size()))
+	data, _ := t.Bytes(from, to-from)
+	cur, _ := t.LineOf(head)
+	first, _ := t.LineOf(from)
+	add(data, int(cur-first))
+	for _, b := range e.buffers {
+		if b == c.Buffer() {
+			continue
+		}
+		bt := b.Text()
+		data, _ := bt.Bytes(0, min(bt.Size(), wordScanOther))
+		add(data, -1)
+	}
+	if len(items) == 0 {
+		c.Message("no completions")
+		return
+	}
+	c.ShowMenu(&Menu{Items: items, Start: start})
+}
+
+// completeFileNames opens a menu of file names completing the one
+// before the cursor (<C-x><C-f>).
+func completeFileNames(c *Context) {
+	t := c.Text()
+	head := c.Window().Selections()[c.Window().Primary()].Head
+	start := head
+	for start > lineStart(t, head) {
+		r, n := lastRune(t, start)
+		if !isFileChar(r) || r == ':' {
+			break
+		}
+		start -= int64(n)
+	}
+	prefix, _ := t.Bytes(start, head-start)
+	var items []ListItem
+	for _, f := range CompleteFiles(c, string(prefix)) {
+		items = append(items, ListItem{Text: f})
+	}
+	if len(items) == 0 {
+		c.Message("no completions")
+		return
+	}
+	c.ShowMenu(&Menu{Items: items, Start: start})
+}
+
+var (
+	// ActionCompleteLine completes the line from other lines (<C-x><C-l>).
+	ActionCompleteLine = &Action{Name: "complete-line", Fn: func(c *Context, _ int) { completeLines(c) }}
+	// ActionCompleteFile completes the file name before the cursor
+	// (<C-x><C-f>).
+	ActionCompleteFile = &Action{Name: "complete-file", Fn: func(c *Context, _ int) { completeFileNames(c) }}
+)
+
 func installWordComplete(e *Editor, must func(error)) {
 	must(e.Insert.Keys.Bind("<C-n>", ActionCompleteNext))
 	must(e.Insert.Keys.Bind("<C-p>", ActionCompletePrev))
+	must(e.Insert.Keys.Bind("<C-x><C-n>", ActionCompleteNext))
+	must(e.Insert.Keys.Bind("<C-x><C-p>", ActionCompletePrev))
+	must(e.Insert.Keys.Bind("<C-x><C-l>", ActionCompleteLine))
+	must(e.Insert.Keys.Bind("<C-x><C-f>", ActionCompleteFile))
 }

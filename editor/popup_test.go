@@ -243,3 +243,18 @@ func TestPasteIntoPrompt(t *testing.T) {
 		t.Fatalf("paste into : went %q", got)
 	}
 }
+
+func TestLineAndFileCompletion(t *testing.T) {
+	e := newEditor(t, "\tfmt.Println(x)\nfoo\n|\n")
+	typeKeys(t, e, "ifmt<C-x><C-l><C-y>")
+	if got := e.Window().Buffer().Text().String(); got != "\tfmt.Println(x)\nfoo\nfmt.Println(x)\n" {
+		t.Fatalf("<C-x><C-l>: %q (%s)", got, e.Message())
+	}
+	fsys := dirMemFS{memFS{"main.go": nil, "lib.go": nil}}
+	e = newEditor(t, "|")
+	e.FS = fsys
+	typeKeys(t, e, "isrc/ma<C-x><C-f><C-y>")
+	if got := e.Window().Buffer().Text().String(); got != "src/main.go" {
+		t.Fatalf("<C-x><C-f>: %q (%s)", got, e.Message())
+	}
+}
