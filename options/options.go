@@ -38,6 +38,10 @@ type Config struct {
 	// Indent is one level of indentation in files whose indentation
 	// is neither detected nor set by their language.
 	Indent string
+	// KeywordPrg looks up the word under the cursor with K when no
+	// language server does (keywordprg): a program, or an ex command
+	// starting with ":".
+	KeywordPrg string
 	// MessageLine reserves the bottom row for messages and the prompt;
 	// without it they cover the status line while shown.
 	MessageLine bool
@@ -55,13 +59,13 @@ type DiagnosticSigns struct {
 
 // Defaults: relative numbers, a sign column, smart-case search, search
 // and bracket highlights, lines wrapped at words with their indentation,
-// 5 lines of scrolloff (vim's defaults.vim), tab indentation and
+// 5 lines of scrolloff (vim's defaults.vim), tab indentation, man for K and
 // diagnostic text with E, W, I and H signs.
 func Defaults() Config {
 	return Config{
 		Numbers: true, Relative: true, Signs: true,
 		IgnoreCase: true, SmartCase: true, IncSearch: true, SearchHighlight: true, MatchingBracket: true,
-		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t",
+		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t", KeywordPrg: "man",
 		DiagnosticText:  true,
 		DiagnosticSigns: DiagnosticSigns{Error: "E", Warning: "W", Info: "I", Hint: "H"},
 	}
@@ -87,6 +91,9 @@ func (cfg Config) Bundle() editor.Package {
 		e.ScrollOff, e.SideScrollOff = max(cfg.ScrollOff, 0), max(cfg.SideScrollOff, 0)
 		if cfg.Indent != "" {
 			e.Indent = cfg.Indent
+		}
+		if cfg.KeywordPrg != "" {
+			e.KeywordPrg = cfg.KeywordPrg
 		}
 		e.MessageLine = cfg.MessageLine
 		e.TextWidth = max(cfg.TextWidth, 0)

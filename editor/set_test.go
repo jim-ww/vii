@@ -1,6 +1,9 @@
 package editor
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSet(t *testing.T) {
 	e := newEditor(t, "|a\tb")
@@ -54,5 +57,25 @@ func TestSet(t *testing.T) {
 		if e.Message() == "" {
 			t.Errorf("%s: no error", bad)
 		}
+	}
+}
+
+func TestKeywordLookup(t *testing.T) {
+	e := newEditor(t, "see prin|tf here\n")
+	var got []string
+	e.Program = func(argv []string) func() error { got = argv; return func() error { return nil } }
+	typeKeys(t, e, "K")
+	if in := e.TakeInteractive(); in == nil || strings.Join(got, " ") != "man printf" {
+		t.Fatalf("K ran %q", got)
+	}
+	typeKeys(t, e, "3K")
+	e.TakeInteractive()
+	if strings.Join(got, " ") != "man 3 printf" {
+		t.Fatalf("3K ran %q", got)
+	}
+	e.FS = memFS{}
+	typeKeys(t, e, ":set kp=:e<CR>K")
+	if e.Window().Buffer().Path != "printf" {
+		t.Fatalf(":e: %q (%s)", e.Window().Buffer().Path, e.Message())
 	}
 }

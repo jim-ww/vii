@@ -95,6 +95,11 @@ var setOptions = []setOption{
 	intOption(func(c *Context) *int { return &c.e.ScrollOff }, "scrolloff", "so"),
 	intOption(func(c *Context) *int { return &c.e.SideScrollOff }, "sidescrolloff", "siso"),
 	intOption(func(c *Context) *int { return &c.e.TextWidth }, "textwidth", "tw"),
+	{
+		names: []string{"keywordprg", "kp"},
+		get:   func(c *Context) any { return c.e.KeywordPrg },
+		set:   func(c *Context, v string) error { c.e.KeywordPrg = v; return nil },
+	},
 	// Line numbers: number shows them, relativenumber makes them
 	// relative (the cursor line's stays absolute, like vim's nu+rnu).
 	{
