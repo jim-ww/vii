@@ -63,6 +63,10 @@ type layoutParams struct {
 	extra int
 	arena *cellArena
 	theme *Theme
+	// resume, if set, starts the layout of segment resumeAt at offset
+	// resume.off with column resume.col (a counted point before the view).
+	resume   *resumePoint
+	resumeAt unit
 	// tabWidth is the tab stop width; tabMark, if set, is shown in the
 	// first cell of each tab.
 	tabWidth int
@@ -129,9 +133,19 @@ type unit struct {
 //
 // Without wrapping, cells ending before column skip are counted but not
 // stored (they are scrolled off to the left).
+// resumePoint is a cluster boundary and its column.
+type resumePoint struct {
+	off int64
+	col int
+}
+
 func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline {
 	t := p.t
 	start, end := segAt(t, ls, le, seg), segAt(t, ls, le, seg+1)
+	col := 0
+	if r := p.resume; r != nil && p.resumeAt == (unit{line, seg}) && r.off > start && r.off <= end {
+		start, col = r.off, r.col
+	}
 	first, last := seg == 0, end >= le
 	decs := decsIn(p.decs, start, end)
 	conceal := p.conceal == nil || p.conceal(line)
@@ -150,7 +164,6 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	} else {
 		cells = make([]cell, 0, min(len(b), 4096)+1)
 	}
-	col := 0
 	// Only the selections touching this segment are checked per cell.
 	var sels []Selection
 	for _, s := range p.sels {
@@ -635,6 +648,25 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	} else {
 		p.extra = textW
 	}
+	// Unwrapped, the cursor's column in a long segment is measured by a
+	// fast count, the view scrolled to it, and only the visible part of
+	// the segment laid out. Decorations that change widths (concealed or
+	// inserted text) need the full layout.
+	curFast := false
+	if !e.Wrap {
+		if ls, le, ok := lineBounds(cur.line); ok {
+			start := segAt(t, ls, le, cur.seg)
+			if head-start > fastColumnMin && !widthDecorations(decs, start, head) {
+				x := textWidth(t, start, head, p.tabWidth)
+				if x < w.left {
+					w.left = x
+				} else if x >= w.left+textW {
+					w.left = x - textW + 1
+				}
+				curFast = true
+			}
+		}
+	}
 	cache := make(map[unit]*dline, 2*r.H)
 	lay := func(u unit) *dline {
 		if d, ok := cache[u]; ok {
@@ -645,7 +677,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		// scrolling; without, every segment is one row.
 		maxCol, skip := 0, 0
 		switch {
-		case u == cur:
+		case u == cur && !curFast:
 		case !e.Wrap:
 			maxCol, skip = w.left+textW, w.left
 		case u.line > cur.line || u.line == cur.line && u.seg > cur.seg:
@@ -653,7 +685,17 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		}
 		var d dline
 		if ls, le, ok := lineBounds(u.line); ok {
-			d = layoutLine(p, u.line, ls, le, u.seg, maxCol, skip)
+			lp := p
+			// Scrolled right: start the layout near the view instead of
+			// at the segment start, where widths can be counted.
+			if skip > resumeMin {
+				start, end := segAt(t, ls, le, u.seg), segAt(t, ls, le, u.seg+1)
+				if !widthDecorations(decs, start, end) {
+					rp := columnPoint(t, start, end, skip, p.tabWidth)
+					lp.resume, lp.resumeAt = &rp, u
+				}
+			}
+			d = layoutLine(lp, u.line, ls, le, u.seg, maxCol, skip)
 		} else {
 			d = dline{rows: [][]cell{nil}}
 		}
@@ -680,15 +722,18 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		return unit{u.line - 1, segments(ls, le) - 1}, true
 	}
 	w.ensureVisible(lay, next, prev, cur, head, r.H)
-	if !e.Wrap {
+	switch {
+	case curFast: // scrolled to the counted column above
+	case !e.Wrap:
 		if _, x, ok := lay(cur).find(head); ok {
+			x += lay(cur).startCol
 			if x < w.left {
 				w.left = x
 			} else if x >= w.left+textW {
 				w.left = x - textW + 1
 			}
 		}
-	} else {
+	default:
 		w.left = 0
 	}
 
@@ -882,4 +927,92 @@ func shortLineEnd(t text.Text, ls int64, buf []byte) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// resumeMin is the scroll column from which unwrapped segments are laid
+// out from a counted point instead of their start.
+var resumeMin = 256
+
+// fastColumnMin is how far into a segment the cursor must be for its
+// column to be counted instead of laid out.
+var fastColumnMin int64 = 4096
+
+// widthDecorations reports whether decorations in [start, end) change
+// display widths (concealed or inserted text).
+func widthDecorations(decs []Decoration, start, end int64) bool {
+	for _, d := range decs {
+		if d.Range.Start > end {
+			break
+		}
+		if (d.Kind == Conceal || d.Kind == Inline) && d.Range.End >= start {
+			return true
+		}
+	}
+	return false
+}
+
+// textWidth returns the display width of [start, end), which must not
+// span a line break: printable ASCII counts one column without cluster
+// segmentation.
+func textWidth(t text.Text, start, end int64, tabWidth int) int {
+	p := columnPoint(t, start, end, math.MaxInt, tabWidth)
+	return p.col
+}
+
+// columnPoint returns the last cluster boundary in [start, end] whose
+// column (counted from start, which must be a cluster boundary) is at
+// most target, or end and its column if the text ends first.
+func columnPoint(t text.Text, start, end int64, target int, tabWidth int) resumePoint {
+	buf := make([]byte, min(end-start, 64<<10))
+	col := 0
+	var carry []byte
+	for at := start; at < end || len(carry) > 0; {
+		n, _ := t.ReadAt(buf[:min(int64(len(buf)), end-at)], at)
+		at += int64(n)
+		b := buf[:n]
+		if len(carry) > 0 {
+			b = append(carry, b...)
+			carry = nil
+		}
+		state := -1
+		for len(b) > 0 {
+			// A run of printable ASCII, one column each; its last byte
+			// waits if a combining mark may follow.
+			k, lim := 0, min(len(b), target-col)
+			for k < lim && b[k] >= 0x20 && b[k] < 0x7f {
+				k++
+			}
+			if k > 0 && (k < len(b) && b[k] >= 0x80 || k == len(b) && at < end) {
+				k--
+			}
+			if k > 0 {
+				col += k
+				b = b[k:]
+				state = -1
+				continue
+			}
+			if col >= target {
+				return resumePoint{at - int64(len(b)), col}
+			}
+			if at < end && len(b) < maxCluster {
+				carry = append([]byte(nil), b...) // finish with the next read
+				break
+			}
+			off := at - int64(len(b))
+			var c []byte
+			c, b, state = firstCluster(b, state)
+			w := clusterWidth(c, col, tabWidth)
+			if col+w > target {
+				return resumePoint{off, col} // a wide cluster across target
+			}
+			col += w
+		}
+		if n == 0 {
+			if len(carry) == 0 {
+				break
+			}
+			at = end // nothing more to read: the carry is the tail
+		}
+	}
+	return resumePoint{end, col}
 }

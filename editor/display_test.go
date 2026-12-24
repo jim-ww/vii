@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/jim-ww/vii/text"
 	"strings"
 	"testing"
 )
@@ -213,5 +214,34 @@ func TestBreakIndent(t *testing.T) {
 	g := render(e, 12, 5)
 	if g.CursorY != 1 || g.CursorX != 8 {
 		t.Fatalf("cursor on the wrapped row at %d,%d", g.CursorX, g.CursorY)
+	}
+}
+
+// TestFastColumn checks the counted cursor column of long unwrapped
+// lines draws the same as laying the line out.
+func TestFastColumn(t *testing.T) {
+	var sb strings.Builder
+	for i := range 3000 {
+		sb.WriteString([]string{"abc ", "\t", "é", "日本", "é", "\x01", "x", "👍🏽"}[i%8])
+	}
+	line := sb.String()
+	for _, off := range []int{0, 5000, 7001, len(line) / 2, len(line) - 3} {
+		draw := func(min int64) (string, int) {
+			old := fastColumnMin
+			fastColumnMin = min
+			defer func() { fastColumnMin = old }()
+			e := New(NewBuffer("x", text.FromBytes([]byte(line+"\n"))))
+			e.Wrap = false
+			o := off
+			o = strings.LastIndexByte(line[:o+1], 'a') // a cluster start
+			e.Window().SetSelections([]Selection{Cursor(int64(o))}, 0)
+			g := render(e, 60, 8)
+			return g.String(), g.CursorX
+		}
+		fast, fx := draw(0)
+		slow, sx := draw(1 << 40)
+		if fast != slow || fx != sx {
+			t.Fatalf("offset %d: fast\n%s (x %d)\nslow\n%s (x %d)", off, fast, fx, slow, sx)
+		}
 	}
 }
