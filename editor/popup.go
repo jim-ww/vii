@@ -21,7 +21,14 @@ import (
 type ListItem struct {
 	Text   string // matched and shown
 	Detail string // shown dimmed after Text
-	Value  any
+	// DetailSpans, if set, is shown instead of Detail, in its styles (a
+	// highlighted signature).
+	DetailSpans []Span
+	// Mark, if set, is a short marker before Text (a completion's kind),
+	// in MarkStyle.
+	Mark      string
+	MarkStyle Style
+	Value     any
 	// Loc, if set, is the place the item stands for: <C-q> in a picker
 	// sends the items with one to the quickfix list.
 	Loc *Location
@@ -419,14 +426,42 @@ func (e *Editor) cursorScreen(g *Grid) (int, int) {
 	return r.X, r.Y
 }
 
+// menuDetailMax caps the width of a menu item's detail (and a third of
+// the screen).
+const menuDetailMax = 60
+
+// spansWidth returns the width of an item's detail.
+func spansWidth(it ListItem) int {
+	if len(it.DetailSpans) == 0 {
+		return uniseg.StringWidth(it.Detail)
+	}
+	w := 0
+	for _, sp := range it.DetailSpans {
+		w += uniseg.StringWidth(sp.Text)
+	}
+	return w
+}
+
 func (e *Editor) renderMenu(g *Grid, area Rect) {
 	ms := e.menu
 	cx, cy := e.cursorScreen(g)
 	n := min(len(ms.matches), 12)
-	w := 0
-	for _, m := range ms.matches[:n] {
+	first := max(0, ms.sel-n+1)
+	shown := ms.matches[first:min(first+n, len(ms.matches))]
+	// Columns: mark, text, detail; sized by the items shown.
+	markW, textW, detailW := 0, 0, 0
+	for _, m := range shown {
 		it := ms.m.Items[m.item]
-		w = max(w, uniseg.StringWidth(it.Text)+uniseg.StringWidth(it.Detail)+3)
+		markW = max(markW, uniseg.StringWidth(it.Mark))
+		textW = max(textW, uniseg.StringWidth(it.Text))
+		detailW = max(detailW, min(spansWidth(it), menuDetailMax, area.W/3))
+	}
+	w := 1 + textW + 1
+	if markW > 0 {
+		w += markW + 1
+	}
+	if detailW > 0 {
+		w += detailW + 1
 	}
 	w = min(max(w, 12), area.W)
 	// Below the cursor if it fits, else above, else on the larger side
@@ -446,7 +481,7 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		return
 	}
 	x := min(cx, area.X+area.W-w)
-	first := max(0, ms.sel-n+1)
+	first = max(0, ms.sel-n+1)
 	for i := 0; i < n && first+i < len(ms.matches); i++ {
 		it := ms.m.Items[ms.matches[first+i].item]
 		st := e.Theme.Popup
@@ -456,9 +491,20 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		for xx := x; xx < x+w; xx++ {
 			*g.Cell(xx, y+i) = Cell{" ", 1, st}
 		}
-		end := g.put(x+1, y+i, x+w-1, it.Text, st)
-		if it.Detail != "" {
-			g.put(max(end+1, x+w-1-uniseg.StringWidth(it.Detail)), y+i, x+w-1, it.Detail, mergeStyle(st, Style{Dim: true}))
+		tx := x + 1
+		if markW > 0 {
+			g.put(tx, y+i, x+w-1, it.Mark, mergeStyle(st, it.MarkStyle))
+			tx += markW + 1
+		}
+		end := g.put(tx, y+i, x+w-1, it.Text, st)
+		// The detail goes right-aligned in its column, cut on the right.
+		dx := max(end+1, x+w-1-min(spansWidth(it), detailW))
+		if len(it.DetailSpans) > 0 {
+			for _, sp := range it.DetailSpans {
+				dx = g.put(dx, y+i, x+w-1, sp.Text, mergeStyle(st, sp.Style))
+			}
+		} else if it.Detail != "" {
+			g.put(dx, y+i, x+w-1, it.Detail, mergeStyle(st, Style{Dim: true}))
 		}
 	}
 	// Documentation of the selected item beside the menu.
