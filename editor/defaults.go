@@ -969,6 +969,8 @@ func installDefaults(e *Editor) {
 	installMulti(e, must)
 	installScroll(e, must)
 	installIncrement(e, must)
+	must(e.Operator("gq", OpFormat))
+	must(e.Operator("gw", OpFormatKeep))
 	installMarks(e, must)
 	installWindows(e, must)
 	installDiagnostics(e, must)
