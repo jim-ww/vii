@@ -217,6 +217,8 @@ type Editor struct {
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	quickfix      []ListItem
 	qfIndex       int
+	argList       []string
+	argIndex      int
 	// area is the windows' screen area at the last render.
 	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).
