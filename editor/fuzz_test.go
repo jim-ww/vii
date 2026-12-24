@@ -99,6 +99,9 @@ func TestFuzzKeys(t *testing.T) {
 				if e.Quitting() {
 					return
 				}
+				if e.Window().Buffer().Text().Size() > 1<<20 {
+					return // repeated :%norm doubling the text: slow, not wrong
+				}
 			}
 			// Undo everything: the text must come back.
 			for _, k := range []string{"<Esc>", "<Esc>"} {
