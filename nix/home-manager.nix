@@ -90,6 +90,10 @@ let
     arglist = spec "arglist" "arglist" null [ ] "the argument list (:args, :next, :argdo…)";
     vimgrep = spec "vimgrep" "vimgrep" null [ ] ":vimgrep, and :lvimgrep with loclist";
     keywordprg = spec "keywordprg" "keywordprg" "keywordprg.Defaults()" [ ] "K looks up the word under the cursor with man (settings.program)";
+    inspect = spec "inspect" "inspect" null [ ] "ga, :registers, :marks, :jumps, :undolist and :messages";
+    vimex = spec "vimex" "vimex" null [ ] ":mark, :delmarks, :put, :retab, :update, :saveas, :bufdo and :windo";
+    lineundo = spec "lineundo" "lineundo" null [ ] "U restores the line changed last";
+    reindent = spec "reindent" "reindent" null [ ] "the = operator, reindenting by bracket nesting";
   };
 
   extras = {
