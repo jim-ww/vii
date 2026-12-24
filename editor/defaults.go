@@ -313,7 +313,7 @@ func wordEndFrom(t text.Text, off int64, cls func(rune) charClass, skip bool) in
 		break
 	}
 	if off >= size {
-		return max(size-1, 0)
+		return prevCluster(t, size)
 	}
 	r, sz := runeAt(t, off)
 	k := cls(r)

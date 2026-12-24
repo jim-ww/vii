@@ -116,6 +116,7 @@ func TestInsertNormalOnce(t *testing.T) {
 		{"|abc", "A<C-o><Esc>x<Esc>", "abc|x"},
 		{"|abc", "A<C-o>2lx<Esc>", "abc|x"},
 		{"|abc", "I<C-o>2lx<Esc>", "ab|xc"},
+		{"|日é", "A<C-o>ex<Esc>", "日é|x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.keys, func(t *testing.T) {
