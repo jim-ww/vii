@@ -1068,6 +1068,10 @@ func clusterStart(t text.Text, p int64) int64 {
 	return prevCluster(t, p+1)
 }
 
+// NormalPos returns where a normal mode cursor at p goes: on a
+// character, not after the last one of a line.
+func NormalPos(t text.Text, p int64) int64 { return normalPos(t, p) }
+
 func normalPos(t text.Text, p int64) int64 {
 	if t.Size() == 0 {
 		return 0

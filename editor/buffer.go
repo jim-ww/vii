@@ -30,13 +30,9 @@ type Buffer struct {
 	hist    *text.History
 	pending []text.Edit
 	marks   text.Marks
-	named   map[rune]text.Mark // a–z and special marks
-	// changes is the changelist (g;), oldest first; changeIdx the
-	// position in it.
-	changes   []text.Mark
-	changeIdx int
-	hidden    func() *HiddenLines // SetHidden
-	saved     *view               // the last window's view, while hidden
+	named   map[rune]text.Mark  // a–z and special marks
+	hidden  func() *HiddenLines // SetHidden
+	saved   *view               // the last window's view, while hidden
 	// Indent is the buffer's indentation unit: detected from its
 	// content, else its language's, else the editor's.
 	Indent      string
@@ -44,6 +40,7 @@ type Buffer struct {
 	attached    []string
 	attachedSet map[*contribution]bool
 	onChange    func(old, new text.Text, edits []text.Edit)
+	onCommit    func(edits []text.Edit)
 	decor       map[string][]storedDecoration
 	decorCache  map[string]*resolvedDecorations
 	decorOrder  map[string][]int // stored decorations by position
@@ -169,9 +166,13 @@ func (b *Buffer) Commit() {
 	if b.hold > 0 {
 		return
 	}
-	b.recordChange(b.pending)
-	b.hist.Commit(b.text, b.pending)
+	edits := b.pending
+	b.recordChange(edits)
+	b.hist.Commit(b.text, edits)
 	b.pending = nil
+	if b.onCommit != nil && len(edits) > 0 {
+		b.onCommit(edits)
+	}
 }
 
 // Undo commits pending edits, then moves to the previous state. It

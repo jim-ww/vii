@@ -90,6 +90,10 @@ func (b *Buffer) setMark(name rune, off int64) {
 	b.named[name] = b.marks.Add(off, text.Right)
 }
 
+// Mark returns the position of mark name: a–z, or a special one (` ' .
+// < > ^ [ ]).
+func (b *Buffer) Mark(name rune) (int64, bool) { return b.mark(name) }
+
 // mark returns a named mark's position.
 func (b *Buffer) mark(name rune) (int64, bool) {
 	if name == '\'' {

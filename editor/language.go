@@ -218,3 +218,13 @@ type BufferChanged struct {
 }
 
 func (BufferChanged) editorEvent() {}
+
+// BufferCommitted is emitted when a buffer's changes become an undo
+// state (after a command, an insert session…), with their edits in
+// order; undo and redo don't emit it.
+type BufferCommitted struct {
+	Buffer *Buffer
+	Edits  []text.Edit
+}
+
+func (BufferCommitted) editorEvent() {}

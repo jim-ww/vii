@@ -161,6 +161,7 @@ func (e *Editor) AddBuffer(b *Buffer) {
 	b.onChange = func(old, new text.Text, edits []text.Edit) {
 		e.emit(BufferChanged{b, old, new, edits})
 	}
+	b.onCommit = func(edits []text.Edit) { e.emit(BufferCommitted{b, edits}) }
 	b.Indent = detectIndent(b.Text())
 	e.detect(b)
 	if b.Indent == "" && b.lang != nil {
