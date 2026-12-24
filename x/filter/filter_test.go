@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -46,4 +47,31 @@ func TestFilter(t *testing.T) {
 	if got := run(t, "hello\n", "Vj!tr a-z A-Z<CR>"); got != "HELLO\n" {
 		t.Errorf("visual filter: %q", got)
 	}
+}
+
+func TestWriteCommand(t *testing.T) {
+	e := editor.New(editor.NewBuffer("x", text.FromBytes([]byte("a\nb\nc\n"))))
+	cfg := Defaults()
+	cfg.Shell = "sh"
+	if err := e.Use(cfg.Bundle()); err != nil {
+		t.Fatal(err)
+	}
+	ks, _ := editor.ParseKeys(":2,3w !tr a-z A-Z<CR>")
+	for _, k := range ks {
+		e.Handle(k)
+	}
+	g := editor.NewGrid(40, 10)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case <-e.Wake():
+			e.RunPosted()
+		case <-time.After(10 * time.Millisecond):
+		}
+		e.Render(g)
+		if s := g.String(); strings.Contains(s, "B") && strings.Contains(s, "C") {
+			return
+		}
+	}
+	t.Fatalf("no output shown:\n%s", g.String())
 }

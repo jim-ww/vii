@@ -58,6 +58,10 @@ func (cfg Config) Bundle() editor.Package {
 			cfg.read(c, cmd)
 			return nil
 		})
+		e.SetWriteCommand(func(c *editor.Context, cmd string, r editor.Range) error {
+			cfg.write(c, cmd, r)
+			return nil
+		})
 		return e.Command(&editor.Action{Name: "shell", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 			cmd, err := c.FileArg() // :!go run %
 			if err != nil {
@@ -160,6 +164,28 @@ func (cfg Config) show(c *editor.Context, cmd string) {
 				lines = append(lines, "", err.Error())
 			}
 			c.ShowInfo(&editor.Info{Lines: lines, Title: "!" + cmd})
+		})
+}
+
+// write runs a command with the text of r as its input and shows its
+// output (:w !cmd).
+func (cfg Config) write(c *editor.Context, cmd string, r editor.Range) {
+	editor.Go(c, editor.TaskOptions{Name: "w !" + cmd, Source: "filter", Buffer: c.Buffer(), Timeout: cfg.Timeout},
+		func(ctx context.Context, t text.Text) ([]byte, error) {
+			in, err := t.Bytes(r.Start, r.End-r.Start)
+			if err != nil {
+				return nil, err
+			}
+			x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
+			x.Stdin = bytes.NewReader(in)
+			return x.CombinedOutput()
+		},
+		func(c *editor.Context, out []byte, err error) {
+			lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+			if err != nil {
+				lines = append(lines, "", err.Error())
+			}
+			c.ShowInfo(&editor.Info{Lines: lines, Title: "w !" + cmd})
 		})
 }
 
