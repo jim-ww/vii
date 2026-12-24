@@ -26,6 +26,15 @@ func (e *Editor) AddFoldSource(name string, fn FoldSource) {
 	e.foldSources[name] = fn
 }
 
+// RefreshFolds finds b's folds again soon: a fold source can serve it
+// now (its language server started).
+func (e *Editor) RefreshFolds(b *Buffer) {
+	b.folds.askedAny = false
+	if b == e.win.buf {
+		e.checkFolds()
+	}
+}
+
 // foldDelay is how long after the last change folds are found again.
 const foldDelay = 300 * time.Millisecond
 
