@@ -313,6 +313,10 @@ func currentLines(c *Context) LineRange {
 	return LineRange{l, l}
 }
 
+// NewCommand makes an ex command from fn: an error is shown and fails the
+// command, stopping a macro or :argdo running it.
+func NewCommand(name string, fn func(c *Context) error) *Action { return cmd(name, fn) }
+
 func cmd(name string, fn func(c *Context) error) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
 		if err := fn(c); err != nil {
