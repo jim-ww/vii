@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // treeFS is a memFS whose names may hold directories.
@@ -97,5 +98,38 @@ func TestArgList(t *testing.T) {
 	}
 	if got := e.argListText(); got != "a.go b.go [c.txt]" {
 		t.Errorf("list %q", got)
+	}
+}
+
+func TestVimgrep(t *testing.T) { synctest.Test(t, testVimgrep) }
+
+func testVimgrep(t *testing.T) {
+	fsys := treeFS{memFS{"a.go": []byte("foo\nbar foo foo\n"), "x/b.go": []byte("nothing\nfoo\n"), "c.txt": []byte("foo\n")}}
+	e := openTest(t, fsys.memFS, "a.go")
+	e.FS = fsys
+	typeKeys(t, e, "dd:vimgrep /foo/ **/*.go<CR>")
+	settle(e)
+	var got []string
+	for _, it := range e.Quickfix() {
+		got = append(got, it.Text)
+	}
+	if want := []string{"a.go:1: bar foo foo", "x/b.go:2: foo"}; !slices.Equal(got, want) {
+		t.Fatalf("matches %q, want %q (%s)", got, want, e.Message())
+	}
+	if l := e.Quickfix()[0].Loc; l.Col != 5 {
+		t.Errorf("col %d", l.Col)
+	}
+	if e.Message() != "(1 of 2) a.go:1: bar foo foo" {
+		t.Errorf("jump: %q", e.Message())
+	}
+	typeKeys(t, e, ":vim /foo/gj *.go x/*<CR>")
+	settle(e)
+	if n := len(e.Quickfix()); n != 3 || e.Message() != "3 matches in the quickfix list" {
+		t.Errorf("gj: %d, %q", n, e.Message())
+	}
+	typeKeys(t, e, ":vim zzz *.go<CR>")
+	settle(e)
+	if e.Message() != "no match: zzz" {
+		t.Errorf("no match: %q", e.Message())
 	}
 }
