@@ -8,6 +8,7 @@ import (
 	"github.com/jim-ww/vii/autoreload"
 	"github.com/jim-ww/vii/comment"
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/editorconfig"
 	"github.com/jim-ww/vii/git"
 	"github.com/jim-ww/vii/highlight"
 	"github.com/jim-ww/vii/highlight/chroma"
@@ -49,6 +50,7 @@ func main() {
 		pick.Bundle(),
 		session.Bundle(),
 		autoreload.Bundle(),
+		editorconfig.Bundle(),
 		comment.Bundle(),
 		pairs.Bundle(),
 		surround.Bundle(),
