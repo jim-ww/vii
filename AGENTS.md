@@ -13,6 +13,7 @@
 
 - Keystrokes stay well under a millisecond, whatever the file size. Work that can take longer runs in the background on a snapshot (`editor.Go`) and applies its result only if the buffer didn't change meanwhile.
 - Behaviour follows vim where vii has the same command; deviations are deliberate and kept few.
+- The core stays small: the editing model and what vis has. Vim-only habits (folds, location lists, the argument list, `:vimgrep`, `K`) are optional packages built on the core's generic hooks (`Window.Var`, `AddSetting`, `AsDefault`, `PlaceList`, `Buffer.SetHidden`, events). A feature that would need changes across display, motions and operators doesn't go in the core; if it is worth having, the core gets one narrow generic hook for it.
 - Errors reach the user as messages; nothing panics on bad input.
 
 ## Checks
