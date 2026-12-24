@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -545,23 +546,29 @@ func substitute(c *Context) error {
 	}
 	var edits []edit
 	prevLine := int64(-1)
+	// The line of the last match and its text, for the next matches on
+	// it (matches come in order).
+	cls, cle := int64(-1), int64(-1)
+	var csrc []byte
 	for _, scope := range scopes {
 		err := eachMatch(t, re, scope.Start, scope.End, func(r Range) bool {
 			if r.End > scope.End {
 				return true
 			}
-			line, _ := t.LineOf(r.Start)
-			if !global && line == prevLine {
+			if r.Start < cls || r.Start > cle || r.End > cle || bytes.IndexByte(csrc[:r.Start-cls], '\n') >= 0 {
+				cls = lineStart(t, r.Start)
+				cle = max(lineEnd(t, r.End), r.End)
+				var err error
+				if csrc, err = t.Bytes(cls, cle-cls); err != nil {
+					return false
+				}
+			}
+			if !global && cls == prevLine {
 				return true
 			}
-			prevLine = line
+			prevLine = cls
 			// Expand with the match's groups, matching on its line.
-			ls := lineStart(t, r.Start)
-			le := max(lineEnd(t, r.End), r.End)
-			src, err := t.Bytes(ls, le-ls)
-			if err != nil {
-				return false
-			}
+			ls, src := cls, csrc
 			m := re.re.FindSubmatchIndex(src[r.Start-ls:])
 			if m == nil {
 				return true
@@ -571,7 +578,7 @@ func substitute(c *Context) error {
 					m[i] += int(r.Start - ls)
 				}
 			}
-			edits = append(edits, edit{R: r, Ins: expandReplacement(rep, src, m), Cursor: lineStart(t, r.Start)})
+			edits = append(edits, edit{R: r, Ins: expandReplacement(rep, src, m), Cursor: ls})
 			return true
 		})
 		if err != nil {

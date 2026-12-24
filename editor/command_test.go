@@ -435,3 +435,15 @@ func (f fakeInfo) Mode() fs.FileMode  { return 0o644 }
 func (f fakeInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeInfo) IsDir() bool        { return false }
 func (f fakeInfo) Sys() any           { return nil }
+
+func TestSubstituteMultiLineAndRepeat(t *testing.T) {
+	e := newEditor(t, "|ab\ncd\nab ab\n")
+	typeKeys(t, e, ":%s/b\\ncd\\na/X/<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "aXb ab\n" {
+		t.Fatalf("multi-line: %q", got)
+	}
+	typeKeys(t, e, ":%s/b/Y/<CR>")
+	if got := e.Window().Buffer().Text().String(); got != "aXY ab\n" {
+		t.Fatalf("first per line: %q", got)
+	}
+}
