@@ -230,7 +230,7 @@ type Editor struct {
 	messages      []loggedMessage // :messages
 	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
-	qf            placeList
+	qf            PlaceList
 	argList       []string
 	foldSources   map[string]FoldSource
 	settings      []setOption // added by packages (AddSetting)

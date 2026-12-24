@@ -118,15 +118,15 @@ func TestDoCommands(t *testing.T) {
 		t.Errorf(":cfdo: %q %q", a, b)
 	}
 	typeKeys(t, e, ":clast<CR>")
-	if e.Window().Buffer().Path != "b.txt" || e.qf.index != 2 {
-		t.Errorf(":clast: %s %d", e.Window().Buffer().Path, e.qf.index)
+	if e.Window().Buffer().Path != "b.txt" || e.qf.Index != 2 {
+		t.Errorf(":clast: %s %d", e.Window().Buffer().Path, e.qf.Index)
 	}
 	typeKeys(t, e, ":cc 2<CR>")
-	if e.qf.index != 1 {
-		t.Errorf(":cc 2: %d", e.qf.index)
+	if e.qf.Index != 1 {
+		t.Errorf(":cc 2: %d", e.qf.Index)
 	}
 	typeKeys(t, e, ":cfirst<CR>")
-	if e.qf.index != 0 {
-		t.Errorf(":cfirst: %d", e.qf.index)
+	if e.qf.Index != 0 {
+		t.Errorf(":cfirst: %d", e.qf.Index)
 	}
 }

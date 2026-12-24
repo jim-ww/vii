@@ -12,25 +12,26 @@ import (
 // diagnostics), :vimgrep or :make are stepped through with ]q [q
 // (]l [l) and the :c… (:l…) commands.
 
-// placeList is a list of places and the current one (-1 before any).
-type placeList struct {
-	items []ListItem
-	index int
+// PlaceList is a list of places and the current one (-1 before any).
+type PlaceList struct {
+	Items []ListItem
+	Index int
 }
 
-func (l *placeList) set(items []ListItem) { l.items, l.index = items, -1 }
+// Set replaces the places, before the first.
+func (l *PlaceList) Set(items []ListItem) { l.Items, l.Index = items, -1 }
 
 // SetQuickfix replaces the quickfix list.
-func (e *Editor) SetQuickfix(items []ListItem) { e.qf.set(items) }
+func (e *Editor) SetQuickfix(items []ListItem) { e.qf.Set(items) }
 
 // Quickfix returns the quickfix list.
-func (e *Editor) Quickfix() []ListItem { return e.qf.items }
+func (e *Editor) Quickfix() []ListItem { return e.qf.Items }
 
 // SetLocList replaces w's location list.
-func (w *Window) SetLocList(items []ListItem) { w.loc.set(items) }
+func (w *Window) SetLocList(items []ListItem) { w.loc.Set(items) }
 
 // LocList returns w's location list.
-func (w *Window) LocList() []ListItem { return w.loc.items }
+func (w *Window) LocList() []ListItem { return w.loc.Items }
 
 // jumpLocation opens loc's file and moves there.
 func (c *Context) jumpLocation(loc Location) {
@@ -53,32 +54,32 @@ func (c *Context) jumpLocation(loc Location) {
 	c.Jump(b, off)
 }
 
-// placeKind is the quickfix list or the location list, and its commands.
+// placeKind is a place list as its commands see it.
 type placeKind struct {
 	name string // "quickfix list"
-	list func(c *Context) *placeList
+	list func(c *Context) *PlaceList
 }
 
 var (
-	quickfixKind = placeKind{"quickfix list", func(c *Context) *placeList { return &c.e.qf }}
-	locListKind  = placeKind{"location list", func(c *Context) *placeList { return &c.Window().loc }}
+	quickfixKind = placeKind{"quickfix list", func(c *Context) *PlaceList { return &c.e.qf }}
+	locListKind  = placeKind{"location list", func(c *Context) *PlaceList { return &c.Window().loc }}
 )
 
 // goTo moves to entry i of the list.
 func (k placeKind) goTo(c *Context, i int) {
 	l := k.list(c)
-	if len(l.items) == 0 {
+	if len(l.Items) == 0 {
 		c.Message("%s is empty", k.name)
 		return
 	}
-	if i < 0 || i >= len(l.items) {
+	if i < 0 || i >= len(l.Items) {
 		c.Message("no more items")
 		return
 	}
-	l.index = i
-	it := l.items[i]
+	l.Index = i
+	it := l.Items[i]
 	c.jumpLocation(*it.Loc)
-	c.Message("(%d of %d) %s", i+1, len(l.items), it.Text)
+	c.Message("(%d of %d) %s", i+1, len(l.Items), it.Text)
 }
 
 // argIndex returns the entry a command's count or argument names (from
@@ -93,33 +94,44 @@ func argIndex(c *Context, def int) int {
 	return def
 }
 
-// placeActions are the commands of a place list.
-type placeActions struct {
-	next, prev, list, first, last, current, close, do, fileDo *Action
+// PlaceCommands are the commands of a place list, as for the quickfix
+// list: next and previous entries (count steps), a picker of all of
+// them, the first, last and Nth (:cfirst N, :clast, :cc N), closing the
+// picker, and running a command at each entry or once per file (:cdo,
+// :cfdo).
+type PlaceCommands struct {
+	Next, Prev, List, First, Last, Go, Close, Do, FileDo *Action
 }
 
-func (k placeKind) actions(prefix string) placeActions {
+// NewPlaceCommands returns the commands of the list returned by list;
+// name says what it is in messages ("location list"), and prefix starts
+// the actions' names ("loclist" makes "loclist-next").
+func NewPlaceCommands(name, prefix string, list func(c *Context) *PlaceList) PlaceCommands {
+	return placeKind{name, list}.actions(prefix)
+}
+
+func (k placeKind) actions(prefix string) PlaceCommands {
 	name := func(s string) string { return prefix + "-" + s }
-	return placeActions{
-		next: &Action{Name: name("next"), NoRepeat: true, Fn: func(c *Context, n int) {
-			k.goTo(c, k.list(c).index+max(n, 1))
+	return PlaceCommands{
+		Next: &Action{Name: name("next"), NoRepeat: true, Fn: func(c *Context, n int) {
+			k.goTo(c, k.list(c).Index+max(n, 1))
 		}},
-		prev: &Action{Name: name("prev"), NoRepeat: true, Fn: func(c *Context, n int) {
+		Prev: &Action{Name: name("prev"), NoRepeat: true, Fn: func(c *Context, n int) {
 			l := k.list(c)
-			i := l.index - max(n, 1)
-			if l.index < 0 {
-				i = len(l.items) - 1
+			i := l.Index - max(n, 1)
+			if l.Index < 0 {
+				i = len(l.Items) - 1
 			}
 			k.goTo(c, i)
 		}},
-		list: &Action{Name: name("list"), NoRepeat: true, Fn: func(c *Context, _ int) {
+		List: &Action{Name: name("list"), NoRepeat: true, Fn: func(c *Context, _ int) {
 			l := k.list(c)
-			if len(l.items) == 0 {
+			if len(l.Items) == 0 {
 				c.Message("%s is empty", k.name)
 				return
 			}
-			items := make([]ListItem, len(l.items))
-			for i, it := range l.items {
+			items := make([]ListItem, len(l.Items))
+			for i, it := range l.Items {
 				it.Value = i
 				items[i] = it
 			}
@@ -131,17 +143,17 @@ func (k placeKind) actions(prefix string) placeActions {
 				},
 			})
 		}},
-		first: cmd(name("first"), func(c *Context) error { k.goTo(c, argIndex(c, 0)); return nil }),
-		last: cmd(name("last"), func(c *Context) error {
-			k.goTo(c, argIndex(c, len(k.list(c).items)-1))
+		First: cmd(name("first"), func(c *Context) error { k.goTo(c, argIndex(c, 0)); return nil }),
+		Last: cmd(name("last"), func(c *Context) error {
+			k.goTo(c, argIndex(c, len(k.list(c).Items)-1))
 			return nil
 		}),
-		current: cmd(name("go"), func(c *Context) error {
-			k.goTo(c, argIndex(c, max(k.list(c).index, 0)))
+		Go: cmd(name("go"), func(c *Context) error {
+			k.goTo(c, argIndex(c, max(k.list(c).Index, 0)))
 			return nil
 		}),
 		// The list stays; only its picker closes.
-		close: cmd(name("close"), func(c *Context) error {
+		Close: cmd(name("close"), func(c *Context) error {
 			if c.e.picker != nil {
 				c.e.closePicker()
 			}
@@ -149,19 +161,19 @@ func (k placeKind) actions(prefix string) placeActions {
 		}),
 		// Runs a command at every entry, for changes across files; the
 		// buffers are left unsaved (:wa saves).
-		do: cmd(name("do"), func(c *Context) error {
+		Do: cmd(name("do"), func(c *Context) error {
 			line := c.Args()
 			if line == "" {
 				return errorf("usage: %cdo command", prefix[0])
 			}
 			l := k.list(c)
-			if len(l.items) == 0 {
+			if len(l.Items) == 0 {
 				return errorf("%s is empty", k.name)
 			}
-			items := l.items
+			items := l.Items
 			changed := map[*Buffer]bool{}
 			for i := range items {
-				l.index = i
+				l.Index = i
 				c.jumpLocation(*items[i].Loc)
 				before := c.Buffer().Version()
 				c.e.Execute(line)
@@ -173,13 +185,13 @@ func (k placeKind) actions(prefix string) placeActions {
 			return nil
 		}),
 		// Runs a command once in each file of the list.
-		fileDo: cmd(name("file-do"), func(c *Context) error {
+		FileDo: cmd(name("file-do"), func(c *Context) error {
 			line := c.Args()
 			if line == "" {
 				return errorf("usage: %cfdo command", prefix[0])
 			}
 			var paths []string
-			for _, it := range k.list(c).items {
+			for _, it := range k.list(c).Items {
 				if it.Loc != nil && !slices.Contains(paths, it.Loc.Path) {
 					paths = append(paths, it.Loc.Path)
 				}
@@ -200,32 +212,32 @@ var (
 	quickfixActions = quickfixKind.actions("quickfix")
 	locListActions  = locListKind.actions("loclist")
 
-	ActionQuickfixNext = quickfixActions.next
-	ActionQuickfixPrev = quickfixActions.prev
+	ActionQuickfixNext = quickfixActions.Next
+	ActionQuickfixPrev = quickfixActions.Prev
 	// ActionQuickfixList shows the quickfix list in a picker (:copen).
-	ActionQuickfixList = quickfixActions.list
-	CmdQuickfixFirst   = quickfixActions.first
-	CmdQuickfixLast    = quickfixActions.last
+	ActionQuickfixList = quickfixActions.List
+	CmdQuickfixFirst   = quickfixActions.First
+	CmdQuickfixLast    = quickfixActions.Last
 	// CmdQuickfixGo goes to entry N, or the current one (:cc N).
-	CmdQuickfixGo = quickfixActions.current
+	CmdQuickfixGo = quickfixActions.Go
 	// CmdQuickfixClose closes the quickfix picker if it is open
 	// (:cclose); the list itself stays.
-	CmdQuickfixClose = quickfixActions.close
+	CmdQuickfixClose = quickfixActions.Close
 	// CmdQuickfixDo runs a command at every quickfix entry (:cdo s/a/b/g).
-	CmdQuickfixDo = quickfixActions.do
+	CmdQuickfixDo = quickfixActions.Do
 	// CmdQuickfixFileDo runs a command once in each file of the quickfix
 	// list (:cfdo).
-	CmdQuickfixFileDo = quickfixActions.fileDo
+	CmdQuickfixFileDo = quickfixActions.FileDo
 
-	ActionLocListNext = locListActions.next
-	ActionLocListPrev = locListActions.prev
-	ActionLocListList = locListActions.list
-	CmdLocListFirst   = locListActions.first
-	CmdLocListLast    = locListActions.last
-	CmdLocListGo      = locListActions.current
-	CmdLocListClose   = locListActions.close
-	CmdLocListDo      = locListActions.do
-	CmdLocListFileDo  = locListActions.fileDo
+	ActionLocListNext = locListActions.Next
+	ActionLocListPrev = locListActions.Prev
+	ActionLocListList = locListActions.List
+	CmdLocListFirst   = locListActions.First
+	CmdLocListLast    = locListActions.Last
+	CmdLocListGo      = locListActions.Go
+	CmdLocListClose   = locListActions.Close
+	CmdLocListDo      = locListActions.Do
+	CmdLocListFileDo  = locListActions.FileDo
 
 	// ActionPickerQuickfix sends the picker's matching items that have a
 	// location to the quickfix list (<C-q>).

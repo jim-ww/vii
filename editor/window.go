@@ -45,7 +45,7 @@ type Window struct {
 	arena cellArena
 
 	alt  *Buffer // alternate buffer (<C-^>)
-	loc  placeList
+	loc  PlaceList
 	vars map[any]any // package values (Var)
 	rect Rect        // screen area at the last render, including the status line
 }
