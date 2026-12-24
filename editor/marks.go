@@ -2,6 +2,8 @@ package editor
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -252,4 +254,99 @@ func installMarks(e *Editor, must func(error)) {
 		must(m.Keys.Bind("<C-i>", ActionJumpForward))
 		must(m.Keys.Bind("<Tab>", ActionJumpForward))
 	}
+}
+
+// MarkInfo is a named mark, for listing.
+type MarkInfo struct {
+	Name rune
+	// Buffer holds the mark; nil for a file mark whose file was closed.
+	Buffer *Buffer
+	Path   string
+	// Line (from 0) and Col (bytes) of the mark.
+	Line, Col int64
+}
+
+// MarkList returns b's named marks and then the file marks, each by name.
+func (e *Editor) MarkList(b *Buffer) []MarkInfo {
+	var out []MarkInfo
+	at := func(name rune, mb *Buffer, off int64) MarkInfo {
+		t := mb.Text()
+		line, _ := t.LineOf(off)
+		start, _ := t.LineStart(line)
+		return MarkInfo{Name: name, Buffer: mb, Path: mb.Path, Line: line, Col: off - start}
+	}
+	names := slices.Sorted(maps.Keys(b.named))
+	for _, name := range names {
+		if off, ok := b.mark(name); ok {
+			out = append(out, at(name, b, off))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.fileMarks)) {
+		m := e.fileMarks[name]
+		if m.buf != nil {
+			off, _ := m.buf.marks.Get(m.mark)
+			out = append(out, at(name, m.buf, off))
+		} else {
+			out = append(out, MarkInfo{Name: name, Path: m.path, Line: m.line, Col: m.col})
+		}
+	}
+	return out
+}
+
+// SetMark sets mark name at off in the current buffer: a–z belong to
+// the buffer, A–Z are file marks.
+func (c *Context) SetMark(name rune, off int64) error {
+	switch {
+	case 'a' <= name && name <= 'z':
+		c.Buffer().setMark(name, off)
+	case 'A' <= name && name <= 'Z':
+		c.e.setFileMark(name, c.Buffer(), off)
+	default:
+		return fmt.Errorf("invalid mark %c", name)
+	}
+	return nil
+}
+
+// DeleteMark deletes mark name of the current buffer, or file mark name.
+func (c *Context) DeleteMark(name rune) error {
+	b := c.Buffer()
+	switch {
+	case 'A' <= name && name <= 'Z':
+		if m := c.e.fileMarks[name]; m != nil {
+			if m.buf != nil {
+				m.buf.marks.Remove(m.mark)
+			}
+			delete(c.e.fileMarks, name)
+		}
+	case validMark(name):
+		if m, ok := b.named[name]; ok {
+			b.marks.Remove(m)
+			delete(b.named, name)
+		}
+	default:
+		return fmt.Errorf("invalid mark %c", name)
+	}
+	return nil
+}
+
+// Jump is a jumplist entry.
+type Jump struct {
+	Buffer *Buffer
+	Off    int64
+}
+
+// Jumps returns w's jumplist, oldest first, and the position in it:
+// len(jumps) when not moving through it.
+func (w *Window) Jumps() (jumps []Jump, current int) {
+	for i, j := range w.jumps {
+		off, ok := j.buf.marks.Get(j.mark)
+		if !ok {
+			if i < w.jumpIdx {
+				current--
+			}
+			continue
+		}
+		jumps = append(jumps, Jump{j.buf, off})
+	}
+	return jumps, current + w.jumpIdx
 }

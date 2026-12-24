@@ -125,6 +125,15 @@ func (rs *Registers) Get(name rune) (Register, error) {
 	return rs.regs[name], nil
 }
 
+// Stored returns what register name holds, without reading the
+// clipboard.
+func (rs *Registers) Stored(name rune) Register {
+	if 'A' <= name && name <= 'Z' {
+		name += 'a' - 'A'
+	}
+	return rs.regs[name]
+}
+
 // Set stores r in a register. Uppercase names append; the black hole
 // discards. Writes to the unnamed register go to the clipboard when there
 // is one; the register keeps its own copy, so a failing clipboard loses

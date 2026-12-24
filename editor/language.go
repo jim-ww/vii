@@ -153,6 +153,10 @@ func (b *Buffer) Language() *Language { return b.lang }
 // sources.
 func (b *Buffer) Attached() []string { return b.attached }
 
+// Detect sets b's language again from its path and content (after the
+// path changed).
+func (e *Editor) Detect(b *Buffer) { e.detect(b) }
+
 // detect sets b's language from its path and content and attaches
 // contributions.
 func (e *Editor) detect(b *Buffer) {
