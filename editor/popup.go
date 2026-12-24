@@ -67,6 +67,7 @@ type pickerState struct {
 	query   string // the query matches and items are for
 	gen     int    // Source generation
 	from    *Mode
+	masks   []uint64 // charMask of each item, made on first filtering
 }
 
 // Pick opens a picker.
@@ -95,9 +96,22 @@ func (e *Editor) refreshPicker() {
 	if q == ps.query {
 		return
 	}
+	prev := ps.query
 	ps.query, ps.sel = q, 0
 	if ps.p.Source == nil {
-		ps.matches = fuzzyFilter(q, ps.items)
+		if len(ps.items) > 1000 && ps.masks == nil {
+			ps.masks = make([]uint64, len(ps.items)) // filled while filtering
+		}
+		// A query extending the previous one matches a subset of its
+		// matches.
+		var among []int
+		if strings.TrimSpace(prev) != "" && strings.HasPrefix(q, prev) {
+			among = make([]int, len(ps.matches))
+			for i, m := range ps.matches {
+				among[i] = m.item // any order: the result is sorted
+			}
+		}
+		ps.matches = fuzzyFilterIn(q, ps.items, ps.masks, among)
 		return
 	}
 	ps.gen++

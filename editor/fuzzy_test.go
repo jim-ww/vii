@@ -2,6 +2,10 @@ package editor
 
 import (
 	"fmt"
+	"github.com/jim-ww/vii/text"
+	"math/rand/v2"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -59,4 +63,74 @@ func BenchmarkFuzzyFilter(b *testing.B) {
 			}
 		})
 	}
+}
+
+// TestFilterShortcuts checks character masks and narrowing to the
+// previous matches give what filtering everything does.
+func TestFilterShortcuts(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	words := []string{"src", "Main", "go", "héllo", "K", "x_y", "a-b", "/", ".", "ﬁle", "Kelvin", "日本", "test", "Foo"}
+	items := make([]ListItem, 3000)
+	for i := range items {
+		var sb strings.Builder
+		for range 1 + r.IntN(5) {
+			sb.WriteString(words[r.IntN(len(words))])
+		}
+		items[i] = ListItem{Text: sb.String()}
+	}
+	masks := make([]uint64, len(items))
+	for i, it := range items {
+		masks[i] = charMask(it.Text)
+	}
+	for range 300 {
+		var q string
+		var prev []match
+		for range 1 + r.IntN(6) {
+			q += string("abcdefgikmnorstxyKFM _./日é"[r.IntN(26)])
+			var among []int
+			if prev != nil {
+				for _, m := range prev {
+					among = append(among, m.item)
+				}
+				slices.Sort(among)
+			}
+			got := fuzzyFilterIn(q, items, masks, among)
+			want := fuzzyFilter(q, items)
+			if !slices.Equal(got, want) {
+				t.Fatalf("query %q: %d matches, want %d", q, len(got), len(want))
+			}
+			prev = got
+		}
+	}
+}
+
+// BenchmarkPickerTyping measures typing a query into a picker of 100k
+// paths, a filter per key.
+func BenchmarkPickerTyping(b *testing.B) {
+	r := rand.New(rand.NewPCG(1, 1))
+	words := strings.Fields("src lib internal cmd pkg editor text render window buffer test util config server client api handler model view http json parse token")
+	exts := []string{".go", ".ts", ".md", ".nix", "_test.go", ".json"}
+	items := make([]ListItem, 100000)
+	for i := range items {
+		var sb strings.Builder
+		for range 2 + r.IntN(3) {
+			sb.WriteString(words[r.IntN(len(words))] + "/")
+		}
+		sb.WriteString(words[r.IntN(len(words))] + exts[r.IntN(len(exts))])
+		items[i] = ListItem{Text: sb.String()}
+	}
+	e := newEditorB(b)
+	for b.Loop() {
+		e.Context().Pick(&Picker{Title: "t", Items: items})
+		for _, k := range []string{"r", "e", "n", "d", "t", "e", "s"} {
+			ks, _ := ParseKeys(k)
+			e.Handle(ks[0])
+		}
+		ks, _ := ParseKeys("<Esc>")
+		e.Handle(ks[0])
+	}
+}
+
+func newEditorB(b *testing.B) *Editor {
+	return New(NewBuffer("x", text.FromBytes(nil)))
 }

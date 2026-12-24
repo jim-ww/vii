@@ -300,6 +300,39 @@ type match struct {
 // ties keep item order. An empty query keeps all items in order. Large
 // lists are matched in parallel.
 func fuzzyFilter(query string, items []ListItem) []match {
+	return fuzzyFilterIn(query, items, nil, nil)
+}
+
+// charMask is a set of the characters of s: a bit per ASCII letter
+// (case folded), digit and a few groups of others; bit 63 for non-ASCII,
+// which disables rejection (Unicode case folding can match across).
+func charMask(s string) uint64 {
+	var m uint64
+	for i := 0; i < len(s); i++ {
+		m |= 1 << charBit(s[i])
+	}
+	return m
+}
+
+func charBit(c byte) uint {
+	switch {
+	case c >= 0x80:
+		return 63
+	case 'a' <= c && c <= 'z':
+		return uint(c - 'a')
+	case 'A' <= c && c <= 'Z':
+		return uint(c - 'A')
+	case '0' <= c && c <= '9':
+		return 26 + uint(c-'0')
+	}
+	return 36 + uint(c)%27
+}
+
+// fuzzyFilterIn is fuzzyFilter with the items' charMasks (or nil; zero
+// entries are filled in as items are tested), and
+// among (or nil for all) the indices that can match: the matches of a
+// query this one extends.
+func fuzzyFilterIn(query string, items []ListItem, masks []uint64, among []int) []match {
 	if strings.TrimSpace(query) == "" {
 		out := make([]match, len(items))
 		for i := range items {
@@ -308,22 +341,38 @@ func fuzzyFilter(query string, items []ListItem) []match {
 		return out
 	}
 	terms := strings.Fields(query)
+	qmask := charMask(strings.Join(terms, "")) &^ (1 << 63)
+	n := len(items)
+	if among != nil {
+		n = len(among)
+	}
 	const chunk = 8192
-	n := (len(items) + chunk - 1) / chunk
-	parts := make([][]match, n)
+	parts := make([][]match, (n+chunk-1)/chunk)
 	var wg sync.WaitGroup
-	for p := range n {
-		lo, hi := p*chunk, min((p+1)*chunk, len(items))
+	for p := range parts {
+		lo, hi := p*chunk, min((p+1)*chunk, n)
 		work := func() {
 			out := make([]match, 0, (hi-lo)/4)
-			for i := lo; i < hi; i++ {
+			for k := lo; k < hi; k++ {
+				i := k
+				if among != nil {
+					i = among[k]
+				}
+				if masks != nil {
+					if masks[i] == 0 { // not made yet (or an empty text)
+						masks[i] = charMask(items[i].Text)
+					}
+					if masks[i]&qmask != qmask && masks[i]&(1<<63) == 0 {
+						continue
+					}
+				}
 				if s, ok := matchTerms(terms, items[i].Text); ok {
 					out = append(out, match{i, s})
 				}
 			}
 			parts[p] = out
 		}
-		if n == 1 {
+		if len(parts) == 1 {
 			work()
 		} else {
 			wg.Go(work)
