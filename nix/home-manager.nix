@@ -251,6 +251,11 @@ let
       ];
       expr = bundleExpr "highlight.Defaults(highlight.Chain(treesitter.New(), chroma.Engine{}))" cfg.highlight.settings "highlight";
     }
+    # The "treesitter" fold source, used only with foldMethod = "treesitter".
+    ++ lib.optional cfg.highlight.enable {
+      imports = [ "highlight/treesitter" ];
+      expr = "treesitter.Folds()";
+    }
     ++ lib.mapAttrsToList (n: s: {
       imports = [ s.path ] ++ lib.optional (builtins.elem n biomeLanguages) "lang/biome";
       expr = bundleExpr (baseExpr n s cfg.languages.${n}) (cfg.languages.${n}.settings or { }) s.name;

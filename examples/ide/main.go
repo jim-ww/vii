@@ -43,6 +43,7 @@ func main() {
 		options.Bundle(),
 		lang.Bundle(),
 		highlight.Bundle(treesitter.New(), chroma.Engine{}),
+		treesitter.Folds(),
 		goCfg.Bundle(),
 		typescript.Bundle(),
 		web.Bundle(),
