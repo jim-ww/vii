@@ -18,6 +18,11 @@ func TestInsertConveniences(t *testing.T) {
 		{"C-u at indent", "  |r", "i<C-u><Esc>", "|r"},
 		{"C-r", "|foo", "yiwA <C-r>\"<Esc>", "foo fo|o"},
 		{"no autoindent", "\ta|", "a<CR>x<Esc>", "\ta\n|x"},
+		{"C-t", "a|b", "i<C-t>x<Esc>", "\ta|xb"},
+		{"C-d", "\t\ta|b", "i<C-d>x<Esc>", "\ta|xb"},
+		{"C-d in indent", "\t|\ta", "i<C-d>x<Esc>", "|x\ta"},
+		{"C-d unindented", "a|b", "i<C-d>x<Esc>", "a|xb"},
+		{"C-t two lines", "a|b\ncd", "<C-j>i<C-t><Esc>", "\t|ab\n\t|cd"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

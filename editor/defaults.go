@@ -783,6 +783,11 @@ var (
 			return edit{R: Range{start, s.Head}, Cursor: start}
 		})
 	})
+	// ActionInsertIndent and ActionInsertOutdent indent and outdent the
+	// cursors' lines by one unit in insert mode (<C-t>, <C-d>); the
+	// cursors stay on their text.
+	ActionInsertIndent  = action("insert-indent", func(c *Context, _ int) { insertShift(c, false) })
+	ActionInsertOutdent = action("insert-outdent", func(c *Context, _ int) { insertShift(c, true) })
 	// ActionInsertRegister inserts a register's content at each cursor
 	// (<C-r>x).
 	// ActionRedraw clears and redraws the screen (<C-l>), for a terminal
@@ -964,7 +969,7 @@ func installDefaults(e *Editor) {
 		"<Esc>": ActionNormalMode, "<BS>": ActionInsertBackspace, "<Del>": ActionInsertDelete,
 		"<CR>": ActionInsertNewline, "<Tab>": ActionInsertTab,
 		"<C-w>": ActionInsertDeleteWord, "<C-u>": ActionInsertDeleteLine, "<C-r>": ActionInsertRegister,
-		"<C-v>": ActionInsertLiteral,
+		"<C-v>": ActionInsertLiteral, "<C-t>": ActionInsertIndent, "<C-d>": ActionInsertOutdent,
 	} {
 		must(e.Insert.Keys.Bind(keys, a))
 	}
@@ -974,6 +979,27 @@ func installDefaults(e *Editor) {
 	} {
 		must(e.Insert.Keys.Bind(keys, m))
 	}
+}
+
+// insertShift indents or outdents each cursor's line once.
+func insertShift(c *Context, outdent bool) {
+	unit := []byte(c.e.Indent)
+	if c.Buffer().Indent != "" {
+		unit = []byte(c.Buffer().Indent)
+	}
+	prev := int64(-1)
+	eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+		ls := lineStart(t, s.Head)
+		if ls == prev {
+			return edit{R: Range{s.Head, s.Head}, Cursor: s.Head}
+		}
+		prev = ls
+		if outdent {
+			n := outdentLen(t, ls, unit)
+			return edit{R: Range{ls, ls + n}, Cursor: max(s.Head-n, ls)}
+		}
+		return edit{R: Range{ls, ls}, Ins: unit, Cursor: s.Head + int64(len(unit))}
+	})
 }
 
 // markAutoIndent remembers the cursors' lines as holding indentation the
