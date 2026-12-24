@@ -447,3 +447,21 @@ func TestSubstituteMultiLineAndRepeat(t *testing.T) {
 		t.Fatalf("first per line: %q", got)
 	}
 }
+
+// TestNormalManyLines runs :normal over more lines than its mark window.
+func TestNormalManyLines(t *testing.T) {
+	var src, want strings.Builder
+	for range 700 {
+		src.WriteString("l\n")
+		want.WriteString("l;\n")
+	}
+	e := newEditor(t, "|"+src.String())
+	typeKeys(t, e, ":%norm A;<CR>")
+	if got := e.Window().Buffer().Text().String(); got != want.String() {
+		t.Fatalf(":%%norm A; over 700 lines: %d bytes, want %d", len(got), want.Len())
+	}
+	typeKeys(t, e, "u")
+	if got := e.Window().Buffer().Text().String(); got != src.String() {
+		t.Fatal("undo didn't restore the text")
+	}
+}

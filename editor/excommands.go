@@ -23,26 +23,44 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 	e := c.e
 	lr := cmdLines(c)
 	first, last := lr.First, lr.Last
-	// Marks keep each line's start as earlier lines change.
+	// Marks keep the start of each line to come as earlier lines
+	// change: for a window of lines at a time, plus one at the line after
+	// it, from which the next window is counted (a mark per line of the
+	// whole range would make every edit move them all).
 	b := c.Buffer()
+	const window = 256
 	var marks []text.Mark
-	for l := first; l <= last; l++ {
-		start, err := b.Text().LineStart(l)
-		if err != nil {
-			break
-		}
-		marks = append(marks, b.Marks().Add(start, text.Left))
-	}
 	defer func() {
 		for _, m := range marks {
 			b.Marks().Remove(m)
 		}
 	}()
+	addMarks := func(from int64, n int64) {
+		for l := from; l < from+n; l++ {
+			start, err := b.Text().LineStart(l)
+			if err != nil {
+				break
+			}
+			marks = append(marks, b.Marks().Add(start, text.Left))
+		}
+	}
 	defer b.holdCommits()()
 	e.mode = e.Normal
 	esc := Key{Code: KeyEsc}
-	for _, m := range marks {
+	remaining := last - first + 1
+	addMarks(first, min(remaining, window+1))
+	for remaining > 0 && len(marks) > 0 {
+		m := marks[0]
+		if len(marks) == 1 && remaining > 1 {
+			// The window is used up: count the next one from here.
+			off, _ := b.Marks().Get(m)
+			l, _ := b.Text().LineOf(off)
+			addMarks(l+1, min(remaining-1, window))
+		}
+		marks = marks[1:]
 		off, ok := b.Marks().Get(m)
+		b.Marks().Remove(m)
+		remaining--
 		if !ok {
 			continue
 		}
