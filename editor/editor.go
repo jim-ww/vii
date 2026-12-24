@@ -233,7 +233,8 @@ type Editor struct {
 	qf            placeList
 	argList       []string
 	foldSources   map[string]FoldSource
-	lastMotion    *Motion // the motion of the command being finished
+	settings      []setOption // added by packages (AddSetting)
+	lastMotion    *Motion     // the motion of the command being finished
 	argIndex      int
 	// area is the windows' screen area at the last render.
 	area Rect

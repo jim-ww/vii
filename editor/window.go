@@ -47,7 +47,7 @@ type Window struct {
 	alt  *Buffer // alternate buffer (<C-^>)
 	loc  placeList
 	vars map[any]any // package values (Var)
-	rect Rect // screen area at the last render, including the status line
+	rect Rect        // screen area at the last render, including the status line
 }
 
 // Var returns the value a package keeps in w under key, or nil.

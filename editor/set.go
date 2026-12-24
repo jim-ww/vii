@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,28 @@ type setOption struct {
 	// get returns the value: a bool for boolean options, else a string.
 	get func(c *Context) any
 	set func(c *Context, v string) error
+}
+
+// Setting is an option a package adds to :set.
+type Setting struct {
+	// Names are its name and abbreviations ("foldmethod", "fdm").
+	Names []string
+	// Get returns the value: a bool makes it a boolean option, anything
+	// else is shown with %v.
+	Get func(c *Context) any
+	// Set changes it: v is "true" or "false" for a boolean option, else
+	// the text after "=". An error is shown and leaves it unchanged.
+	Set func(c *Context, v string) error
+}
+
+// AddSetting adds an option to :set.
+func (e *Editor) AddSetting(s Setting) {
+	e.settings = append(e.settings, setOption{names: s.Names, get: s.Get, set: s.Set})
+}
+
+// allOptions returns the core's options and the packages'.
+func (e *Editor) allOptions() []setOption {
+	return append(slices.Clip(setOptions), e.settings...)
 }
 
 func boolOption(get func(c *Context) *bool, names ...string) setOption {
@@ -229,8 +252,8 @@ var setOptions = []setOption{
 	},
 }
 
-func findOption(name string) (setOption, bool) {
-	for _, o := range setOptions {
+func findOption(c *Context, name string) (setOption, bool) {
+	for _, o := range c.e.allOptions() {
 		for _, n := range o.names {
 			if n == name {
 				return o, true
@@ -257,7 +280,7 @@ var CmdSet = cmd("set", func(c *Context) error {
 	args := strings.Fields(c.Args())
 	if len(args) == 0 {
 		var lines []string
-		for _, o := range setOptions {
+		for _, o := range c.e.allOptions() {
 			lines = append(lines, optionValue(o, c))
 		}
 		c.ShowInfo(&Info{Lines: lines, Title: "options", Center: true})
@@ -273,13 +296,13 @@ var CmdSet = cmd("set", func(c *Context) error {
 		name = strings.TrimSuffix(name, "?")
 		toggle := strings.HasSuffix(name, "!")
 		name = strings.TrimSuffix(name, "!")
-		o, ok := findOption(name)
+		o, ok := findOption(c, name)
 		off, inv := false, false
 		if !ok {
 			if n, cut := strings.CutPrefix(name, "no"); cut {
-				o, ok, off = findOptionOK(n)
+				o, ok, off = findOptionOK(c, n)
 			} else if n, cut := strings.CutPrefix(name, "inv"); cut {
-				o, ok, inv = findOptionOK(n)
+				o, ok, inv = findOptionOK(c, n)
 			}
 		}
 		if !ok {
@@ -314,15 +337,15 @@ var CmdSet = cmd("set", func(c *Context) error {
 	return nil
 })
 
-func findOptionOK(name string) (setOption, bool, bool) {
-	o, ok := findOption(name)
+func findOptionOK(c *Context, name string) (setOption, bool, bool) {
+	o, ok := findOption(c, name)
 	return o, ok, ok
 }
 
 // CompleteOptions completes option names for :set.
 func CompleteOptions(c *Context, prefix string) []string {
 	var out []string
-	for _, o := range setOptions {
+	for _, o := range c.e.allOptions() {
 		if strings.HasPrefix(o.names[0], prefix) {
 			out = append(out, o.names[0])
 		}

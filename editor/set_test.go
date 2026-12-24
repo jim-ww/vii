@@ -79,3 +79,20 @@ func TestKeywordLookup(t *testing.T) {
 		t.Fatalf(":e: %q (%s)", e.Window().Buffer().Path, e.Message())
 	}
 }
+
+func TestAddSetting(t *testing.T) {
+	e := newEditor(t, "|a\n")
+	v := "x"
+	e.AddSetting(Setting{Names: []string{"thing", "th"},
+		Get: func(*Context) any { return v },
+		Set: func(_ *Context, s string) error { v = s; return nil },
+	})
+	typeKeys(t, e, ":set th=y<CR>")
+	if v != "y" {
+		t.Fatalf("set: %q", v)
+	}
+	typeKeys(t, e, ":set thing?<CR>")
+	if e.Message() != "thing=y" {
+		t.Fatalf("query: %q", e.Message())
+	}
+}
