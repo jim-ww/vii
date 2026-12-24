@@ -14,6 +14,10 @@ type prompt struct {
 	histIdx int
 	submit  func(c *Context, text string)
 	from    *Mode // mode to return to
+	// complete, if set, gives completions of the text before the
+	// cursor: where they start (in runes) and the candidates.
+	complete func(c *Context, text string) (int, []string)
+	comp     *promptCompletion
 }
 
 // Prompt asks for a line of input on the message line. submit runs with

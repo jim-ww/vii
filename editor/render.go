@@ -307,6 +307,39 @@ func (e *Editor) renderPrompt(g *Grid, p *prompt) {
 	}
 	g.put(0, g.H-1, g.W, line, Style{})
 	g.CursorX, g.CursorY = min(uniseg.StringWidth(before[skip:]), g.W-1), g.H-1
+	if items, sel := e.suggestions(p); len(items) > 0 && g.H > 2 {
+		e.renderSuggestions(g, items, sel)
+	}
+}
+
+// renderSuggestions shows completions in the row above the prompt, the
+// selected one highlighted and in view.
+func (e *Editor) renderSuggestions(g *Grid, items []string, sel int) {
+	y := g.H - 2
+	st := e.Theme.Popup
+	for x := 0; x < g.W; x++ {
+		*g.Cell(x, y) = Cell{" ", 1, st}
+	}
+	// Start late enough that the selected item fits.
+	first := 0
+	if sel > 0 {
+		w := 0
+		for i := sel; i >= 0; i-- {
+			w += uniseg.StringWidth(items[i]) + 2
+			if w > g.W {
+				first = i + 1
+				break
+			}
+		}
+	}
+	x := 1
+	for i := first; i < len(items) && x < g.W; i++ {
+		s := e.Theme.Popup
+		if i == sel {
+			s = e.Theme.PopupSelected
+		}
+		x = g.put(x, y, g.W, items[i], s) + 2
+	}
 }
 
 func isSelected(sels []Selection, off int64) bool {

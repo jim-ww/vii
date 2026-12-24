@@ -936,6 +936,7 @@ func installDefaults(e *Editor) {
 	installInspect(e, must)
 	installWordComplete(e, must)
 	installHealth(e, must)
+	installCommandComplete(e, must)
 	installPrompt(e, must)
 	installCommands(e, must)
 	installMulti(e, must)

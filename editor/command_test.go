@@ -1,8 +1,11 @@
 package editor
 
 import (
+	"io/fs"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -375,3 +378,60 @@ func TestMessages(t *testing.T) {
 		t.Fatalf(":messages shows\n%s", g)
 	}
 }
+
+func TestCommandCompletion(t *testing.T) {
+	e := newEditor(t, "|x\n")
+	typeKeys(t, e, ":sor<Tab>")
+	if got := string(e.prompt.text); got != "sort" {
+		t.Fatalf(":sor<Tab> gave %q", got)
+	}
+	typeKeys(t, e, "<Esc>:%no")
+	if items, _ := e.suggestions(e.prompt); len(items) == 0 || !slices.Contains(items, "normal") || !slices.Contains(items, "nohlsearch") {
+		t.Fatalf("suggestions %q", items)
+	}
+	// Several: the common prefix, then cycling.
+	typeKeys(t, e, "<Tab>")
+	first := string(e.prompt.text)
+	typeKeys(t, e, "<Tab>")
+	second := string(e.prompt.text)
+	if first == second || !strings.HasPrefix(second, "%no") {
+		t.Fatalf("cycling: %q then %q", first, second)
+	}
+	g := render(e, 60, 6).String()
+	if !strings.Contains(g, "normal") {
+		t.Fatalf("no suggestion row:\n%s", g)
+	}
+	typeKeys(t, e, "<Esc>")
+
+	fsys := memFS{"alpha.txt": nil, "beta.txt": nil}
+	e2 := openTest(t, fsys, "alpha.txt")
+	e2.FS = dirMemFS{fsys}
+	typeKeys(t, e2, ":e be<Tab>")
+	if got := string(e2.prompt.text); got != "e beta.txt" {
+		t.Fatalf(":e be<Tab> gave %q", got)
+	}
+	typeKeys(t, e2, "<C-u>b al<Tab>")
+	if got := string(e2.prompt.text); got != "b alpha.txt" {
+		t.Fatalf(":b al<Tab> gave %q", got)
+	}
+}
+
+// dirMemFS lists a memFS as one directory.
+type dirMemFS struct{ memFS }
+
+func (d dirMemFS) ReadDir(string) ([]fs.DirEntry, error) {
+	var out []fs.DirEntry
+	for name := range d.memFS {
+		out = append(out, fs.FileInfoToDirEntry(fakeInfo{name}))
+	}
+	return out, nil
+}
+
+type fakeInfo struct{ name string }
+
+func (f fakeInfo) Name() string       { return f.name }
+func (f fakeInfo) Size() int64        { return 0 }
+func (f fakeInfo) Mode() fs.FileMode  { return 0o644 }
+func (f fakeInfo) ModTime() time.Time { return time.Time{} }
+func (f fakeInfo) IsDir() bool        { return false }
+func (f fakeInfo) Sys() any           { return nil }

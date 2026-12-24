@@ -799,7 +799,10 @@ func searchWordAction(forward, whole bool) *Action {
 }
 
 var (
-	ActionCommandLine  = &Action{Name: "command-line", NoRepeat: true, Fn: func(c *Context, _ int) { c.Prompt(":", &c.e.cmdHistory, func(c *Context, s string) { c.e.Execute(s) }) }}
+	ActionCommandLine = &Action{Name: "command-line", NoRepeat: true, Fn: func(c *Context, _ int) {
+		c.Prompt(":", &c.e.cmdHistory, func(c *Context, s string) { c.e.Execute(s) })
+		c.e.prompt.complete = c.e.completeCommandLine
+	}}
 	ActionSearch       = searchPrompt(true)
 	ActionSearchBack   = searchPrompt(false)
 	ActionSearchWord   = searchWord(true)
