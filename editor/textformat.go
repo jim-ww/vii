@@ -13,9 +13,12 @@ import (
 // as in vim.
 const defaultFormatWidth = 79
 
-// textWidthOf returns the width lines of b are kept to: the editor's
-// TextWidth, else its language's, or 0.
+// textWidthOf returns the width lines of b are kept to: its own
+// (SetTextWidth), else the editor's TextWidth, else its language's, or 0.
 func (e *Editor) textWidthOf(b *Buffer) int {
+	if b.textWidth > 0 {
+		return b.textWidth
+	}
 	if e.TextWidth > 0 {
 		return e.TextWidth
 	}
@@ -24,6 +27,11 @@ func (e *Editor) textWidthOf(b *Buffer) int {
 	}
 	return 0
 }
+
+// SetTextWidth sets the width b's lines are kept to, over the editor's
+// and its language's (.editorconfig's max_line_length); 0 returns to
+// those.
+func (b *Buffer) SetTextWidth(n int) { b.textWidth = max(n, 0) }
 
 // strWidth is the display width of s starting at column col, with tabs
 // tw wide.

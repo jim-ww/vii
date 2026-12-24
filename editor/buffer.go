@@ -51,6 +51,7 @@ type Buffer struct {
 	diags       map[string][]storedDiagnostic
 	diagStyle   *DiagnosticStyle // the editor's DiagnosticStyle
 	tabWidth    int
+	textWidth   int
 	disk        diskState // the file as last read or written
 	theme       *Theme
 	id          int
