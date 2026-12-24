@@ -65,7 +65,6 @@ func TestFuzzKeys(t *testing.T) {
 		e := New(NewBuffer("f.go", text.FromBytes([]byte(src))))
 		e.MessageLine = true
 		e.ScrollOff = int(seed % 4)
-		e.TextWidth = int(seed%3) * 8
 		g := NewGrid(30, 8)
 		var keys []string
 		func() {

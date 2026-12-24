@@ -28,9 +28,6 @@ type Language struct {
 	Indent string
 	// TabWidth is the display width of tabs (TabWidth if 0).
 	TabWidth int
-	// TextWidth is the width lines are broken at while typing and
-	// formatted to by gq, unless Editor.TextWidth is set; 0 for none.
-	TextWidth int
 }
 
 // Contribution adds something to buffers of some languages: a language

@@ -1,37 +1,138 @@
-package editor
+// Package textformat adds vim's textwidth: lines typed past it break at
+// their last blank before it (continuing a line comment), and gq and gw
+// refill lines to it (79 without one). .editorconfig's max_line_length
+// sets it per buffer (SetWidth).
+package textformat
 
 import (
+	"errors"
+	"strconv"
 	"strings"
 
+	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/text"
 	"github.com/rivo/uniseg"
 )
 
-// Formatting text to a width: the gq and gw operators, and breaking
-// lines while typing past Editor.TextWidth.
+// Config configures formatting.
+type Config struct {
+	// Width breaks lines typed past it and is what gq formats to
+	// (textwidth); 0 for none.
+	Width int
+}
+
+// Defaults: no text width.
+func Defaults() Config { return Config{} }
+
+// Bundle installs the defaults.
+func Bundle() editor.Package { return Defaults().Bundle() }
 
 // defaultFormatWidth is the width gq formats to without a text width,
 // as in vim.
 const defaultFormatWidth = 79
 
-// textWidthOf returns the width lines of b are kept to: its own
-// (SetTextWidth), else the editor's TextWidth, else its language's, or 0.
-func (e *Editor) textWidthOf(b *Buffer) int {
-	if b.textWidth > 0 {
-		return b.textWidth
-	}
-	if e.TextWidth > 0 {
-		return e.TextWidth
-	}
-	if l := b.Language(); l != nil {
-		return l.TextWidth
-	}
-	return 0
+type key struct{}
+
+type state struct {
+	installed bool
+	width     int
+	bufs      map[*editor.Buffer]int
 }
 
-// SetTextWidth sets the width b's lines are kept to, over the editor's
-// and its language's (.editorconfig's max_line_length); 0 returns to
-// those.
-func (b *Buffer) SetTextWidth(n int) { b.textWidth = max(n, 0) }
+func of(e *editor.Editor) *state {
+	return e.Shared(key{}, func() any { return &state{bufs: map[*editor.Buffer]int{}} }).(*state)
+}
+
+// SetWidth sets the width b's lines are kept to, over the configured
+// one; 0 returns to that.
+func SetWidth(e *editor.Editor, b *editor.Buffer, n int) {
+	if n > 0 {
+		of(e).bufs[b] = n
+	} else {
+		delete(of(e).bufs, b)
+	}
+}
+
+func (s *state) widthOf(b *editor.Buffer) int {
+	if n := s.bufs[b]; n > 0 {
+		return n
+	}
+	return s.width
+}
+
+// Bundle binds gq and gw, breaks typed lines and adds :set textwidth.
+func (cfg Config) Bundle() editor.Package {
+	return editor.PackageFunc("textformat", func(e *editor.Editor) error {
+		s := of(e)
+		s.installed, s.width = true, max(cfg.Width, 0)
+		e.AddSetting(editor.Setting{
+			Names: []string{"textwidth", "tw"},
+			Get:   func(*editor.Context) any { return s.width },
+			Set: func(_ *editor.Context, v string) error {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 0 {
+					return errors.New("invalid textwidth: " + v)
+				}
+				s.width = n
+				return nil
+			},
+		})
+		e.Subscribe(func(c *editor.Context, ev editor.Event) {
+			switch ev := ev.(type) {
+			case editor.Typed:
+				if ev.Rune != ' ' && ev.Rune != '\t' {
+					s.autoWrap(c)
+				}
+			case editor.BufferClosed:
+				delete(s.bufs, ev.Buffer)
+			}
+		})
+		return errors.Join(
+			e.Operator("gq", s.operator("format-text", false)),
+			e.Operator("gw", s.operator("format-text-keep", true)),
+		)
+	})
+}
+
+// edit replaces r with ins.
+type edit struct {
+	r   editor.Range
+	ins []byte
+}
+
+// apply makes the edits (ascending, not overlapping) and returns where
+// each one's text starts.
+func apply(b *editor.Buffer, edits []edit) []int64 {
+	cs := make([]editor.Change, len(edits))
+	starts := make([]int64, len(edits))
+	var shift int64
+	for i, ed := range edits {
+		cs[i] = editor.Change{Off: ed.r.Start, Del: ed.r.End - ed.r.Start, Ins: ed.ins}
+		starts[i] = ed.r.Start + shift
+		shift += int64(len(ed.ins)) - (ed.r.End - ed.r.Start)
+	}
+	b.ReplaceMany(cs)
+	return starts
+}
+
+func byteAt(t text.Text, off int64) byte {
+	if off < 0 || off >= t.Size() {
+		return 0
+	}
+	b, _ := t.Bytes(off, 1)
+	if len(b) == 0 {
+		return 0
+	}
+	return b[0]
+}
+
+// lineBreak is the break of the line ending at end.
+func lineBreak(t text.Text, end int64) string {
+	if byteAt(t, end) == '\r' {
+		return "\r\n"
+	}
+	return "\n"
+}
 
 // strWidth is the display width of s starting at column col, with tabs
 // tw wide.
@@ -115,10 +216,10 @@ func formatLines(lines []string, width, tw int, comment string) []string {
 // formatOperator refills the lines of its ranges to the text width
 // (79 without one). keep leaves the cursors on the same text (gw);
 // otherwise they go to the last formatted line (gq).
-func formatOperator(name string, keep bool) *Operator {
-	return &Operator{Name: name, Fn: func(c *Context, ranges []Range, _ bool) {
+func (s *state) operator(name string, keep bool) *editor.Operator {
+	return &editor.Operator{Name: name, Fn: func(c *editor.Context, ranges []editor.Range, _ bool) {
 		b := c.Buffer()
-		width := c.e.textWidthOf(b)
+		width := s.widthOf(b)
 		if width <= 0 {
 			width = defaultFormatWidth
 		}
@@ -131,24 +232,24 @@ func formatOperator(name string, keep bool) *Operator {
 		var edits []edit
 		var lasts []int64 // per edit: where its last line starts in its text
 		for _, r := range ranges {
-			start := lineStart(t, r.Start)
-			end := lineEnd(t, max(r.End-1, r.Start))
-			if len(edits) > 0 && start < edits[len(edits)-1].R.End {
+			start := editor.LineStart(t, r.Start)
+			end := editor.LineEnd(t, max(r.End-1, r.Start))
+			if len(edits) > 0 && start < edits[len(edits)-1].r.End {
 				continue
 			}
 			src, err := t.Bytes(start, end-start)
 			if err != nil {
-				c.Message("%v", err)
+				c.Fail(err)
 				return
 			}
-			brk := string(lineBreak(t, lineEnd(t, start)))
+			brk := lineBreak(t, editor.LineEnd(t, start))
 			lines := strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
 			out := strings.Join(formatLines(lines, width, b.TabWidth(), comment), brk)
 			last := 0
 			if i := strings.LastIndex(out, brk); i >= 0 {
 				last = i + len(brk)
 			}
-			edits = append(edits, edit{R: Range{start, end}, Ins: []byte(out), Cursor: start})
+			edits = append(edits, edit{r: editor.Range{Start: start, End: end}, ins: []byte(out)})
 			lasts = append(lasts, int64(last))
 		}
 		if len(edits) == 0 {
@@ -165,39 +266,38 @@ func formatOperator(name string, keep bool) *Operator {
 		for i, s := range sels {
 			places[i] = place{-1, 0}
 			for k, ed := range edits {
-				if s.Head >= ed.R.Start && s.Head <= ed.R.End {
-					src, _ := t.Bytes(ed.R.Start, s.Head-ed.R.Start)
+				if s.Head >= ed.r.Start && s.Head <= ed.r.End {
+					src, _ := t.Bytes(ed.r.Start, s.Head-ed.r.Start)
 					places[i] = place{k, nonBlanks(src)}
 				}
 			}
 		}
-		starts := applyEdits(c, edits)
+		starts := apply(b, edits)
 		t = b.Text()
 		if !keep {
-			out := make([]Selection, len(starts))
+			out := make([]editor.Selection, len(starts))
 			for k, p := range starts {
-				out[k] = Cursor(firstNonBlank(t, p+lasts[k]))
+				out[k] = editor.Cursor(editor.FirstNonBlank(t, p+lasts[k]))
 			}
 			w.SetSelections(out, min(w.Primary(), len(out)-1))
 			return
 		}
-		out := make([]Selection, len(sels))
+		out := make([]editor.Selection, len(sels))
 		for i, s := range sels {
 			p := places[i]
 			if p.edit < 0 {
-				out[i] = s // outside the ranges: moved by the edits before it
-				var shift int64
+				var shift int64 // outside the ranges: moved by the edits before it
 				for _, ed := range edits {
-					if ed.R.End <= s.Head {
-						shift += int64(len(ed.Ins)) - (ed.R.End - ed.R.Start)
+					if ed.r.End <= s.Head {
+						shift += int64(len(ed.ins)) - (ed.r.End - ed.r.Start)
 					}
 				}
-				out[i] = Cursor(s.Head + shift)
+				out[i] = editor.Cursor(s.Head + shift)
 				continue
 			}
 			ed := edits[p.edit]
 			off := starts[p.edit]
-			end := off + int64(len(ed.Ins))
+			end := off + int64(len(ed.ins))
 			for n := 0; off < end; off++ {
 				if c := byteAt(t, off); c != ' ' && c != '\t' && c != '\n' && c != '\r' {
 					if n == p.n {
@@ -206,7 +306,7 @@ func formatOperator(name string, keep bool) *Operator {
 					n++
 				}
 			}
-			out[i] = Cursor(off)
+			out[i] = editor.Cursor(off)
 		}
 		w.SetSelections(out, w.Primary())
 	}}
@@ -223,19 +323,12 @@ func nonBlanks(b []byte) int {
 	return n
 }
 
-var (
-	// OpFormat refills lines to the text width, leaving the cursor on
-	// the last line (gq); OpFormatKeep leaves it where it was (gw).
-	OpFormat     = formatOperator("format-text", false)
-	OpFormatKeep = formatOperator("format-text-keep", true)
-)
-
 // autoWrap breaks the lines of cursors typed past the text width at
 // their last blank before it, continuing a line comment, as vim does
 // with textwidth.
-func (e *Editor) autoWrap(c *Context) {
+func (s *state) autoWrap(c *editor.Context) {
 	b := c.Buffer()
-	width := e.textWidthOf(b)
+	width := s.widthOf(b)
 	if width <= 0 {
 		return
 	}
@@ -245,11 +338,14 @@ func (e *Editor) autoWrap(c *Context) {
 	}
 	t := b.Text()
 	tw := b.TabWidth()
+	w := c.Window()
+	sels := w.Selections()
 	var edits []edit
-	for _, s := range c.Window().Selections() {
-		ls := lineStart(t, s.Head)
-		edits = append(edits, edit{R: Range{s.Head, s.Head}, Cursor: s.Head})
-		if column(t, s.Head, tw) <= width {
+	var cursors []int64 // in the old text
+	for _, s := range sels {
+		ls := editor.LineStart(t, s.Head)
+		cursors = append(cursors, s.Head)
+		if editor.Column(t, s.Head, tw) <= width {
 			continue
 		}
 		before, err := t.Bytes(ls, s.Head-ls)
@@ -280,9 +376,23 @@ func (e *Editor) autoWrap(c *Context) {
 		if !isComment(leader, comment) {
 			next = leader[:len(leader)-len(strings.TrimLeft(leader, " \t"))]
 		}
-		ins := string(lineBreak(t, lineEnd(t, ls))) + next
-		r := Range{ls + int64(brk), ls + int64(end)}
-		edits[len(edits)-1] = edit{R: r, Ins: []byte(ins), Cursor: s.Head - (r.End - r.Start) + int64(len(ins))}
+		ins := lineBreak(t, editor.LineEnd(t, ls)) + next
+		edits = append(edits, edit{r: editor.Range{Start: ls + int64(brk), End: ls + int64(end)}, ins: []byte(ins)})
 	}
-	applyEdits(c, edits)
+	if len(edits) == 0 {
+		return
+	}
+	apply(c.Buffer(), edits)
+	// Each cursor moves by the edits at or before it.
+	out := make([]editor.Selection, len(cursors))
+	for i, p := range cursors {
+		np := p
+		for _, ed := range edits {
+			if ed.r.Start <= p {
+				np += int64(len(ed.ins)) - (ed.r.End - ed.r.Start)
+			}
+		}
+		out[i] = editor.Cursor(np)
+	}
+	w.SetSelections(out, w.Primary())
 }

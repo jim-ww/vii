@@ -59,6 +59,8 @@ type (
 	CommandDone struct{ Motion *Motion }
 	// MessageShown: a new message appeared in the status line.
 	MessageShown struct{ Text string }
+	// Typed: a character was typed in insert mode, at the cursors.
+	Typed struct{ Rune rune }
 )
 
 func (BufferOpened) editorEvent()    {}
@@ -75,6 +77,7 @@ func (LanguageChanged) editorEvent() {}
 func (Yanked) editorEvent()          {}
 func (CommandDone) editorEvent()     {}
 func (MessageShown) editorEvent()    {}
+func (Typed) editorEvent()           {}
 
 // Close tells packages the editor is shutting down (they save state and
 // stop servers) and releases the buffers' files. Call it once, after the

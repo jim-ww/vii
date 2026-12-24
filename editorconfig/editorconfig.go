@@ -17,6 +17,7 @@ import (
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
+	"github.com/jim-ww/vii/textformat"
 )
 
 // Bundle installs the package.
@@ -290,7 +291,7 @@ func apply(e *editor.Editor, b *editor.Buffer, cache map[string]*file) {
 		}
 	}
 	if n, err := strconv.Atoi(p["max_line_length"]); err == nil && n > 0 {
-		b.SetTextWidth(n)
+		textformat.SetWidth(e, b, n)
 	}
 	var trim format.Trim
 	flag := func(key string) *bool {

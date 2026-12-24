@@ -32,9 +32,6 @@ type Config struct {
 	// cursor (scrolloff); SideScrollOff how many columns left and right
 	// of it when lines aren't wrapped (sidescrolloff).
 	ScrollOff, SideScrollOff int
-	// TextWidth breaks lines typed past it and is the width gq formats
-	// to (textwidth); 0 for none.
-	TextWidth int
 	// Indent is one level of indentation in files whose indentation
 	// is neither detected nor set by their language.
 	Indent string
@@ -89,7 +86,6 @@ func (cfg Config) Bundle() editor.Package {
 			e.Indent = cfg.Indent
 		}
 		e.MessageLine = cfg.MessageLine
-		e.TextWidth = max(cfg.TextWidth, 0)
 		ds := &e.DiagnosticStyle
 		ds.EOL = cfg.DiagnosticText
 		ds.Signs[editor.SeverityError] = cfg.DiagnosticSigns.Error

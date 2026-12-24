@@ -341,3 +341,19 @@ func class(r rune) charClass {
 	}
 	return classPunct
 }
+
+// strWidth is the display width of s starting at column col, with tabs
+// tw wide.
+func strWidth(s string, col, tw int) int {
+	w := col
+	for s != "" {
+		var cluster string
+		cluster, s, _, _ = uniseg.FirstGraphemeClusterInString(s, -1)
+		if cluster == "\t" {
+			w += tw - w%tw
+			continue
+		}
+		w += uniseg.StringWidth(cluster)
+	}
+	return w - col
+}

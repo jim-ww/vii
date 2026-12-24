@@ -1,9 +1,30 @@
-package editor
+package textformat_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/vitest"
+	"github.com/jim-ww/vii/lang"
+	"github.com/jim-ww/vii/textformat"
 )
+
+func openAs(t *testing.T, name, in string, width int) *editor.Editor {
+	i := strings.Index(in, "|")
+	e := vitest.Open(t, map[string]string{name: in[:i] + in[i+1:]}, name, lang.Bundle(), textformat.Config{Width: width}.Bundle())
+	e.Window().SetSelections([]editor.Selection{editor.Cursor(int64(i))}, 0)
+	return e
+}
+
+func open(t *testing.T, in string, width int) *editor.Editor { return openAs(t, "f", in, width) }
+
+func state(e *editor.Editor) string {
+	w := e.Window()
+	s := w.Buffer().Text().String()
+	h := w.Selections()[w.Primary()].Head
+	return s[:h] + "|" + s[h:]
+}
 
 func TestFormatLines(t *testing.T) {
 	tests := []struct {
@@ -24,7 +45,7 @@ func TestFormatLines(t *testing.T) {
 		{[]string{"averyveryverylongword x"}, 5, "", []string{"averyveryverylongword", "x"}},
 	}
 	for _, tt := range tests {
-		got := formatLines(tt.in, tt.width, 8, tt.comment)
+		got := textformat.FormatLines(tt.in, tt.width, 8, tt.comment)
 		if strings.Join(got, "|") != strings.Join(tt.want, "|") {
 			t.Errorf("%q at %d: %q, want %q", tt.in, tt.width, got, tt.want)
 		}
@@ -41,16 +62,15 @@ func TestFormatOperator(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			e.TextWidth = 11
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
+			e := open(t, tt.in, 11)
+			vitest.Keys(t, e, tt.keys)
+			if got := state(e); got != tt.want {
 				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
 			}
 		})
 	}
-	e := newEditor(t, "|"+strings.Repeat("word ", 20))
-	typeKeys(t, e, "gqq")
+	e := open(t, "|"+strings.Repeat("word ", 20), 0)
+	vitest.Keys(t, e, "gqq")
 	if lines := strings.Split(e.Window().Buffer().Text().String(), "\n"); len(lines) != 2 || len(lines[0]) > 79 {
 		t.Errorf("default width: %q", lines)
 	}
@@ -66,20 +86,33 @@ func TestAutoWrap(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			e.TextWidth = 9
+			name := "f"
 			if strings.Contains(tt.keys, "//") {
-				e.Window().Buffer().lang = &Language{Name: "go", Comment: "//"}
+				name = "f.go"
 			}
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
+			e := openAs(t, name, tt.in, 9)
+			vitest.Keys(t, e, tt.keys)
+			if got := state(e); got != tt.want {
 				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
 			}
 		})
 	}
-	e := newEditor(t, "|")
-	typeKeys(t, e, "i"+strings.Repeat("ab ", 40)+"<Esc>")
+	e := open(t, "|", 0)
+	vitest.Keys(t, e, "i"+strings.Repeat("ab ", 40)+"<Esc>")
 	if strings.Contains(e.Window().Buffer().Text().String(), "\n") {
 		t.Error("wrapped without a text width")
+	}
+}
+
+func TestSettings(t *testing.T) {
+	e := open(t, "|", 0)
+	vitest.Keys(t, e, ":set tw=9<CR>iaaa bbb ccc<Esc>")
+	if got := state(e); got != "aaa bbb\ncc|c" {
+		t.Fatalf(":set tw=9: %q", got)
+	}
+	textformat.SetWidth(e, e.Window().Buffer(), 5)
+	vitest.Keys(t, e, "ggVGgq")
+	if got := e.Window().Buffer().Text().String(); got != "aaa\nbbb\nccc" {
+		t.Fatalf("SetWidth: %q", got)
 	}
 }

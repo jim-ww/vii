@@ -6,9 +6,9 @@ import (
 
 func TestSet(t *testing.T) {
 	e := newEditor(t, "|a\tb")
-	typeKeys(t, e, ":set nowrap so=3 tw=40<CR>")
-	if e.Wrap || e.ScrollOff != 3 || e.TextWidth != 40 || e.Message() != "" {
-		t.Fatalf("wrap %v so %d tw %d (%s)", e.Wrap, e.ScrollOff, e.TextWidth, e.Message())
+	typeKeys(t, e, ":set nowrap so=3<CR>")
+	if e.Wrap || e.ScrollOff != 3 || e.Message() != "" {
+		t.Fatalf("wrap %v so %d (%s)", e.Wrap, e.ScrollOff, e.Message())
 	}
 	typeKeys(t, e, ":set wrap!<CR>:set invic<CR>")
 	if !e.Wrap || !e.IgnoreCase {

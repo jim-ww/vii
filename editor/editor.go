@@ -56,10 +56,6 @@ type Editor struct {
 	Indent string
 	// Wrap wraps long lines; otherwise they scroll horizontally.
 	Wrap bool
-	// TextWidth, if positive, breaks lines typed past it at a blank and
-	// is the width gq formats to (vim's textwidth); a language's
-	// TextWidth applies without it.
-	TextWidth int
 	// HLSearch shows the matches of the last search, with a search
 	// decorator installed (vim's hlsearch).
 	HLSearch bool
@@ -1164,9 +1160,7 @@ func insertKey(c *Context, k Key) {
 		return
 	}
 	c.e.insertAtCursors([]byte(string(k.Rune)))
-	if k.Rune != ' ' && k.Rune != '\t' {
-		c.e.autoWrap(c)
-	}
+	c.e.emit(Typed{k.Rune})
 }
 
 // Context is what bindings receive: access to the editor for the
