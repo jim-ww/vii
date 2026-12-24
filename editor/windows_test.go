@@ -246,3 +246,51 @@ func TestWindowResize(t *testing.T) {
 	typeKeys(t, e, "<C-w>v<C-w><lt>")
 	render(e, 40, 21)
 }
+
+func TestWindowMoves(t *testing.T) {
+	names := func(e *Editor) string {
+		var s []string
+		for _, w := range e.Windows() {
+			s = append(s, w.Buffer().Text().String())
+		}
+		return strings.Join(s, ",")
+	}
+	e := newEditor(t, "|a")
+	typeKeys(t, e, ":new<CR>ib<Esc>:new<CR>ic<Esc>")
+	render(e, 40, 20)
+	if got := names(e); got != "a,b,c" {
+		t.Fatalf("setup: %s", got)
+	}
+	// The last window exchanges with the one before.
+	typeKeys(t, e, "<C-w>x")
+	if got := names(e); got != "a,c,b" || e.Window().Buffer().Text().String() != "b" {
+		t.Fatalf("<C-w>x: %s, in %q", got, e.Window().Buffer().Text().String())
+	}
+	typeKeys(t, e, "<C-w>r")
+	if got := names(e); got != "b,a,c" || e.Window().Buffer().Text().String() != "b" {
+		t.Fatalf("<C-w>r: %s", got)
+	}
+	typeKeys(t, e, "<C-w>R")
+	if got := names(e); got != "a,c,b" {
+		t.Fatalf("<C-w>R: %s", got)
+	}
+	typeKeys(t, e, "<C-w>L")
+	if l := e.Layout(); l.Dir != Columns || len(l.Children) != 2 || l.Children[1].Win != e.Window() {
+		t.Fatalf("<C-w>L: %+v", l)
+	}
+	typeKeys(t, e, "<C-w>K")
+	if l := e.Layout(); l.Dir != Rows || l.Children[0].Win != e.Window() {
+		t.Fatalf("<C-w>K: %+v", l)
+	}
+	render(e, 40, 20)
+	typeKeys(t, e, ":resize 3<CR>")
+	render(e, 40, 20)
+	if h := e.Window().Rect().H; h != 4 {
+		t.Fatalf(":resize 3: height %d", h)
+	}
+	typeKeys(t, e, ":res +2<CR>")
+	render(e, 40, 20)
+	if h := e.Window().Rect().H; h != 6 {
+		t.Fatalf(":res +2: height %d", h)
+	}
+}

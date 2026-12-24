@@ -726,6 +726,111 @@ var (
 	}}
 )
 
+var (
+	// ActionWindowExchange swaps the window with the next one in its
+	// row or column, or the count'th, or the previous one if it is the
+	// last (<C-w>x); the cursor stays in place, in the other window.
+	ActionWindowExchange = windowAction("window-exchange", func(c *Context, n int) error {
+		e := c.e
+		parent, i, ok := e.layout.parentOf(e.win)
+		if !ok {
+			return errors.New("only one window")
+		}
+		j := i + 1
+		if n > 0 {
+			j = n - 1
+		} else if j >= len(parent.Children) {
+			j = i - 1
+		}
+		if j < 0 || j >= len(parent.Children) || j == i {
+			return errors.New("no window to exchange with")
+		}
+		other := parent.Children[j].Windows()[0]
+		e.layout = e.layout.Swap(e.win, other)
+		e.Focus(other)
+		e.emit(LayoutChanged{})
+		return nil
+	})
+	// ActionWindowRotate and ActionWindowRotateBack rotate the windows
+	// of the window's row or column (<C-w>r, <C-w>R).
+	ActionWindowRotate     = rotateWindows("window-rotate", false)
+	ActionWindowRotateBack = rotateWindows("window-rotate-back", true)
+	// Moving the window to an edge, full width or height (<C-w>K J H L).
+	ActionWindowMoveTop    = moveWindow("window-move-top", Rows, true)
+	ActionWindowMoveBottom = moveWindow("window-move-bottom", Rows, false)
+	ActionWindowMoveLeft   = moveWindow("window-move-left", Columns, true)
+	ActionWindowMoveRight  = moveWindow("window-move-right", Columns, false)
+	// ActionSplitGotoFile opens the file under the cursor in a new
+	// window (<C-w>f).
+	ActionSplitGotoFile = windowAction("split-goto-file", func(c *Context, n int) error {
+		c.e.SplitWindow(Rows, c.Buffer())
+		ActionGotoFile.Fn(c, n)
+		return nil
+	})
+	// CmdResize sets the window's height, or width with :vertical, to N
+	// rows or columns, or changes it by +N or -N (:resize).
+	CmdResize = cmd("resize", func(c *Context) error { return resizeTo(c, Rows) })
+	// CmdVertical runs a command vertically; only :vertical resize is
+	// known.
+	CmdVertical = cmd("vertical", func(c *Context) error {
+		name, rest, _ := strings.Cut(strings.TrimSpace(c.Args()), " ")
+		switch name {
+		case "resize", "res":
+			c.cmd.args = strings.TrimSpace(rest)
+			return resizeTo(c, Columns)
+		case "split", "sp", "new":
+			c.e.SplitWindow(Columns, c.Buffer())
+			return nil
+		}
+		return fmt.Errorf("vertical %s: not supported", name)
+	})
+)
+
+func rotateWindows(name string, back bool) *Action {
+	return windowAction(name, func(c *Context, n int) error {
+		for range max(n, 1) {
+			l := c.e.layout.Rotate(c.e.win, back)
+			c.e.layout = l
+		}
+		c.e.emit(LayoutChanged{})
+		return nil
+	})
+}
+
+func moveWindow(name string, dir Dir, first bool) *Action {
+	return windowAction(name, func(c *Context, _ int) error {
+		c.e.layout = c.e.layout.MoveToEdge(c.e.win, dir, first)
+		c.e.emit(LayoutChanged{})
+		return nil
+	})
+}
+
+// resizeTo implements :resize and :vertical resize.
+func resizeTo(c *Context, dir Dir) error {
+	e := c.e
+	arg := strings.TrimSpace(c.Args())
+	cur, total := e.win.rect.H, e.area.H
+	if dir == Columns {
+		cur, total = e.win.rect.W, e.area.W
+	}
+	want := total // no argument: as large as possible
+	if arg != "" {
+		n, err := strconv.Atoi(arg)
+		if err != nil {
+			return fmt.Errorf("invalid size: %s", arg)
+		}
+		want = n
+		if arg[0] == '+' || arg[0] == '-' {
+			want = cur + n
+		} else if dir == Rows {
+			want = n + 1 // the status line
+		}
+	}
+	e.layout = e.layout.SetSize(e.win, dir, want, func(w *Window) Rect { return w.rect })
+	e.emit(LayoutChanged{})
+	return nil
+}
+
 func installWindows(e *Editor, must func(error)) {
 	for keys, a := range map[string]*Action{
 		"s": ActionSplit, "S": ActionSplit, "<C-s>": ActionSplit,
@@ -740,9 +845,14 @@ func installWindows(e *Editor, must func(error)) {
 		"w": ActionWindowNext, "<C-w>": ActionWindowNext, "W": ActionWindowPrev, "p": ActionWindowPrev,
 		"+": ActionWindowTaller, "-": ActionWindowShorter, ">": ActionWindowWider, "<lt>": ActionWindowNarrower,
 		"_": ActionWindowMaxHigh, "|": ActionWindowMaxWide, "=": ActionWindowEqualize,
+		"x": ActionWindowExchange, "<C-x>": ActionWindowExchange, "r": ActionWindowRotate, "<C-r>": ActionWindowRotate,
+		"R": ActionWindowRotateBack, "K": ActionWindowMoveTop, "J": ActionWindowMoveBottom,
+		"H": ActionWindowMoveLeft, "L": ActionWindowMoveRight, "f": ActionSplitGotoFile, "<C-f>": ActionSplitGotoFile,
 	} {
 		must(e.Normal.Keys.Bind("<C-w>"+keys, a))
 	}
+	must(e.Command(CmdResize, "resize", "res"))
+	must(e.Command(CmdVertical, "vertical", "vert"))
 	must(e.Normal.Keys.Bind("<C-^>", ActionAlternate))
 	must(e.Normal.Keys.Bind("<C-6>", ActionAlternate))
 }

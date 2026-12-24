@@ -263,6 +263,143 @@ func (l Layout) setWeights(path []step, ws []int) Layout {
 	return l
 }
 
+// SetSize returns the layout with w's extent in direction dir set to
+// size cells, taken from or given to its neighbours in the nearest split
+// of that direction in proportion to their sizes; rects are the
+// windows' current rectangles.
+func (l Layout) SetSize(w *Window, dir Dir, size int, rects func(*Window) Rect) Layout {
+	path := l.pathTo(w)
+	for i := len(path) - 1; i >= 0; i-- {
+		node := path[i].node
+		if node.Dir != dir || len(node.Children) < 2 {
+			continue
+		}
+		extent := func(c Layout) int {
+			lo, hi := 1<<30, 0
+			for _, x := range c.Windows() {
+				r := rects(x)
+				a, b := r.Y, r.Y+r.H
+				if dir == Columns {
+					a, b = r.X, r.X+r.W
+				}
+				lo, hi = min(lo, a), max(hi, b)
+			}
+			return max(hi-lo, 1)
+		}
+		idx := path[i].child
+		sizes := make([]int, len(node.Children))
+		total, others := 0, 0
+		for k, c := range node.Children {
+			sizes[k] = extent(c)
+			total += sizes[k]
+			if k != idx {
+				others += sizes[k]
+			}
+		}
+		size = min(max(size, 1), total-(len(sizes)-1))
+		ws := make([]int, len(sizes))
+		for k := range sizes {
+			if k == idx {
+				ws[k] = size * 100
+				continue
+			}
+			ws[k] = max(sizes[k]*(total-size)*100/max(others, 1), 100)
+		}
+		return l.setWeights(path[:i+1], ws)
+	}
+	return l
+}
+
+// Swap returns the layout with windows a and b in each other's place.
+func (l Layout) Swap(a, b *Window) Layout {
+	switch l.Win {
+	case nil:
+	case a:
+		return Leaf(b)
+	case b:
+		return Leaf(a)
+	default:
+		return l
+	}
+	children := make([]Layout, len(l.Children))
+	for i, c := range l.Children {
+		children[i] = c.Swap(a, b)
+	}
+	l.Children = children
+	return l
+}
+
+// parentOf returns the split holding w's leaf directly and w's index in
+// it.
+func (l Layout) parentOf(w *Window) (Layout, int, bool) {
+	path := l.pathTo(w)
+	if len(path) == 0 {
+		return Layout{}, 0, false
+	}
+	last := path[len(path)-1]
+	return last.node, last.child, true
+}
+
+// Rotate returns the layout with the windows of the split holding w
+// moved one place down or right (up or left if back); it is unchanged if
+// that split holds other splits.
+func (l Layout) Rotate(w *Window, back bool) Layout {
+	parent, _, ok := l.parentOf(w)
+	if !ok {
+		return l
+	}
+	var ws []*Window
+	for _, c := range parent.Children {
+		if c.Win == nil {
+			return l
+		}
+		ws = append(ws, c.Win)
+	}
+	rotated := make([]*Window, len(ws))
+	for i := range ws {
+		j := (i + 1) % len(ws)
+		if back {
+			j = (i - 1 + len(ws)) % len(ws)
+		}
+		rotated[j] = ws[i]
+	}
+	return l.mapLeaves(func(x *Window) *Window {
+		for i, y := range ws {
+			if x == y {
+				return rotated[i]
+			}
+		}
+		return x
+	})
+}
+
+func (l Layout) mapLeaves(f func(*Window) *Window) Layout {
+	if l.Win != nil {
+		return Leaf(f(l.Win))
+	}
+	children := make([]Layout, len(l.Children))
+	for i, c := range l.Children {
+		children[i] = c.mapLeaves(f)
+	}
+	l.Children = children
+	return l
+}
+
+// MoveToEdge returns the layout with w taken out and placed along an
+// edge, full width or height: first (top or left) or last, stacked in
+// dir.
+func (l Layout) MoveToEdge(w *Window, dir Dir, first bool) Layout {
+	rest := l.Remove(w)
+	if rest.Win == nil && len(rest.Children) == 0 {
+		return Leaf(w)
+	}
+	children := []Layout{rest, Leaf(w)}
+	if first {
+		children = []Layout{Leaf(w), rest}
+	}
+	return Layout{Dir: dir, Children: children}
+}
+
 func abs(x int) int {
 	if x < 0 {
 		return -x
