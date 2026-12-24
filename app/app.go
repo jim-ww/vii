@@ -95,6 +95,7 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 	e.FS = fsys
 	e.Home, _ = os.UserHomeDir()
 	e.Open = openExternal
+	e.Program = func(argv []string) func() error { return term.Program(exec.Command(argv[0], argv[1:]...)) }
 	if c := osclip.Detect(); c != nil {
 		c.Start()
 		e.Registers.Clipboard = c
