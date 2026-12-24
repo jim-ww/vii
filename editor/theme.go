@@ -18,9 +18,10 @@ type Theme struct {
 	Popup, PopupSelected, PopupBorder, Detail Style
 	// LineNumber and CurrentLineNumber style line number gutters.
 	LineNumber, CurrentLineNumber Style
-	// Search and MatchingBracket style those decorators; CursorLine,
-	// ColorColumn, Whitespace and Flash the x/ extras of those names.
-	Search, MatchingBracket, CursorLine, ColorColumn, Whitespace, Flash Style
+	// Search and MatchingBracket style those decorators, CurSearch the
+	// match a search being typed is at; CursorLine, ColorColumn,
+	// Whitespace and Flash the x/ extras of those names.
+	Search, CurSearch, MatchingBracket, CursorLine, ColorColumn, Whitespace, Flash Style
 	// Invisible styles markers for invisible characters (tabs, see
 	// Editor.TabMarker).
 	Invisible Style
@@ -53,6 +54,7 @@ func DefaultTheme() Theme {
 		LineNumber:        Style{Dim: true},
 		CurrentLineNumber: Style{Bold: true},
 		Search:            Style{Reverse: true, Dim: true},
+		CurSearch:         Style{Reverse: true, Bold: true},
 		MatchingBracket:   Style{Bold: true, Underline: UnderlineSolid},
 		CursorLine:        Style{Bg: Color(237)},
 		ColorColumn:       Style{Bg: Color(53)},

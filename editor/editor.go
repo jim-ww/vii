@@ -56,6 +56,9 @@ type Editor struct {
 	Indent string
 	// Wrap wraps long lines; otherwise they scroll horizontally.
 	Wrap bool
+	// IncSearch moves to the first match while a search pattern is
+	// typed, showing every match (vim's incsearch).
+	IncSearch bool
 	// ScrollOff is how many lines are kept visible above and below the
 	// cursor (vim's scrolloff), at most half the window; SideScrollOff
 	// how many columns left and right of it in unwrapped lines
@@ -158,6 +161,7 @@ type Editor struct {
 	searchHistory []string
 	lastPattern   string
 	searchHidden  bool // :nohlsearch until the next search
+	inc           *incSearch
 	searchForward bool
 	keepVisual    bool // the command made selections; stay in visual mode
 	suspend       bool
@@ -247,6 +251,7 @@ func New(b *Buffer) *Editor {
 	e.Indent = "\t"
 	e.AutoIndent = CopyIndent
 	e.Wrap = true
+	e.IncSearch = true
 	e.TaskTimeout = 30 * time.Second
 	e.CallbackBudget = 50 * time.Millisecond
 	e.SaveHookTimeout = 5 * time.Second
@@ -431,6 +436,7 @@ func (e *Editor) handleInput(ev Input) {
 			e.emit(FocusGained{})
 		}
 	}
+	e.promptChanged()
 }
 
 // record adds an event to the command being recorded for dot-repeat.

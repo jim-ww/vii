@@ -43,7 +43,7 @@ func TestOptionsDefaultsMatchCore(t *testing.T) {
 	if err := e.Use(Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	if e.Wrap != core.Wrap || e.WrapWords != core.WrapWords || e.BreakIndent != core.BreakIndent ||
+	if e.Wrap != core.Wrap || e.IncSearch != core.IncSearch || e.WrapWords != core.WrapWords || e.BreakIndent != core.BreakIndent ||
 		e.Indent != core.Indent || e.MessageLine != core.MessageLine || e.DiagnosticStyle.EOL != core.DiagnosticStyle.EOL ||
 		e.DiagnosticStyle.Signs != core.DiagnosticStyle.Signs {
 		t.Fatal("options defaults differ from the core's")

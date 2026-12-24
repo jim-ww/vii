@@ -297,16 +297,29 @@ func SearchHighlight(st Style) Decorator {
 	return func(c *Context, w *Window, visible Range) []Decoration {
 		e := c.e
 		st := Or(st, e.Theme.Search)
-		if e.lastPattern == "" || e.searchHidden {
+		pattern := e.lastPattern
+		var current Range // the match a search being typed moved to
+		if in := e.inc; in != nil {
+			pattern = in.pattern
+			if w == in.win {
+				current = in.match
+			}
+		} else if e.searchHidden {
 			return nil
 		}
-		re, err := e.compileSearch(e.lastPattern)
+		if pattern == "" {
+			return nil
+		}
+		re, err := e.compileSearch(pattern)
 		if err != nil {
 			return nil
 		}
 		var out []Decoration
+		if current.End > current.Start {
+			out = append(out, Decoration{Kind: Highlight, Range: current, Style: e.Theme.CurSearch})
+		}
 		eachMatch(w.buf.Text(), re, visible.Start, visible.End, func(r Range) bool {
-			if r.End > r.Start {
+			if r.End > r.Start && r != current {
 				out = append(out, Decoration{Kind: Highlight, Range: r, Style: st})
 			}
 			return len(out) < 10000

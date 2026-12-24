@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -869,7 +870,67 @@ func searchPrompt(forward bool) *Action {
 			c.e.setSearch(pattern, forward)
 			c.e.move(c, MotionSearchNext)
 		})
+		if c.e.IncSearch {
+			c.e.startIncSearch(forward)
+		}
 	}}
+}
+
+// incSearch is the state of a search being typed: the view and
+// selections to return to, and the pattern and match shown.
+type incSearch struct {
+	win          *Window
+	sels         []Selection
+	top, topSeg  int64
+	topRow, left int
+	forward      bool
+	pattern      string
+	match        Range
+}
+
+// startIncSearch makes the open search prompt move to the first match
+// as the pattern is typed (IncSearch); closing it restores the view.
+func (e *Editor) startIncSearch(forward bool) {
+	w := e.win
+	st := &incSearch{win: w, sels: w.Selections(), top: w.top, topSeg: w.topSeg, topRow: w.topRow, left: w.left, forward: forward}
+	e.inc = st
+	restore := func() {
+		w.SetSelections(slices.Clone(st.sels), w.Primary())
+		w.top, w.topSeg, w.topRow, w.left = st.top, st.topSeg, st.topRow, st.left
+	}
+	e.prompt.change = func(c *Context, text string) {
+		restore()
+		st.pattern, st.match = "", Range{}
+		if text == "" {
+			return
+		}
+		re, err := e.compileSearch(text)
+		if err != nil {
+			return
+		}
+		st.pattern = text
+		search := searchForward
+		if !forward {
+			search = searchBackward
+		}
+		t := w.buf.Text()
+		r, ok, _, err := search(t, re, st.sels[w.Primary()].Head)
+		if err != nil || !ok {
+			return
+		}
+		st.match = r
+		sels := slices.Clone(st.sels)
+		p := w.Primary()
+		sels[p].Head = r.Start
+		if !e.visual() {
+			sels[p].Anchor = r.Start
+		}
+		w.SetSelections(sels, p)
+	}
+	e.prompt.done = func(c *Context) {
+		restore()
+		e.inc = nil
+	}
 }
 
 // operatorSearch is / or ? after an operator (d/foo): the operator

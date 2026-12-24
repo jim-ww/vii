@@ -70,6 +70,7 @@ func (cfg Config) Theme() (editor.Theme, error) {
 		LineNumber:        fg(3),
 		CurrentLineNumber: editor.Style{Fg: b[10], Bg: b[1]},
 		Search:            editor.Style{Fg: b[0], Bg: b[10]},
+		CurSearch:         editor.Style{Fg: b[0], Bg: b[9], Bold: true},
 		MatchingBracket:   editor.Style{Bold: true, Underline: editor.UnderlineSolid},
 		CursorLine:        editor.Style{Bg: b[1]},
 		ColorColumn:       editor.Style{Bg: b[1]},

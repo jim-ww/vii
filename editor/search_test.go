@@ -78,3 +78,52 @@ func TestIndexFold(t *testing.T) {
 		t.Fatalf("third match at %d", h)
 	}
 }
+
+func TestIncSearch(t *testing.T) {
+	e := newEditor(t, "|a foo\nb\nfoo c")
+	typeKeys(t, e, "/fo")
+	if got := formatState(e); got != "a |foo\nb\nfoo c" {
+		t.Fatalf("typing /fo: %q", got)
+	}
+	if e.inc == nil || e.inc.match != (Range{2, 4}) {
+		t.Fatalf("match %+v", e.inc)
+	}
+	typeKeys(t, e, "o c")
+	if got := formatState(e); got != "a foo\nb\n|foo c" {
+		t.Fatalf("typing /foo c: %q", got)
+	}
+	typeKeys(t, e, "<Esc>")
+	if got := formatState(e); got != "|a foo\nb\nfoo c" || e.inc != nil {
+		t.Fatalf("after <Esc>: %q", got)
+	}
+	typeKeys(t, e, "/foo<CR>")
+	if got := formatState(e); got != "a |foo\nb\nfoo c" {
+		t.Fatalf("after /foo<CR>: %q", got)
+	}
+	typeKeys(t, e, "G?a<BS>b")
+	if got := formatState(e); got != "a foo\n|b\nfoo c" {
+		t.Fatalf("?b: %q", got)
+	}
+	typeKeys(t, e, "<Esc>")
+	// In visual mode the selection follows.
+	typeKeys(t, e, "ggv/c")
+	if s := e.Window().Selections()[0]; s.Anchor != 0 || s.Head != 12 {
+		t.Fatalf("visual /c: %+v", s)
+	}
+}
+
+func TestIncSearchHighlight(t *testing.T) {
+	e := newEditor(t, "|ab ab")
+	e.Gutter = nil
+	if err := e.Use(PackageFunc("hl", func(e *Editor) error {
+		e.AddDecorator("search", SearchHighlight(Style{}))
+		return nil
+	})); err != nil {
+		t.Fatal(err)
+	}
+	typeKeys(t, e, "/ab")
+	g := render(e, 20, 3)
+	if g.Cell(3, 0).Style != e.Theme.CurSearch || g.Cell(0, 0).Style != e.Theme.Search {
+		t.Fatalf("styles %+v %+v", g.Cell(3, 0).Style, g.Cell(0, 0).Style)
+	}
+}

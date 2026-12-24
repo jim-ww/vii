@@ -16,8 +16,9 @@ type Config struct {
 	// other sign source; where several mark a line, the one with the
 	// highest priority (a diagnostic) shows.
 	Signs bool
-	// IgnoreCase and SmartCase for searches.
-	IgnoreCase, SmartCase bool
+	// IgnoreCase and SmartCase for searches; IncSearch moves to the
+	// first match while a pattern is typed.
+	IgnoreCase, SmartCase, IncSearch bool
 	// TabMarker is shown in each tab's first cell ("" for none).
 	TabMarker string
 	// SearchHighlight highlights matches of the last search;
@@ -56,7 +57,7 @@ type DiagnosticSigns struct {
 func Defaults() Config {
 	return Config{
 		Numbers: true, Relative: true, Signs: true,
-		IgnoreCase: true, SmartCase: true, SearchHighlight: true, MatchingBracket: true,
+		IgnoreCase: true, SmartCase: true, IncSearch: true, SearchHighlight: true, MatchingBracket: true,
 		Wrap: true, WrapWords: true, BreakIndent: true, ScrollOff: 5, Indent: "\t",
 		DiagnosticText:  true,
 		DiagnosticSigns: DiagnosticSigns{Error: "E", Warning: "W", Info: "I", Hint: "H"},
@@ -77,7 +78,7 @@ func (cfg Config) Bundle() editor.Package {
 			gutter = append(gutter, editor.LineNumbers{Relative: cfg.Relative})
 		}
 		e.Gutter = gutter
-		e.IgnoreCase, e.SmartCase = cfg.IgnoreCase, cfg.SmartCase
+		e.IgnoreCase, e.SmartCase, e.IncSearch = cfg.IgnoreCase, cfg.SmartCase, cfg.IncSearch
 		e.TabMarker = cfg.TabMarker
 		e.Wrap, e.WrapWords, e.BreakIndent = cfg.Wrap, cfg.WrapWords, cfg.BreakIndent
 		e.ScrollOff, e.SideScrollOff = max(cfg.ScrollOff, 0), max(cfg.SideScrollOff, 0)

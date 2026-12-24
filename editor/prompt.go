@@ -18,6 +18,23 @@ type prompt struct {
 	// cursor: where they start (in runes) and the candidates.
 	complete func(c *Context, text string) (int, []string)
 	comp     *promptCompletion
+	// change, if set, runs after each change of the text; done when the
+	// prompt closes (before submit runs, on <CR>).
+	change func(c *Context, text string)
+	done   func(c *Context)
+	last   string // the text change last saw
+}
+
+// promptChanged runs the prompt's change function if its text changed.
+func (e *Editor) promptChanged() {
+	p := e.prompt
+	if p == nil || p.change == nil {
+		return
+	}
+	if t := string(p.text); t != p.last {
+		p.last = t
+		p.change(e.ctx(), t)
+	}
 }
 
 // Prompt asks for a line of input on the message line. submit runs with
@@ -82,6 +99,9 @@ func (e *Editor) closePrompt() *prompt {
 	p := e.prompt
 	e.prompt = nil
 	e.mode = p.from
+	if p.done != nil {
+		p.done(e.ctx())
+	}
 	return p
 }
 
