@@ -946,6 +946,7 @@ func installDefaults(e *Editor) {
 	installCommands(e, must)
 	installMulti(e, must)
 	installScroll(e, must)
+	installIncrement(e, must)
 	installMarks(e, must)
 	installWindows(e, must)
 	installDiagnostics(e, must)

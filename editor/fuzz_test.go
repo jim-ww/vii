@@ -19,7 +19,8 @@ var fuzzTokens = strings.Fields(`h j k l w b e W B E 0 ^ $ gg G H M L % f( t) F"
 	d c y > < = gU gu iw aw i( a( i" a" ip ap 2 3 iX ab <Del>
 	<C-n> <C-x> <C-p> <C-j> <C-k> "a "+ "- qa q @a @@ m a 'a \x60a <C-o> <C-i> <C-d> <C-u> <C-e> <C-y> zz zt
 	/x<CR> ?a<CR> :s/a/b/g<CR> :%s/x/yy/g<CR> :2<CR> :x/a/<CR> :undo<CR> :s/ab*//g<CR> :%s/[a-c]/\n/g<CR> :g/a/norm Ax<CR> :g/b/d<CR> :v/a/m0<CR> :g/^/m0<CR>
-	:sort<CR> :m0<CR> :m$<CR> :t.<CR> :j<CR> :2,3j!<CR> :><CR> :%<lt><CR> :norm dw<CR> :%norm .<CR> :%s/a/b/gc<CR> y n a é 日 \t`)
+	:sort<CR> :m0<CR> :m$<CR> :t.<CR> :j<CR> :2,3j!<CR> :><CR> :%<lt><CR> :norm dw<CR> :%norm .<CR> :%s/a/b/gc<CR> y n a é 日 \t
+	<C-a> 3<C-x> g<C-a> 1 9 -1 0x9 <C-t> :d<CR> :s<CR> & @: :2,3w x<CR>`)
 
 func fuzzText(r *rand.Rand) string {
 	parts := []string{"abc", " ", "\n", "\t", "(x)", "\"q\"", "日本", "é", "\r\n", "  ", "foo bar", "\n\n", "{", "}", "\xff", "\xe6\x9c", "\xac"}
@@ -56,6 +57,9 @@ func TestFuzzKeys(t *testing.T) {
 	}
 	for i := range runs {
 		seed := fuzzSeed + i
+		if os.Getenv("VII_FUZZ_TRACE") != "" {
+			fmt.Fprintln(os.Stderr, "seed", seed)
+		}
 		r := rand.New(rand.NewPCG(uint64(seed), 7))
 		src := fuzzText(r)
 		e := New(NewBuffer("f.go", text.FromBytes([]byte(src))))
@@ -72,6 +76,9 @@ func TestFuzzKeys(t *testing.T) {
 			for range 60 {
 				tok := fuzzTokens[r.IntN(len(fuzzTokens))]
 				keys = append(keys, tok)
+				if os.Getenv("VII_FUZZ_TRACE") != "" {
+					fmt.Fprintf(os.Stderr, "%q\n", tok)
+				}
 				ks, err := ParseKeys(tok)
 				if err != nil {
 					continue
