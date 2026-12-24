@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -564,15 +565,36 @@ func (c *Context) writeLines(path string, lr LineRange) error {
 	return nil
 }
 
+// lineOperator runs op on the command's lines: ":[range]d [x] [count]"
+// as in vim, with an optional register and a count of lines from the
+// range's last line.
 func lineOperator(c *Context, op *Operator) error {
-	r, err := lineSpanRange(c.Text(), currentLines(c))
+	t := c.Text()
+	lr := currentLines(c)
+	reg := c.e.reg
+	args := strings.TrimSpace(c.Args())
+	if args != "" && (args[0] < '0' || args[0] > '9') {
+		r, n := utf8.DecodeRuneInString(args)
+		if !c.e.Registers.Valid(r) {
+			return fmt.Errorf("invalid register %q", r)
+		}
+		reg, args = r, strings.TrimSpace(args[n:])
+	}
+	if args != "" {
+		n, err := strconv.Atoi(args)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("invalid count %q", args)
+		}
+		lr = LineRange{lr.Last, min(lr.Last+int64(n)-1, lastLine(t))}
+	}
+	r, err := lineSpanRange(t, lr)
 	if err != nil {
 		return err
 	}
-	saved := c.e.op
-	c.e.op = op
+	saved, savedReg := c.e.op, c.e.reg
+	c.e.op, c.e.reg = op, reg
 	op.Fn(c, []Range{r}, true)
-	c.e.op = saved
+	c.e.op, c.e.reg = saved, savedReg
 	return nil
 }
 

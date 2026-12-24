@@ -563,3 +563,19 @@ func TestSubstituteCase(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteYankArguments(t *testing.T) {
+	for _, tt := range []struct{ in, keys, want string }{
+		{"|a\nb\nc\nd\n", ":d 2<CR>", "c\nd\n"},
+		{"|a\nb\nc\nd\n", ":2d 9<CR>", "a\n"},
+		{"|a\nb\nc\n", ":2d x<CR>gg\"xP", "b\na\nc\n"},
+		{"|a\nb\nc\nd\n", ":1,2d x 2<CR>gg\"xP", "b\nc\na\nd\n"},
+		{"|a\nb\n", ":y q 2<CR>G\"qp", "a\nb\na\nb\n"},
+	} {
+		e := newEditor(t, tt.in)
+		typeKeys(t, e, tt.keys)
+		if got := e.Window().Buffer().Text().String(); got != tt.want {
+			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.keys, got, tt.want, e.Message())
+		}
+	}
+}
