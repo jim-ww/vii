@@ -13,12 +13,6 @@ const maxGlob = 10000
 // hasGlob reports whether pattern has wildcards.
 func hasGlob(pattern string) bool { return strings.ContainsAny(pattern, "*?[") }
 
-// Glob expands a file pattern through the editor's FS: * ? and [...]
-// match within a name, ** any number of directories. Names starting with
-// a dot match only a pattern that does. A pattern without wildcards is
-// returned as it is; one matching nothing gives nothing.
-func (e *Editor) Glob(pattern string) []string { return globFS(e.FS, e.ExpandHome(pattern)) }
-
 // globFS expands pattern through fsys; it may run in the background.
 func globFS(fsys FS, pattern string) []string {
 	if !hasGlob(pattern) {

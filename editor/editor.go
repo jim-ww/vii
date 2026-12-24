@@ -231,11 +231,9 @@ type Editor struct {
 	lastLogged    string
 	offscreen     []*Window // open windows left out of the layout (other tabs)
 	qf            PlaceList
-	argList       []string
 	foldSources   map[string]FoldSource
 	settings      []setOption // added by packages (AddSetting)
 	lastMotion    *Motion     // the motion of the command being finished
-	argIndex      int
 	// area is the windows' screen area at the last render.
 	area Rect
 	// forceSave makes the next save replace a read-only file (:w!).

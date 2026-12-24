@@ -110,7 +110,6 @@ func New(args []string, pkgs ...editor.Package) (*editor.Editor, error) {
 			return nil, err
 		}
 	}
-	e.SetArgList(files)
 	if err := e.Use(pkgs...); err != nil {
 		return nil, err
 	}
