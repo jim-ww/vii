@@ -256,6 +256,27 @@ func harness(t *testing.T, content string, cfg func(*Config)) (*editor.Editor, *
 	return e, l
 }
 
+// waitServer waits until b's one server is running.
+func waitServer(t *testing.T, e *editor.Editor, l *LSP, b *editor.Buffer) {
+	t.Helper()
+	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
+}
+
+// serverDoc returns the server's copy of b's text.
+func serverDoc(t *testing.T, e *editor.Editor, l *LSP, b *editor.Buffer) string {
+	t.Helper()
+	var got string
+	done := false
+	for _, cl := range l.byBuf[b] {
+		cl.call("vii/doc", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}}, func(_ *editor.Context, res json.RawMessage, _ error) {
+			json.Unmarshal(res, &got)
+			done = true
+		})
+	}
+	wait(t, e, "vii/doc", func() bool { return done })
+	return got
+}
+
 // wait runs main-loop callbacks until cond holds.
 func wait(t *testing.T, e *editor.Editor, what string, cond func() bool) {
 	t.Helper()
@@ -434,22 +455,10 @@ func TestIncrementalSync(t *testing.T) {
 	}
 	l := Of(e)
 	t.Cleanup(func() { l.Shutdown() })
-	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
-	serverDoc := func() string {
-		var got string
-		done := false
-		for _, cl := range l.byBuf[b] {
-			cl.call("vii/doc", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}}, func(_ *editor.Context, res json.RawMessage, _ error) {
-				json.Unmarshal(res, &got)
-				done = true
-			})
-		}
-		wait(t, e, "vii/doc", func() bool { return done })
-		return got
-	}
+	waitServer(t, e, l, b)
 	check := func(what string) {
 		t.Helper()
-		if got, want := serverDoc(), b.Text().String(); got != want {
+		if got, want := serverDoc(t, e, l, b), b.Text().String(); got != want {
 			t.Fatalf("%s: server has\n%q\nbuffer has\n%q", what, got, want)
 		}
 	}
@@ -478,7 +487,7 @@ func TestIncrementalSync(t *testing.T) {
 func TestServerDies(t *testing.T) {
 	e, l := harness(t, "package main\n", nil)
 	b := e.Window().Buffer()
-	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
+	waitServer(t, e, l, b)
 	var got error
 	for _, cl := range l.byBuf[b] {
 		cl.call("vii/die", nil, func(_ *editor.Context, _ json.RawMessage, err error) { got = err })
@@ -503,21 +512,9 @@ func TestFullSyncHeldBack(t *testing.T) {
 	big := "package main\n" + strings.Repeat("// filler line of text\n", 4000)
 	e, l := harness(t, big, nil)
 	b := e.Window().Buffer()
-	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
-	serverDoc := func() string {
-		var got string
-		done := false
-		for _, cl := range l.byBuf[b] {
-			cl.call("vii/doc", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}}, func(_ *editor.Context, res json.RawMessage, _ error) {
-				json.Unmarshal(res, &got)
-				done = true
-			})
-		}
-		wait(t, e, "vii/doc", func() bool { return done })
-		return got
-	}
+	waitServer(t, e, l, b)
 	edtest.Press(e, "Gobad<Esc>")
-	if got := serverDoc(); got != b.Text().String() {
+	if got := serverDoc(t, e, l, b); got != b.Text().String() {
 		t.Fatalf("server copy differs after a request (%d vs %d bytes)", len(got), b.Text().Size())
 	}
 	edtest.Press(e, "ggdd")
