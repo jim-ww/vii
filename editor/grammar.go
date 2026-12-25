@@ -21,7 +21,6 @@ type Pos struct {
 // Binding is something a key sequence can be bound to: *Motion,
 // *TextObject, *Operator or *Action.
 type Binding interface {
-	binding()
 	name() string
 }
 
@@ -76,11 +75,6 @@ type Action struct {
 	NoRepeat bool
 	Fn       func(c *Context, count int)
 }
-
-func (*Motion) binding()     {}
-func (*TextObject) binding() {}
-func (*Operator) binding()   {}
-func (*Action) binding()     {}
 
 func (m *Motion) name() string     { return m.Name }
 func (o *TextObject) name() string { return o.Name }
