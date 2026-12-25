@@ -4,11 +4,9 @@
 package autoreload
 
 import (
-	"context"
 	"time"
 
 	"github.com/jim-ww/vii/editor"
-	"github.com/jim-ww/vii/text"
 )
 
 // Config configures reloading.
@@ -38,23 +36,10 @@ func (cfg Config) Bundle() editor.Package {
 		if cfg.Interval > 0 {
 			var tick func(c *editor.Context)
 			tick = func(c *editor.Context) {
-				editor.Go(c, editor.TaskOptions{Name: "autoreload", Source: "autoreload", Key: "autoreload"},
-					func(ctx context.Context, _ text.Text) (struct{}, error) {
-						select {
-						case <-time.After(cfg.Interval):
-						case <-ctx.Done():
-						}
-						return struct{}{}, ctx.Err()
-					},
-					func(c *editor.Context, _ struct{}, err error) {
-						if err != nil {
-							return
-						}
-						Check(c, warned)
-						tick(c)
-					})
+				Check(c, warned)
+				c.Debounce("autoreload", cfg.Interval, tick)
 			}
-			tick(e.Context())
+			e.Context().Debounce("autoreload", cfg.Interval, tick)
 		}
 		return nil
 	})
