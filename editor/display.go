@@ -570,17 +570,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 	textW := r.W - gw
 	w.textW = textW
 	sels := w.Selections()
-	hl := sels
 	current := w == e.win
-	if current && e.mode == e.VisualLine {
-		hl = make([]Selection, len(sels))
-		for i, s := range sels {
-			hl[i] = Selection{lineStart(t, s.Start()), lineEnd(t, s.End())}
-		}
-	}
-	if current && e.blockwise() {
-		hl = w.blockHighlight(t)
-	}
 	head := sels[w.primary].Head
 	w.followCursor(e.ScrollOff)
 	b := w.buf
@@ -595,25 +585,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			w.top, w.topSeg, w.topRow = s.first, 0, 0
 		}
 	}
-	// Decorations for at most the part that can be visible: height lines
-	// or height segments from the top, whichever is shorter.
-	topStart, _ := t.LineStart(w.top)
-	visStart := topStart + w.topSeg*LongLine
-	var decs []Decoration
-	if folded {
-		decs = e.foldedDecorations(w, visStart, r.H)
-	} else {
-		visEnd, err := t.LineStart(w.top + int64(r.H) + 1)
-		if err != nil {
-			visEnd = t.Size()
-		}
-		visEnd = min(visEnd, visStart+int64(r.H+1)*LongLine)
-		if cur.line >= w.top && head >= visEnd {
-			// The cursor's long line runs past the lines counted.
-			visEnd = min(head+LongLine, t.Size())
-		}
-		decs = e.visibleDecorations(w, Range{visStart, visEnd})
-	}
+	decs := e.frameDecorations(w, folded, r.H, cur, head)
 	cursorLines := map[int64]bool{}
 	if current {
 		for _, s := range sels {
@@ -630,42 +602,8 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		primary = head
 	}
 	w.arena.reset()
-	p := layoutParams{t: t, decs: decs, sels: hl, primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker, words: e.WrapWords, breakIndent: e.BreakIndent}
-	type bounds struct{ ls, le int64 }
-	lines := make(map[int64]bounds, 2*r.H)
-	scratch := make([]byte, 4096)
-	// Line bounds with one index lookup per line: a line starts where
-	// the previous one's break ends.
-	lineBounds := func(line int64) (int64, int64, bool) {
-		if b, ok := lines[line]; ok {
-			return b.ls, b.le, true
-		}
-		var ls int64
-		if pb, ok := lines[line-1]; ok && pb.le < t.Size() {
-			ls = nextCluster(t, pb.le)
-		} else {
-			var err error
-			if ls, err = t.LineStart(line); err != nil {
-				return 0, 0, false
-			}
-		}
-		if line > 0 && ls >= t.Size() && byteAt(t, t.Size()-1) == '\n' {
-			return 0, 0, false // no line after a final newline
-		}
-		le, ok := shortLineEnd(t, ls, scratch)
-		if !ok {
-			le = t.Size()
-			if next, err := t.LineStart(line + 1); err == nil {
-				le = next - 1
-			}
-		}
-		if le > ls && le < t.Size() && byteAt(t, le-1) == '\r' {
-			le--
-		}
-		b := bounds{ls, le}
-		lines[line] = b
-		return b.ls, b.le, true
-	}
+	p := layoutParams{t: t, decs: decs, sels: e.highlights(w, t, sels), primary: primary, width: width, conceal: func(l int64) bool { return !cursorLines[l] }, arena: &w.arena, theme: &e.Theme, tabWidth: w.buf.TabWidth(), tabMark: e.TabMarker, words: e.WrapWords, breakIndent: e.BreakIndent}
+	lineBounds := (&lineIndex{t: t, lines: make(map[int64]byteSpan, 2*r.H), scratch: make([]byte, 4096)}).bounds
 	if e.Wrap {
 		p.extra = (r.H + 1) * textW
 	} else {
@@ -1082,4 +1020,86 @@ func columnPoint(t text.Text, start, end int64, target int, tabWidth int) resume
 		}
 	}
 	return resumePoint{end, col}
+}
+
+// highlights returns the ranges w draws selected: whole lines in visual
+// line mode, the block in visual block mode.
+func (e *Editor) highlights(w *Window, t text.Text, sels []Selection) []Selection {
+	switch {
+	case w != e.win:
+		return sels
+	case e.blockwise():
+		return w.blockHighlight(t)
+	case e.mode == e.VisualLine:
+		hl := make([]Selection, len(sels))
+		for i, s := range sels {
+			hl[i] = Selection{lineStart(t, s.Start()), lineEnd(t, s.End())}
+		}
+		return hl
+	}
+	return sels
+}
+
+// frameDecorations returns w's decorations for at most the part that can
+// be visible: height lines or height segments from the top, whichever is
+// shorter, and the cursor's line.
+func (e *Editor) frameDecorations(w *Window, folded bool, height int, cur unit, head int64) []Decoration {
+	t := w.buf.Text()
+	topStart, _ := t.LineStart(w.top)
+	visStart := topStart + w.topSeg*LongLine
+	if folded {
+		return e.foldedDecorations(w, visStart, height)
+	}
+	visEnd, err := t.LineStart(w.top + int64(height) + 1)
+	if err != nil {
+		visEnd = t.Size()
+	}
+	visEnd = min(visEnd, visStart+int64(height+1)*LongLine)
+	if cur.line >= w.top && head >= visEnd {
+		// The cursor's long line runs past the lines counted.
+		visEnd = min(head+LongLine, t.Size())
+	}
+	return e.visibleDecorations(w, Range{visStart, visEnd})
+}
+
+type byteSpan struct{ ls, le int64 }
+
+// lineIndex finds line bounds with one index lookup per line: a line
+// starts where the previous one's break ends.
+type lineIndex struct {
+	t       text.Text
+	lines   map[int64]byteSpan
+	scratch []byte
+}
+
+// bounds returns the start and end (before the line break) of line.
+func (li *lineIndex) bounds(line int64) (int64, int64, bool) {
+	t := li.t
+	if b, ok := li.lines[line]; ok {
+		return b.ls, b.le, true
+	}
+	var ls int64
+	if pb, ok := li.lines[line-1]; ok && pb.le < t.Size() {
+		ls = nextCluster(t, pb.le)
+	} else {
+		var err error
+		if ls, err = t.LineStart(line); err != nil {
+			return 0, 0, false
+		}
+	}
+	if line > 0 && ls >= t.Size() && byteAt(t, t.Size()-1) == '\n' {
+		return 0, 0, false // no line after a final newline
+	}
+	le, ok := shortLineEnd(t, ls, li.scratch)
+	if !ok {
+		le = t.Size()
+		if next, err := t.LineStart(line + 1); err == nil {
+			le = next - 1
+		}
+	}
+	if le > ls && le < t.Size() && byteAt(t, le-1) == '\r' {
+		le--
+	}
+	li.lines[line] = byteSpan{ls, le}
+	return ls, le, true
 }
