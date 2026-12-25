@@ -112,26 +112,41 @@ var brackets = map[byte]struct {
 func matchBracket(t text.Text, off int64) (int64, bool) {
 	b := byte(byteAt(t, off))
 	br, ok := brackets[b]
-	if !ok {
+	switch {
+	case !ok:
 		return off, false
+	case br.forward:
+		return unmatched(t, off, b, br.other, true)
 	}
-	return matchPair(t, off, b, br.other, br.forward)
+	return unmatched(t, off, br.other, b, false)
 }
 
-// matchPair returns the bracket other matching b at off, scanning
-// forward or backward with nesting.
-func matchPair(t text.Text, off int64, b, other byte, forward bool) (int64, bool) {
+// maxUnmatched bounds how far bracket matching looks.
+const maxUnmatched = 1 << 20
+
+// unmatched returns the first close bracket after off (forward) or open
+// bracket before it that isn't paired with one in between, within
+// maxUnmatched bytes. The byte at off doesn't count.
+func unmatched(t text.Text, off int64, open, close byte, forward bool) (int64, bool) {
+	want, nest, from, limit := close, open, off+1, off+maxUnmatched
+	if !forward {
+		want, nest, from, limit = open, close, off-1, off-maxUnmatched
+	}
 	depth := 0
 	found := int64(-1)
-	scan(t, off, forward, func(pos int64, x byte) bool {
-		switch x {
-		case b:
+	scan(t, from, forward, func(pos int64, b byte) bool {
+		if forward && pos > limit || !forward && pos < limit {
+			return false
+		}
+		switch b {
+		case nest:
 			depth++
-		case other:
-			if depth--; depth == 0 {
+		case want:
+			if depth == 0 {
 				found = pos
 				return false
 			}
+			depth--
 		}
 		return true
 	})
@@ -307,7 +322,7 @@ func bracketObject(open, close byte, around, ahead bool) *TextObject {
 				break
 			}
 		}
-		cl, ok := matchPair(t, o, open, close, true)
+		cl, ok := unmatched(t, o, open, close, true)
 		if !ok {
 			return Range{}, false
 		}
@@ -325,36 +340,33 @@ func bracketObject(open, close byte, around, ahead bool) *TextObject {
 	}}
 }
 
-// enclosingOpen returns the unmatched open bracket at or before off, or -1.
-// A cursor on a close bracket belongs to the pair it closes.
-// nextOpen returns the next open bracket after off with a match, within
-// a bounded distance.
+// nextOpen returns the first open bracket from off that has a match,
+// within maxUnmatched bytes, or -1.
 func nextOpen(t text.Text, off int64, open, close byte) int64 {
-	const limit = 1 << 20
-	end := min(t.Size(), off+limit)
-	buf := make([]byte, 0)
-	for at := off; at < end; {
-		n := min(int64(32<<10), end-at)
-		if int64(cap(buf)) < n {
-			buf = make([]byte, n)
-		}
-		b := buf[:n]
-		k, _ := t.ReadAt(b, at)
-		for i := 0; i < k; i++ {
-			if b[i] == open {
-				if _, ok := matchPair(t, at+int64(i), open, close, true); ok {
-					return at + int64(i)
-				}
+	var opens []int64
+	first := int64(-1)
+	scan(t, off, true, func(pos int64, b byte) bool {
+		switch {
+		case pos > off+maxUnmatched:
+			return false
+		case b == open:
+			opens = append(opens, pos)
+		case b == close && len(opens) > 0:
+			o := opens[len(opens)-1]
+			opens = opens[:len(opens)-1]
+			if first < 0 || o < first {
+				first = o
 			}
+			// Once none is left open, no earlier one can match.
+			return len(opens) > 0
 		}
-		at += int64(k)
-		if k == 0 {
-			break
-		}
-	}
-	return -1
+		return true
+	})
+	return first
 }
 
+// enclosingOpen returns the unmatched open bracket at or before off, or
+// -1. A cursor on a close bracket belongs to the pair it closes.
 func enclosingOpen(t text.Text, off int64, open, close byte) int64 {
 	if off < 0 {
 		return -1
@@ -363,27 +375,13 @@ func enclosingOpen(t text.Text, off int64, open, close byte) int64 {
 	case open:
 		return off
 	case close:
-		if m, ok := matchPair(t, off, close, open, false); ok {
-			return m
-		}
-		return -1
+	default:
+		off++ // the byte at off counts
 	}
-	depth := 0
-	found := int64(-1)
-	scan(t, off, false, func(pos int64, b byte) bool {
-		switch b {
-		case close:
-			depth++
-		case open:
-			if depth == 0 {
-				found = pos
-				return false
-			}
-			depth--
-		}
-		return true
-	})
-	return found
+	if m, ok := unmatched(t, off, open, close, false); ok {
+		return m
+	}
+	return -1
 }
 
 // paragraphObject selects the lines of the paragraph (or run of blank

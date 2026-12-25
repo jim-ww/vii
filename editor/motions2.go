@@ -76,88 +76,20 @@ func sectionMotion(name string, forward bool, open byte) *Motion {
 	}}
 }
 
-// maxUnmatched bounds how far [( and friends look.
-const maxUnmatched = 1 << 20
-
 // unmatchedMotion moves to the count'th enclosing open bracket before
 // the cursor ([( [{) or closing one after it (]) ]}).
 func unmatchedMotion(name string, open, close byte, forward bool) *Motion {
 	return &Motion{Name: name, Jump: true, Fn: func(c *Context, p Pos, n int) (Pos, bool) {
-		t := c.Text()
 		off := p.Off
 		for range max(n, 1) {
-			depth := 0
-			found := false
-			if forward {
-				for q := off + 1; q < min(t.Size(), p.Off+maxUnmatched); q++ {
-					switch byte(byteAt(t, q)) {
-					case open:
-						depth++
-					case close:
-						if depth == 0 {
-							off, found = q, true
-						}
-						depth--
-					}
-					if found {
-						break
-					}
-				}
-			} else {
-				for q := off - 1; q >= max(0, p.Off-maxUnmatched); q-- {
-					switch byte(byteAt(t, q)) {
-					case close:
-						depth++
-					case open:
-						if depth == 0 {
-							off, found = q, true
-						}
-						depth--
-					}
-					if found {
-						break
-					}
-				}
-			}
-			if !found {
+			q, ok := unmatched(c.Text(), off, open, close, forward)
+			if !ok {
 				break
 			}
+			off = q
 		}
 		return Pos{off, -1}, off != p.Off
 	}}
-}
-
-// unmatchedBrace returns the unmatched brace c ('{' backward, '}'
-// forward) from off, not counting the byte at off, within lim bytes of
-// from.
-func unmatchedBrace(t text.Text, off, from int64, c byte) (int64, bool) {
-	depth := 0
-	if c == '}' {
-		for q := off + 1; q < min(t.Size(), from+maxUnmatched); q++ {
-			switch byte(byteAt(t, q)) {
-			case '{':
-				depth++
-			case '}':
-				if depth == 0 {
-					return q, true
-				}
-				depth--
-			}
-		}
-		return 0, false
-	}
-	for q := off - 1; q >= max(0, from-maxUnmatched); q-- {
-		switch byte(byteAt(t, q)) {
-		case '}':
-			depth++
-		case '{':
-			if depth == 0 {
-				return q, true
-			}
-			depth--
-		}
-	}
-	return 0, false
 }
 
 // methodMotion moves to the count'th start (start) or end of a method
@@ -173,7 +105,7 @@ func methodMotion(name string, forward, start bool) *Motion {
 		// The outermost enclosing brace, and the one just inside it.
 		outer, inner := int64(-1), int64(-1)
 		for cur := p.Off; ; {
-			q, ok := unmatchedBrace(t, cur, p.Off, findc)
+			q, ok := unmatched(t, cur, '{', '}', forward)
 			if !ok {
 				break
 			}
@@ -209,7 +141,7 @@ func methodMotion(name string, forward, start bool) *Motion {
 				case outer < 0:
 					outer, pos = cur, cur
 				default:
-					q, ok := unmatchedBrace(t, cur, p.Off, findc)
+					q, ok := unmatched(t, cur, '{', '}', forward)
 					if !ok {
 						pos, n = -1, 0
 					} else {

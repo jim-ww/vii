@@ -72,6 +72,18 @@ func TestBracketObjectAhead(t *testing.T) {
 	if got := e.Window().Buffer().Text().String(); got != "x\nf(z) g(c)\n" {
 		t.Fatalf("ci( ahead: %q", got)
 	}
+	// An unmatched one is skipped; of nested ones, the outer.
+	for in, want := range map[string]string{
+		"|x ( (a) b\n":   "x ( (z) b\n",
+		"|x ((a) b) c\n": "x (z) c\n",
+		"|x ) (a)\n":     "x ) (z)\n",
+	} {
+		e := newEditor(t, in)
+		typeKeys(t, e, "ci(z<Esc>")
+		if got := e.Window().Buffer().Text().String(); got != want {
+			t.Fatalf("ci( ahead in %q: %q", in, got)
+		}
+	}
 	e = newEditor(t, "|x (a)\n")
 	typeKeys(t, e, "ya(")
 	if h := e.Window().Selections()[0].Head; h != 2 {
