@@ -44,7 +44,6 @@ type fences struct {
 	tables  map[int64]*table
 }
 
-// table is a pipe table; rows start with |.
 const (
 	fenceLine = 1 + iota
 	insideFence
@@ -58,6 +57,7 @@ func (f *fences) kind(line int64) uint8 {
 	return 0
 }
 
+// table is a pipe table; rows start with |.
 type table struct {
 	header, last int64  // the header line (the delimiter row follows) and the last row
 	widths       []int  // shown width of each column's widest cell; measured when first drawn
@@ -202,10 +202,8 @@ func scanFences(t text.Text, version uint64) *fences {
 			} else {
 				open = ""
 			}
-		} else if open != "" {
-			f.kinds = append(f.kinds, insideFence)
 		} else {
-			f.kinds = append(f.kinds, 0)
+			f.kinds = append(f.kinds, insideFence)
 		}
 		line++
 	}

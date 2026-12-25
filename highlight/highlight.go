@@ -292,21 +292,24 @@ func (h *highlighter) start(e *editor.Editor, b *editor.Buffer) {
 	}
 }
 
+// drop forgets a buffer's state, closing its session unless a task
+// still uses it.
+func (h *highlighter) drop(b *editor.Buffer) {
+	if st := h.states[b]; st != nil && st.session != nil && !st.running {
+		st.session.Close()
+	}
+	delete(h.states, b)
+}
+
 func (h *highlighter) event(c *editor.Context, ev editor.Event) {
 	switch ev := ev.(type) {
 	case editor.BufferOpened:
 		h.start(c.Editor(), ev.Buffer)
 	case editor.LanguageChanged:
-		if st := h.states[ev.Buffer]; st != nil && st.session != nil && !st.running {
-			st.session.Close()
-		}
-		delete(h.states, ev.Buffer)
+		h.drop(ev.Buffer)
 		h.start(c.Editor(), ev.Buffer)
 	case editor.BufferClosed:
-		if st := h.states[ev.Buffer]; st != nil && st.session != nil && !st.running {
-			st.session.Close()
-		}
-		delete(h.states, ev.Buffer)
+		h.drop(ev.Buffer)
 	case editor.BufferChanged:
 		st := h.states[ev.Buffer]
 		if st == nil {

@@ -343,8 +343,6 @@ func (l *LSP) event(ctx *editor.Context, ev editor.Event) {
 	}
 }
 
-// change sends a didChange: incremental for a single edit (typing),
-// the whole text otherwise.
 // incrementalChanges returns the edits as LSP content changes when they
 // can be expressed against the old text: one edit, or edits in strictly
 // descending order that don't overlap (multi-cursor typing), each of
@@ -379,6 +377,8 @@ func incrementalChanges(ev editor.BufferChanged, enc encoding) []map[string]any 
 // until typing pauses.
 const fullSyncHold = 64 << 10
 
+// change sends a didChange: incremental for a single edit (typing),
+// the whole text otherwise.
 func (l *LSP) change(c *client, ev editor.BufferChanged) {
 	d := c.docs[ev.Buffer]
 	if d == nil || c.dead != nil || c.syncKind == 0 { // 0: the server wants no changes
@@ -494,8 +494,6 @@ func firstLine(s string) string {
 	return s
 }
 
-// bufferFor returns the open buffer for a URI, opening the file if
-// needed (for edits and jumps into files not open yet).
 // textFor returns the text of uri for reading: an open buffer's, else
 // the file read from disk, without opening a buffer (previews, listings).
 func (l *LSP) textFor(uri string) (text.Text, error) {
@@ -536,6 +534,8 @@ func (l *LSP) openBuffer(uri string) *editor.Buffer {
 	return nil
 }
 
+// bufferFor returns the open buffer for a URI, opening the file if
+// needed (for edits and jumps into files not open yet).
 func (l *LSP) bufferFor(uri string) (*editor.Buffer, error) {
 	if b := l.openBuffer(uri); b != nil {
 		return b, nil

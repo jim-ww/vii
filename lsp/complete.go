@@ -174,8 +174,8 @@ func expandSnippet(s string) (string, int, int) {
 	var out strings.Builder
 	stops := map[int]int{}
 	ends := map[int]int{}
-	var parse func(s string, depth int) string
-	parse = func(s string, depth int) string {
+	var parse func(s string)
+	parse = func(s string) {
 		for i := 0; i < len(s); i++ {
 			ch := s[i]
 			switch {
@@ -207,7 +207,7 @@ func expandSnippet(s string) (string, int, int) {
 					rest := inner[j:]
 					switch {
 					case strings.HasPrefix(rest, ":"):
-						parse(rest[1:], depth+1)
+						parse(rest[1:])
 						if _, ok := ends[n]; !ok {
 							ends[n] = out.Len()
 						}
@@ -216,16 +216,15 @@ func expandSnippet(s string) (string, int, int) {
 						out.WriteString(opt)
 					}
 				} else if _, def, ok := strings.Cut(inner, ":"); ok {
-					parse(def, depth+1) // a variable with a default
+					parse(def) // a variable with a default
 				}
 				i = end
 			default:
 				out.WriteByte(ch)
 			}
 		}
-		return ""
 	}
-	parse(s, 0)
+	parse(s)
 	cursor, n := -1, 0
 	if p, ok := stops[1]; ok {
 		cursor = p
