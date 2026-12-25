@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
@@ -170,17 +171,20 @@ func (p *picker) open(c *editor.Context, path string, line, col int64) {
 }
 
 func (p *picker) files(c *editor.Context) {
-	root := p.root()
 	editor.Go(c, editor.TaskOptions{Name: "list files", Source: "pick", Key: "pick-files"},
-		func(ctx context.Context, _ text.Text) ([]string, error) { return p.listFiles(ctx, root) },
-		func(c *editor.Context, files []string, err error) {
-			if err != nil {
-				c.Message("files: %v", err)
-				return
-			}
+		func(ctx context.Context, _ text.Text) ([]editor.ListItem, error) {
+			root := p.root()
+			files, err := p.listFiles(ctx, root)
 			items := make([]editor.ListItem, len(files))
 			for i, f := range files {
 				items[i] = editor.ListItem{Text: f, Value: filepath.Join(root, f)}
+			}
+			return items, err
+		},
+		func(c *editor.Context, items []editor.ListItem, err error) {
+			if err != nil {
+				c.Message("files: %v", err)
+				return
 			}
 			c.Pick(&editor.Picker{
 				Title:   "files",
@@ -198,7 +202,7 @@ type match struct {
 
 // grepPicker runs ripgrep for each query.
 func (p *picker) grepPicker(c *editor.Context, title, query string, fixed bool) {
-	root := p.root()
+	root := sync.OnceValue(p.root) // found off the main loop
 	c.Pick(&editor.Picker{
 		Title: title,
 		Query: query,
@@ -206,6 +210,7 @@ func (p *picker) grepPicker(c *editor.Context, title, query string, fixed bool) 
 			if strings.TrimSpace(q) == "" {
 				return nil
 			}
+			root := root()
 			args := []string{"--vimgrep", "--smart-case", "--max-columns", "300", "--max-columns-preview"}
 			if fixed {
 				args = append(args, "--fixed-strings", "--word-regexp")
