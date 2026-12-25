@@ -49,10 +49,11 @@ func words(b []byte, base, skip int64, seen map[string]bool, out []string) []str
 	return out
 }
 
-// completeWords opens a menu of words starting with the one before the
-// cursor: the current buffer's nearest first (after the cursor first for
-// <C-n>, before it for <C-p>), then other buffers'.
-func completeWords(c *Context, backward bool) {
+// Words returns where the word before the cursor starts, and the words
+// of the open buffers but that one: the current buffer's nearest first
+// (after the cursor first, or before it if backward), then other
+// buffers'. The scan is bounded, for completion while typing.
+func Words(c *Context, backward bool) (int64, []string) {
 	e := c.e
 	t := c.Text()
 	head := c.Window().Selections()[c.Window().Primary()].Head
@@ -97,6 +98,15 @@ func completeWords(c *Context, backward bool) {
 		data, _ := bt.Bytes(0, min(bt.Size(), wordScanOther))
 		list = words(data, 0, -1, seen, list)
 	}
+	return start, list
+}
+
+// completeWords opens a menu of words starting with the one before the
+// cursor (Words).
+func completeWords(c *Context, backward bool) {
+	t := c.Text()
+	head := c.Window().Selections()[c.Window().Primary()].Head
+	start, list := Words(c, backward)
 	prefix, _ := t.Bytes(start, head-start)
 	var items []ListItem
 	for _, w := range list {
@@ -112,7 +122,7 @@ func completeWords(c *Context, backward bool) {
 		slices.Reverse(items)
 	}
 	c.ShowMenu(&Menu{Items: items, Start: start})
-	if backward && e.menu != nil && len(e.menu.matches) > 0 {
+	if e := c.e; backward && e.menu != nil && len(e.menu.matches) > 0 {
 		e.menu.sel = len(e.menu.matches) - 1
 	}
 }
