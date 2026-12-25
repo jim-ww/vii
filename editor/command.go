@@ -470,7 +470,10 @@ var (
 func keysCommand(c *Context) error {
 	var items []ListItem
 	e := c.e
-	for _, m := range []*Mode{e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode} {
+	for _, m := range e.modes() {
+		if m == e.VisualLine {
+			continue // the same as visual
+		}
 		for _, b := range m.Keys.Bindings() {
 			var keys string
 			if m == e.Normal {
@@ -1130,8 +1133,7 @@ func splitCommand(name string, dir Dir, empty bool) *Action {
 // FindBinding returns the binding named name (as :keys lists it): bound
 // in mode, else in any mode, else a command's action.
 func (e *Editor) FindBinding(mode *Mode, name string) (Binding, bool) {
-	modes := []*Mode{mode, e.Normal, e.Visual, e.Pending, e.Insert, e.Prompt, e.PickerMode}
-	for _, m := range modes {
+	for _, m := range append([]*Mode{mode}, e.modes()...) {
 		if m == nil {
 			continue
 		}

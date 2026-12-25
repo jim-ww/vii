@@ -54,3 +54,15 @@ func TestMapCommands(t *testing.T) {
 		t.Fatalf("<Nop>: %q", e.Message())
 	}
 }
+
+// TestCoreModesTagged: every core mode's bindings come from the core.
+func TestCoreModesTagged(t *testing.T) {
+	e := newEditor(t, "|a")
+	for _, m := range e.modes() {
+		for _, b := range m.Keys.Bindings() {
+			if b.Source != "core" {
+				t.Fatalf("%s %s: source %q", m.Name, b.Keys, b.Source)
+			}
+		}
+	}
+}

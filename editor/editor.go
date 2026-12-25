@@ -283,7 +283,7 @@ func New(b *Buffer) *Editor {
 	e.BreakIndent = true
 	e.DiagnosticStyle = DefaultDiagnosticStyle()
 	e.loop.init()
-	for _, m := range []*Mode{e.Normal, e.Insert, e.Pending, e.Visual, e.VisualLine, e.Prompt, e.PickerMode} {
+	for _, m := range e.modes() {
 		m.Keys.owner = e
 	}
 	e.MenuKeys.owner = e
@@ -346,6 +346,11 @@ func (e *Editor) AsDefault(fn func() error) error {
 // AddMode registers a mode created by a package, so its bindings are
 // tagged with their source.
 func (e *Editor) AddMode(m *Mode) { m.Keys.owner = e }
+
+// modes returns the core's modes.
+func (e *Editor) modes() []*Mode {
+	return []*Mode{e.Normal, e.Visual, e.VisualLine, e.Pending, e.Insert, e.Replace, e.Prompt, e.PickerMode}
+}
 
 // Window returns the current window.
 func (e *Editor) Window() *Window { return e.win }
