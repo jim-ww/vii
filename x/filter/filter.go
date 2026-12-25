@@ -66,7 +66,7 @@ func (cfg Config) Bundle() editor.Package {
 			return nil
 		})
 		e.SetWriteCommand(func(c *editor.Context, cmd string, r editor.Range) error {
-			cfg.write(c, cmd, r)
+			cfg.show(c, "w !"+cmd, cmd, &r)
 			return nil
 		})
 		// :|cmd filters each selection, or the range's lines, or the
@@ -78,22 +78,13 @@ func (cfg Config) Bundle() editor.Package {
 				return
 			}
 			var ranges []editor.Range
-			if c.FromVisual() {
+			switch r, ok := c.Lines(); {
+			case c.FromVisual():
 				ranges = c.TakeSelections()
-			} else {
-				t := c.Text()
-				first, last := int64(0), int64(-1)
-				if r, ok := c.Lines(); ok {
-					first, last = r.First, r.Last
-				}
-				start, _ := t.LineStart(first)
-				end := t.Size()
-				if last >= 0 {
-					if next, err := t.LineStart(last + 1); err == nil {
-						end = next
-					}
-				}
-				ranges = []editor.Range{{Start: start, End: end}}
+			case ok:
+				ranges = []editor.Range{lines(c.Text(), r)}
+			default:
+				ranges = []editor.Range{{Start: 0, End: c.Text().Size()}}
 			}
 			cfg.filter(c, ranges, cmd)
 		}}, "|"); err != nil {
@@ -115,18 +106,38 @@ func (cfg Config) Bundle() editor.Package {
 				return
 			}
 			if r, ok := c.Lines(); ok {
-				t := c.Text()
-				start, _ := t.LineStart(r.First)
-				end := t.Size()
-				if next, err := t.LineStart(r.Last + 1); err == nil {
-					end = next
-				}
-				cfg.filter(c, []editor.Range{{Start: start, End: end}}, cmd)
+				cfg.filter(c, []editor.Range{lines(c.Text(), r)}, cmd)
 				return
 			}
-			cfg.show(c, cmd)
+			cfg.show(c, "!"+cmd, cmd, nil)
 		}}, "!")
 	})
+}
+
+// lines returns the text of the lines in r, with the last line break.
+func lines(t text.Text, r editor.LineRange) editor.Range {
+	start, _ := t.LineStart(r.First)
+	end := t.Size()
+	if next, err := t.LineStart(r.Last + 1); err == nil {
+		end = next
+	}
+	return editor.Range{Start: start, End: end}
+}
+
+// combined runs cmd and returns what it printed to stdout and stderr.
+func (cfg Config) combined(ctx context.Context, cmd string, stdin []byte) ([]byte, error) {
+	x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
+	x.Stdin = bytes.NewReader(stdin)
+	return x.CombinedOutput()
+}
+
+// showOutput shows a command's output, and its error after it.
+func showOutput(c *editor.Context, title string, out []byte, err error) {
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if err != nil {
+		lines = append(lines, "", err.Error())
+	}
+	c.ShowInfo(&editor.Info{Lines: lines, Title: title})
 }
 
 func (cfg Config) run(ctx context.Context, cmd string, stdin []byte) ([]byte, error) {
@@ -193,42 +204,25 @@ func (cfg Config) filter(c *editor.Context, ranges []editor.Range, cmd string) {
 		})
 }
 
-// show runs a command and shows its output.
-func (cfg Config) show(c *editor.Context, cmd string) {
-	editor.Go(c, editor.TaskOptions{Name: "!" + cmd, Source: "filter", Timeout: cfg.Timeout},
-		func(ctx context.Context, _ text.Text) ([]byte, error) {
-			x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
-			return x.CombinedOutput()
-		},
-		func(c *editor.Context, out []byte, err error) {
-			lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-			if err != nil {
-				lines = append(lines, "", err.Error())
-			}
-			c.ShowInfo(&editor.Info{Lines: lines, Title: "!" + cmd})
-		})
-}
-
-// write runs a command with the text of r as its input and shows its
-// output (:w !cmd).
-func (cfg Config) write(c *editor.Context, cmd string, r editor.Range) {
-	editor.Go(c, editor.TaskOptions{Name: "w !" + cmd, Source: "filter", Buffer: c.Buffer(), Timeout: cfg.Timeout},
+// show runs a command, with the text of r as its input if not nil
+// (:w !cmd), and shows its output.
+func (cfg Config) show(c *editor.Context, title, cmd string, r *editor.Range) {
+	opts := editor.TaskOptions{Name: title, Source: "filter", Timeout: cfg.Timeout}
+	if r != nil {
+		opts.Buffer = c.Buffer()
+	}
+	editor.Go(c, opts,
 		func(ctx context.Context, t text.Text) ([]byte, error) {
-			in, err := t.Bytes(r.Start, r.End-r.Start)
-			if err != nil {
-				return nil, err
+			var in []byte
+			if r != nil {
+				var err error
+				if in, err = t.Bytes(r.Start, r.End-r.Start); err != nil {
+					return nil, err
+				}
 			}
-			x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
-			x.Stdin = bytes.NewReader(in)
-			return x.CombinedOutput()
+			return cfg.combined(ctx, cmd, in)
 		},
-		func(c *editor.Context, out []byte, err error) {
-			lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-			if err != nil {
-				lines = append(lines, "", err.Error())
-			}
-			c.ShowInfo(&editor.Info{Lines: lines, Title: "w !" + cmd})
-		})
+		func(c *editor.Context, out []byte, err error) { showOutput(c, title, out, err) })
 }
 
 // errorLine matches compiler and linter output: file:line[:col]: text.
@@ -240,10 +234,7 @@ func (cfg Config) make(c *editor.Context, args string, bang bool) {
 	cmd := strings.TrimSpace(cfg.Make + " " + args)
 	c.Message(":!%s", cmd)
 	editor.Go(c, editor.TaskOptions{Name: "make", Source: "filter", Key: "make", Timeout: cfg.Timeout},
-		func(ctx context.Context, _ text.Text) ([]byte, error) {
-			x := exec.CommandContext(ctx, cfg.Shell, "-c", cmd)
-			return x.CombinedOutput()
-		},
+		func(ctx context.Context, _ text.Text) ([]byte, error) { return cfg.combined(ctx, cmd, nil) },
 		func(c *editor.Context, out []byte, err error) {
 			var items []editor.ListItem
 			for _, l := range strings.Split(string(out), "\n") {
@@ -260,8 +251,7 @@ func (cfg Config) make(c *editor.Context, args string, bang bool) {
 			}
 			if len(items) == 0 {
 				if err != nil {
-					lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-					c.ShowInfo(&editor.Info{Lines: append(lines, "", err.Error()), Title: cmd})
+					showOutput(c, cmd, out, err)
 					return
 				}
 				c.Message("%s: done", cmd)
