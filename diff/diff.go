@@ -1,7 +1,19 @@
 // Package diff computes line differences with Myers' algorithm.
 package diff
 
-import "slices"
+import (
+	"bytes"
+	"slices"
+)
+
+// Split returns the lines of b with their line breaks.
+func Split(b []byte) []string {
+	var out []string
+	for l := range bytes.Lines(b) {
+		out = append(out, string(l))
+	}
+	return out
+}
 
 // Hunk is a run of changed lines: Old lines starting at OldStart were
 // replaced by New lines starting at NewStart (0-based). A pure insertion

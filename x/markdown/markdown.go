@@ -91,7 +91,7 @@ func (cfg Config) Bundle() editor.Package {
 		e.AddDecorator("markdown", func(c *editor.Context, w *editor.Window, vis editor.Range) []editor.Decoration {
 			b := w.Buffer()
 			l := b.Language()
-			if off || l == nil || !contains(cfg.Languages, l.Name) || b.Text().Size() > cfg.MaxSize {
+			if off || l == nil || !slices.Contains(cfg.Languages, l.Name) || b.Text().Size() > cfg.MaxSize {
 				return nil
 			}
 			f := cache[b]
@@ -107,15 +107,6 @@ func (cfg Config) Bundle() editor.Package {
 		})
 		return nil
 	})
-}
-
-func contains(xs []string, s string) bool {
-	for _, x := range xs {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // fence parses a fence line: up to three spaces, three or more backticks

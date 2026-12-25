@@ -130,17 +130,9 @@ func (g *gitPkg) load(c *editor.Context, b *editor.Buffer) {
 				b.ClearDecorations(Source)
 				return
 			}
-			g.states[b] = &state{base: lines(head)}
+			g.states[b] = &state{base: diff.Split(head)}
 			g.update(c, b)
 		})
-}
-
-func lines(b []byte) []string {
-	var out []string
-	for l := range bytes.Lines(b) {
-		out = append(out, string(l))
-	}
-	return out
 }
 
 // update diffs the buffer against HEAD in the background and sets signs.
@@ -156,7 +148,7 @@ func (g *gitPkg) update(c *editor.Context, b *editor.Buffer) {
 			if err != nil {
 				return nil, err
 			}
-			return diff.Lines(base, lines(src)), nil
+			return diff.Lines(base, diff.Split(src)), nil
 		},
 		func(c *editor.Context, hunks []diff.Hunk, err error) {
 			if err != nil || g.states[b] != st {

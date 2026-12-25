@@ -306,7 +306,7 @@ func (f *formatter) trim(b *editor.Buffer) {
 // Diff returns the changes turning old into new, line by line (Myers'
 // algorithm), as non-overlapping changes in ascending order.
 func Diff(old, new []byte) []editor.Change {
-	a, b := splitLines(old), splitLines(new)
+	a, b := diff.Split(old), diff.Split(new)
 	// Common prefix and suffix first: most formatting is local.
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
@@ -346,12 +346,4 @@ func Diff(old, new []byte) []editor.Change {
 		cs = append(cs, editor.Change{Off: offs[start], Del: offs[i] - offs[start], Ins: ins.Bytes()})
 	}
 	return cs
-}
-
-func splitLines(s []byte) []string {
-	var out []string
-	for line := range bytes.Lines(s) {
-		out = append(out, string(line))
-	}
-	return out
 }
