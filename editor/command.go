@@ -812,15 +812,11 @@ func timeTravel(c *Context, back bool) error {
 		return fmt.Errorf("invalid time: %s", arg)
 	}
 	b := c.Buffer()
-	b.Commit()
-	var edits []text.Edit
+	f := b.hist.Later
 	if back {
-		edits = b.hist.Earlier(d)
-	} else {
-		edits = b.hist.Later(d)
+		f = b.hist.Earlier
 	}
-	b.text = b.hist.Text()
-	b.changed(edits...)
+	b.move(func() ([]text.Edit, bool) { return f(d), true })
 	return nil
 }
 

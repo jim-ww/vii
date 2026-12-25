@@ -6,6 +6,8 @@ import (
 	"io"
 	"io/fs"
 	"strconv"
+
+	"github.com/jim-ww/vii/text"
 )
 
 // More ex commands: undo states, buffer wiping, help and the working
@@ -25,14 +27,9 @@ var (
 			return fmt.Errorf("invalid undo state: %s", arg)
 		}
 		b := c.Buffer()
-		b.Commit()
-		edits, ok := b.hist.Goto(n)
-		if !ok {
+		if _, ok := b.move(func() ([]text.Edit, bool) { return b.hist.Goto(n) }); !ok {
 			return fmt.Errorf("no undo state %d", n)
 		}
-		b.text = b.hist.Text()
-		b.changed(edits...)
-		c.e.clampCursors()
 		return nil
 	})
 	CmdRedo = cmd("redo", func(c *Context) error { ActionRedo.Fn(c, 1); return nil })

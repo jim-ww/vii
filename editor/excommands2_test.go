@@ -69,3 +69,23 @@ func TestQuickfixColumnInCharacter(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// TestUndoCommandsEmitChanges: :undo N, :earlier and :later tell
+// listeners (highlighting, language servers) about the new text.
+func TestUndoCommandsEmitChanges(t *testing.T) {
+	e := newEditor(t, "|abc")
+	changes := 0
+	e.Subscribe(func(_ *Context, ev Event) {
+		if _, ok := ev.(BufferChanged); ok {
+			changes++
+		}
+	})
+	typeKeys(t, e, "x")
+	for _, cmd := range []string{":undo 0<CR>", ":later 1h<CR>", ":earlier 1h<CR>"} {
+		n := changes
+		typeKeys(t, e, cmd)
+		if changes == n {
+			t.Fatalf("%s: no BufferChanged", cmd)
+		}
+	}
+}
