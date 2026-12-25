@@ -245,6 +245,14 @@ func eachMatch(t text.Text, re *pattern, from, to int64, fn func(Range) bool) er
 	return nil
 }
 
+// searchFunc returns searchForward or searchBackward.
+func searchFunc(forward bool) func(text.Text, *pattern, int64) (Range, bool, bool, error) {
+	if forward {
+		return searchForward
+	}
+	return searchBackward
+}
+
 // searchForward returns the first match starting after from, wrapping
 // around to the start of the text.
 func searchForward(t text.Text, re *pattern, from int64) (Range, bool, bool, error) {

@@ -962,6 +962,7 @@ func (e *Editor) playMacro(reg rune, count int) {
 		e.msg = err.Error()
 		return
 	}
+	var play func() bool // false stops
 	if reg == ':' {
 		// @: repeats the last command line.
 		line := string(r.Joined())
@@ -969,22 +970,24 @@ func (e *Editor) playMacro(reg rune, count int) {
 			e.msg = "no previous command line"
 			return
 		}
-		e.lastMacro = reg
-		e.reset()
-		e.macroDepth++
-		defer func() { e.macroDepth-- }()
-		e.failed = false
-		for range max(count, 1) {
-			if e.Execute(line); e.failed || e.tooDeep {
-				return
-			}
+		play = func() bool {
+			e.Execute(line)
+			return !e.failed && !e.tooDeep
 		}
-		return
-	}
-	keys, err := ParseKeys(string(r.Joined()))
-	if err != nil {
-		e.msg = err.Error()
-		return
+	} else {
+		keys, err := ParseKeys(string(r.Joined()))
+		if err != nil {
+			e.msg = err.Error()
+			return
+		}
+		play = func() bool {
+			for _, k := range keys {
+				if e.handleKey(k); e.failed {
+					return false
+				}
+			}
+			return true
+		}
 	}
 	e.lastMacro = reg
 	e.reset()
@@ -992,11 +995,8 @@ func (e *Editor) playMacro(reg rune, count int) {
 	defer func() { e.macroDepth-- }()
 	e.failed = false
 	for range max(count, 1) {
-		for _, k := range keys {
-			e.handleKey(k)
-			if e.failed {
-				return
-			}
+		if !play() {
+			return
 		}
 	}
 }

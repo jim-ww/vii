@@ -815,10 +815,7 @@ func searchMotion(name string, reverse bool) *Motion {
 			return p, false
 		}
 		forward := e.searchForward != reverse
-		search := searchForward
-		if !forward {
-			search = searchBackward
-		}
+		search := searchFunc(forward)
 		n := max(c.Count, 1)
 		off := p.Off
 		for range n {
@@ -849,23 +846,29 @@ var (
 	MotionSearchPrev = searchMotion("search-prev", true)
 )
 
-func searchPrompt(forward bool) *Action {
+// searchFor prompts for a pattern (the last one if empty) and calls
+// found with it once it is valid and set as the search.
+func searchFor(c *Context, forward bool, found func(c *Context)) {
 	prefix := "/"
 	if !forward {
 		prefix = "?"
 	}
+	c.Prompt(prefix, &c.e.searchHistory, func(c *Context, pattern string) {
+		if pattern == "" {
+			pattern = c.e.lastPattern
+		}
+		if _, err := c.e.compileSearch(pattern); err != nil {
+			c.Message("%v", err)
+			return
+		}
+		c.e.setSearch(pattern, forward)
+		found(c)
+	})
+}
+
+func searchPrompt(forward bool) *Action {
 	return &Action{Name: "search", NoRepeat: true, Fn: func(c *Context, _ int) {
-		c.Prompt(prefix, &c.e.searchHistory, func(c *Context, pattern string) {
-			if pattern == "" {
-				pattern = c.e.lastPattern
-			}
-			if _, err := c.e.compileSearch(pattern); err != nil {
-				c.Message("%v", err)
-				return
-			}
-			c.e.setSearch(pattern, forward)
-			c.e.move(c, MotionSearchNext)
-		})
+		searchFor(c, forward, func(c *Context) { c.e.move(c, MotionSearchNext) })
 		if c.e.IncSearch {
 			c.e.startIncSearch(forward)
 		}
@@ -905,10 +908,7 @@ func (e *Editor) startIncSearch(forward bool) {
 			return
 		}
 		st.pattern = text
-		search := searchForward
-		if !forward {
-			search = searchBackward
-		}
+		search := searchFunc(forward)
 		t := w.buf.Text()
 		r, ok, _, err := search(t, re, st.sels[w.Primary()].Head)
 		if err != nil || !ok {
@@ -932,24 +932,12 @@ func (e *Editor) startIncSearch(forward bool) {
 // operatorSearch is / or ? after an operator (d/foo): the operator
 // applies up to the match once the pattern is entered.
 func operatorSearch(forward bool) *Action {
-	prefix := "/"
-	if !forward {
-		prefix = "?"
-	}
 	return &Action{Name: "operator-search", Fn: func(c *Context, count int) {
 		op := c.Operator()
 		if op == nil {
 			return
 		}
-		c.Prompt(prefix, &c.e.searchHistory, func(c *Context, pattern string) {
-			if pattern == "" {
-				pattern = c.e.lastPattern
-			}
-			if _, err := c.e.compileSearch(pattern); err != nil {
-				c.Message("%v", err)
-				return
-			}
-			c.e.setSearch(pattern, forward)
+		searchFor(c, forward, func(c *Context) {
 			c.Count = count
 			c.Operate(op, MotionSearchNext)
 		})
