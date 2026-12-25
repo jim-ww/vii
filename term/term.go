@@ -148,6 +148,12 @@ func (r *runner) handle(ev tcell.Event) {
 // text run as normal mode commands would wreak havoc.
 const pasteBurst = 32
 
+// pasteGap is how long a pause ends a paste the terminal didn't bracket.
+// Terminals and tmux pass large pastes on in chunks; splitting one into
+// several pastes reorders text in normal mode, where each goes before
+// the cursor the previous one left on its last character.
+const pasteGap = 100 * time.Millisecond
+
 // handleBatch handles the events read together, turning a burst of
 // plain keys outside a bracketed paste into a paste. A key held down
 // while the editor was busy (one key repeated) stays keys.
@@ -184,7 +190,7 @@ func (r *runner) handleBatch(batch []tcell.Event, q <-chan tcell.Event) {
 						break more
 					}
 					text.WriteString(pasteText(ev.(*tcell.EventKey)))
-				case <-time.After(5 * time.Millisecond):
+				case <-time.After(pasteGap):
 					break more
 				}
 			}

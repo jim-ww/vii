@@ -3,6 +3,8 @@ package term
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/jim-ww/vii/editor"
@@ -42,4 +44,28 @@ func TestUnbracketedPaste(t *testing.T) {
 	if got := e2.Window().Buffer().Text().String(); got != strings.Repeat("x\n", 49) {
 		t.Fatalf("keys: %d bytes left", len(got))
 	}
+}
+
+// A paste arriving in chunks is one paste: separate ones would reorder
+// text in normal mode.
+func TestUnbracketedPasteChunks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := editor.New(editor.NewBuffer("", text.FromBytes(nil)))
+		r := &runner{e: e}
+		pasted := strings.Repeat("some pasted words\n", 8)
+		evs := keyEvents(pasted)
+		q := make(chan tcell.Event)
+		go func() {
+			for i, ev := range evs[64:] {
+				if i%32 == 0 {
+					time.Sleep(20 * time.Millisecond)
+				}
+				q <- ev
+			}
+		}()
+		r.handleBatch(evs[:64], q)
+		if got := e.Window().Buffer().Text().String(); got != pasted {
+			t.Fatalf("got %q", got)
+		}
+	})
 }
