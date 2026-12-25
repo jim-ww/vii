@@ -141,18 +141,9 @@ func (m *Keymap) Bind(keys string, b Binding) error {
 		return fmt.Errorf("bind %q: empty key sequence", keys)
 	}
 	src := m.source()
-	n := &m.root
-	for i, k := range seq {
-		if n.b != nil {
-			return fmt.Errorf("bind %q to %s (%s): %q is bound to %s (%s)", keys, b.name(), sourceName(src), formatKeys(seq[:i]), n.b.name(), sourceName(n.src))
-		}
-		if n.next == nil {
-			n.next = make(map[Key]*keyNode)
-		}
-		if n.next[k] == nil {
-			n.next[k] = &keyNode{}
-		}
-		n = n.next[k]
+	n, i := m.grow(seq)
+	if i < len(seq) {
+		return fmt.Errorf("bind %q to %s (%s): %q is bound to %s (%s)", keys, b.name(), sourceName(src), formatKeys(seq[:i]), n.b.name(), sourceName(n.src))
 	}
 	if len(n.next) > 0 {
 		return fmt.Errorf("bind %q to %s (%s): longer sequences start with it", keys, b.name(), sourceName(src))
@@ -237,13 +228,41 @@ func (m *Keymap) Unbind(keys string) {
 	}
 }
 
-// lookup returns the binding for seq, or whether seq is a prefix of one.
-func (m *Keymap) lookup(seq []Key) (b Binding, prefix bool) {
+// grow returns the node for seq, adding missing ones. If a prefix of seq
+// is bound, it returns that prefix's node and length instead.
+func (m *Keymap) grow(seq []Key) (*keyNode, int) {
+	n := &m.root
+	for i, k := range seq {
+		if n.b != nil {
+			return n, i
+		}
+		if n.next == nil {
+			n.next = make(map[Key]*keyNode)
+		}
+		if n.next[k] == nil {
+			n.next[k] = &keyNode{}
+		}
+		n = n.next[k]
+	}
+	return n, len(seq)
+}
+
+// node returns the node for seq, or nil.
+func (m *Keymap) node(seq []Key) *keyNode {
 	n := &m.root
 	for _, k := range seq {
 		if n = n.next[k]; n == nil {
-			return nil, false
+			return nil
 		}
+	}
+	return n
+}
+
+// lookup returns the binding for seq, or whether seq is a prefix of one.
+func (m *Keymap) lookup(seq []Key) (b Binding, prefix bool) {
+	n := m.node(seq)
+	if n == nil {
+		return nil, false
 	}
 	if n.src == mapSource && m.owner != nil && m.owner.noremap > 0 {
 		return n.shadow, n.shadow == nil && len(n.next) > 0 // a :noremap mapping replaying

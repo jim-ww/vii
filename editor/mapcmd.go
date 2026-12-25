@@ -22,18 +22,9 @@ func (m *Keymap) mapKeys(keys string, b Binding) error {
 	if len(seq) == 0 {
 		return fmt.Errorf("map: empty key sequence")
 	}
-	n := &m.root
-	for i, k := range seq {
-		if n.b != nil {
-			return fmt.Errorf("map %s: %s is bound to %s", keys, formatKeys(seq[:i]), n.b.name())
-		}
-		if n.next == nil {
-			n.next = make(map[Key]*keyNode)
-		}
-		if n.next[k] == nil {
-			n.next[k] = &keyNode{}
-		}
-		n = n.next[k]
+	n, i := m.grow(seq)
+	if i < len(seq) {
+		return fmt.Errorf("map %s: %s is bound to %s", keys, formatKeys(seq[:i]), n.b.name())
 	}
 	if len(n.next) > 0 {
 		return fmt.Errorf("map %s: longer sequences start with it", keys)
@@ -51,13 +42,8 @@ func (m *Keymap) unmapKeys(keys string) error {
 	if err != nil {
 		return err
 	}
-	n := &m.root
-	for _, k := range seq {
-		if n = n.next[k]; n == nil {
-			return fmt.Errorf("no mapping for %s", keys)
-		}
-	}
-	if n.src != mapSource {
+	n := m.node(seq)
+	if n == nil || n.src != mapSource {
 		return fmt.Errorf("no mapping for %s", keys)
 	}
 	if n.shadow != nil {
