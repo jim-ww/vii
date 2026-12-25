@@ -494,15 +494,14 @@ func opYank(c *Context, ranges []Range, linewise bool) {
 }
 
 // put inserts a register's content at every cursor, count times; after
-// the cursor (or below the line) unless before.
-// put puts a register's text after (or before) each cursor; with after,
-// the cursor goes just past the text (gp, gP).
-func put(c *Context, count int, before bool, after ...bool) {
+// the cursor (or below the line) unless before. With past, the cursor
+// goes just past the text (gp, gP).
+func put(c *Context, count int, before, past bool) {
 	r, err := c.GetRegister(c.Register())
 	if err != nil {
 		c.Message("clipboard: %v", err)
 	}
-	putRegister(c, r, err, count, before, len(after) > 0 && after[0])
+	putRegister(c, r, err, count, before, past)
 }
 
 func putRegister(c *Context, r Register, err error, count int, before, past bool) {
@@ -716,12 +715,12 @@ var (
 	ActionRedo    = historyAction("redo", (*Buffer).Redo, "already at newest change")
 	ActionBack    = historyAction("undo-back", (*Buffer).Back, "already at oldest change")
 	ActionForward = historyAction("undo-forward", (*Buffer).Forward, "already at newest change")
-	ActionPut     = action("put", func(c *Context, n int) { put(c, n, false) })
+	ActionPut     = action("put", func(c *Context, n int) { put(c, n, false, false) })
 	// ActionPutIndented and ActionPutIndentedBefore put lines with their
 	// indentation changed to the cursor line's (]p, [p).
 	ActionPutIndented       = action("put-indented", func(c *Context, n int) { putIndented(c, n, false) })
 	ActionPutIndentedBefore = action("put-indented-before", func(c *Context, n int) { putIndented(c, n, true) })
-	ActionPutBefore         = action("put-before", func(c *Context, n int) { put(c, n, true) })
+	ActionPutBefore         = action("put-before", func(c *Context, n int) { put(c, n, true, false) })
 	// ActionPutAfter and ActionPutBeforeAfter put and leave the cursor
 	// just past the text (gp, gP).
 	ActionPutAfter       = action("put-past", func(c *Context, n int) { put(c, n, false, true) })
@@ -874,8 +873,6 @@ var (
 	// (<C-e>, <C-y>).
 	ActionInsertBelowChar = action("insert-char-below", func(c *Context, _ int) { insertNearChar(c, 1) })
 	ActionInsertAboveChar = action("insert-char-above", func(c *Context, _ int) { insertNearChar(c, -1) })
-	// ActionInsertRegister inserts a register's content at each cursor
-	// (<C-r>x).
 	// ActionRedraw clears and redraws the screen (<C-l>), for a terminal
 	// that drew something differently than expected.
 	ActionRedraw = &Action{Name: "redraw", NoRepeat: true, Fn: func(c *Context, _ int) { c.e.redraw = true }}
@@ -884,6 +881,8 @@ var (
 	ActionInsertLiteral = &Action{Name: "insert-literal", Arg: true, Fn: func(c *Context, _ int) {
 		c.e.insertAtCursors([]byte(string(c.Arg())))
 	}}
+	// ActionInsertRegister inserts a register's content at each cursor
+	// (<C-r>x).
 	ActionInsertRegister = &Action{Name: "insert-register", Arg: true, Fn: func(c *Context, _ int) {
 		r, err := c.GetRegister(c.Arg())
 		if err != nil {

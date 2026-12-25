@@ -25,7 +25,7 @@ type LineRange struct {
 	First, Last int64
 }
 
-// cmdArgs is what a command invocation passes beyond the Context.
+// Cmd is what a command invocation passes beyond the Context.
 type Cmd struct {
 	args   string
 	bang   bool
@@ -194,8 +194,7 @@ func parseRange(c *Context, s string) (*LineRange, string, error) {
 	if first > last {
 		first, last = last, first
 	}
-	max := lastLine(t)
-	if first < 0 || last > max {
+	if first < 0 || last > lastLine(t) {
 		return nil, s, errors.New("invalid range")
 	}
 	return &LineRange{first, last}, s, nil
@@ -748,7 +747,7 @@ func substitute(c *Context) error {
 		if c.e.askKey != nil {
 			return errors.New("the c flag asks one match at a time; not with :g or :cdo")
 		}
-		confirmEdits(c, edits, string(rep))
+		confirmEdits(c, edits, rep)
 		return nil
 	}
 	pos := applyEdits(c, edits)

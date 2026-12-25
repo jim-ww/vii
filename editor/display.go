@@ -493,20 +493,18 @@ func (n LineNumbers) Draw(c *Context, w *Window, r GutterRow) Span {
 	if r.Cursor {
 		st = Or(n.Current, c.e.Theme.CurrentLineNumber)
 	}
-	if n.Relative && !r.Cursor {
-		num = r.Line - r.CursorLine
-		if num < 0 {
-			num = -num
-		}
+	format := "%*d "
+	switch {
+	case n.Relative && !r.Cursor:
+		lo, hi := min(r.Line, r.CursorLine), max(r.Line, r.CursorLine)
+		num = hi - lo
 		if b := w.Buffer(); b.hasClosedFolds() {
-			num = b.visibleCount(min(r.Line, r.CursorLine), max(r.Line, r.CursorLine)) - 1
+			num = b.visibleCount(lo, hi) - 1
 		}
-		return Span{Text: fmt.Sprintf("%*d ", width, num), Style: st}
+	case n.Relative:
+		format = "%-*d "
 	}
-	if n.Relative {
-		return Span{Text: fmt.Sprintf("%-*d ", width, num), Style: st}
-	}
-	return Span{Text: fmt.Sprintf("%*d ", width, num), Style: st}
+	return Span{Text: fmt.Sprintf(format, width, num), Style: st}
 }
 
 // Signs is a gutter column showing the highest-priority Sign decoration

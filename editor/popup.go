@@ -728,13 +728,12 @@ func splitWidth(s string, w int) (string, string) {
 	col, state := 0, -1
 	rest := s
 	for len(rest) > 0 {
-		c, r, cw, st := uniseg.FirstGraphemeClusterInString(rest, state)
+		_, r, cw, st := uniseg.FirstGraphemeClusterInString(rest, state)
 		if col+cw > w {
 			break
 		}
 		col += cw
 		rest, state = r, st
-		_ = c
 	}
 	return s[:len(s)-len(rest)], rest
 }

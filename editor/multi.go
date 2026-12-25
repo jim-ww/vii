@@ -12,7 +12,7 @@ import (
 // Multiple selections: keys to add and remove selections, and sam-style
 // structural regular expressions.
 
-// selectionsFromRanges turns half-open ranges into inclusive selections
+// selectRanges turns half-open ranges into inclusive selections
 // and enters visual mode.
 func (e *Editor) selectRanges(ranges []Range, primary int) {
 	t := e.win.buf.Text()
