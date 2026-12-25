@@ -386,7 +386,7 @@ const fullSyncHold = 64 << 10
 
 func (l *LSP) change(c *client, ev editor.BufferChanged) {
 	d := c.docs[ev.Buffer]
-	if d == nil || c.dead != nil {
+	if d == nil || c.dead != nil || c.syncKind == 0 { // 0: the server wants no changes
 		return
 	}
 	d.version++
