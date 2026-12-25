@@ -138,15 +138,15 @@ func (ms *Marks) place(id uint32, off int64) {
 		si = len(ms.chunks[ci].offs)
 	}
 	c := ms.chunks[ci]
-	c.offs = insertAt(c.offs, si, off-c.delta)
-	c.ids = insertAt(c.ids, si, id)
+	c.offs = slices.Insert(c.offs, si, off-c.delta)
+	c.ids = slices.Insert(c.ids, si, id)
 	ms.reslot(c, si)
 	if len(c.offs) > maxChunk {
 		half := len(c.offs) / 2
 		nc := &markChunk{delta: c.delta, offs: append([]int64(nil), c.offs[half:]...), ids: append([]uint32(nil), c.ids[half:]...)}
 		c.offs, c.ids = c.offs[:half:half], c.ids[:half:half]
 		ms.reslot(nc, 0)
-		ms.chunks = insertAt(ms.chunks, ci+1, nc)
+		ms.chunks = slices.Insert(ms.chunks, ci+1, nc)
 		ms.renumber(ci + 1)
 	}
 }
@@ -158,20 +158,12 @@ func (ms *Marks) renumber(i int) {
 	}
 }
 
-func insertAt[T any](s []T, i int, v T) []T {
-	var zero T
-	s = append(s, zero)
-	copy(s[i+1:], s[i:])
-	s[i] = v
-	return s
-}
-
 // unplace takes mark e out of its chunk, dropping or merging small
 // chunks.
 func (ms *Marks) unplace(e *markEntry) {
 	c, i := e.c, int(e.slot)
-	c.offs = append(c.offs[:i], c.offs[i+1:]...)
-	c.ids = append(c.ids[:i], c.ids[i+1:]...)
+	c.offs = slices.Delete(c.offs, i, i+1)
+	c.ids = slices.Delete(c.ids, i, i+1)
 	ms.reslot(c, i)
 	e.c = nil
 	if len(c.offs) > maxChunk/4 {
@@ -180,7 +172,7 @@ func (ms *Marks) unplace(e *markEntry) {
 	ci := c.idx
 	switch {
 	case len(c.offs) == 0:
-		ms.chunks = append(ms.chunks[:ci], ms.chunks[ci+1:]...)
+		ms.chunks = slices.Delete(ms.chunks, ci, ci+1)
 		ms.renumber(ci)
 	case ci+1 < len(ms.chunks) && len(c.offs)+len(ms.chunks[ci+1].offs) <= maxChunk:
 		// Merge the next chunk into this one.
@@ -191,27 +183,33 @@ func (ms *Marks) unplace(e *markEntry) {
 		}
 		c.ids = append(c.ids, n.ids...)
 		ms.reslot(c, from)
-		ms.chunks = append(ms.chunks[:ci+1], ms.chunks[ci+2:]...)
+		ms.chunks = slices.Delete(ms.chunks, ci+1, ci+2)
 		ms.renumber(ci + 1)
 	}
 }
 
 // Add registers a mark at off.
 func (ms *Marks) Add(off int64, g Gravity) Mark {
-	var i uint32
+	id, m := ms.newEntry(g)
+	ms.place(id, off)
+	return m
+}
+
+// newEntry takes an entry for a new mark, not placed yet.
+func (ms *Marks) newEntry(g Gravity) (uint32, Mark) {
+	var id uint32
 	if n := len(ms.free); n > 0 {
-		i = ms.free[n-1]
+		id = ms.free[n-1]
 		ms.free = ms.free[:n-1]
 	} else {
-		i = uint32(len(ms.entries))
+		id = uint32(len(ms.entries))
 		ms.entries = append(ms.entries, markEntry{})
 	}
-	e := &ms.entries[i]
+	e := &ms.entries[id]
 	e.gen++
 	e.g, e.used = g, true
 	ms.live++
-	ms.place(i, off)
-	return Mark(uint64(e.gen)<<32 | uint64(i))
+	return id, Mark(uint64(e.gen)<<32 | uint64(id))
 }
 
 // AddMany registers marks at offs (in any order) with gravity g, and
@@ -235,18 +233,7 @@ func (ms *Marks) AddMany(offs []int64, g Gravity) []Mark {
 	k := 0
 	add := func(i int) {
 		var id uint32
-		if n := len(ms.free); n > 0 {
-			id = ms.free[n-1]
-			ms.free = ms.free[:n-1]
-		} else {
-			id = uint32(len(ms.entries))
-			ms.entries = append(ms.entries, markEntry{})
-		}
-		e := &ms.entries[id]
-		e.gen++
-		e.g, e.used = g, true
-		ms.live++
-		out[i] = Mark(uint64(e.gen)<<32 | uint64(id))
+		id, out[i] = ms.newEntry(g)
 		ids, pos = append(ids, id), append(pos, offs[i])
 	}
 	for _, c := range ms.chunks {
@@ -307,15 +294,20 @@ func (ms *Marks) RemoveMany(marks []Mark) {
 	}
 	// Mostly empty chunks: pack them again.
 	if len(ms.chunks) > 4 && len(ms.chunks)*maxChunk/8 > ms.live {
-		ids := make([]uint32, 0, ms.live)
-		offs := make([]int64, 0, ms.live)
-		for _, c := range ms.chunks {
-			for j, id := range c.ids {
-				ids, offs = append(ids, id), append(offs, c.abs(j))
-			}
-		}
-		ms.rebuild(ids, offs)
+		ms.rebuild(ms.flat())
 	}
+}
+
+// flat returns the marks' ids and offsets in position order.
+func (ms *Marks) flat() ([]uint32, []int64) {
+	ids := make([]uint32, 0, ms.live)
+	offs := make([]int64, 0, ms.live)
+	for _, c := range ms.chunks {
+		for j, id := range c.ids {
+			ids, offs = append(ids, id), append(offs, c.abs(j))
+		}
+	}
+	return ids, offs
 }
 
 // Get returns the mark's position, or false if it was removed.
@@ -467,10 +459,8 @@ func asBatch(edits []Edit) ([]Edit, bool) {
 	}
 	switch {
 	case desc:
-		out := make([]Edit, len(edits))
-		for i, e := range edits {
-			out[len(edits)-1-i] = e
-		}
+		out := slices.Clone(edits)
+		slices.Reverse(out)
 		return out, true
 	case asc:
 		out := make([]Edit, len(edits))
@@ -533,13 +523,7 @@ func (ms *Marks) ApplyBatch(edits []Edit) {
 	if sorted {
 		return
 	}
-	ids := make([]uint32, 0, ms.live)
-	offs := make([]int64, 0, ms.live)
-	for _, c := range ms.chunks {
-		for i, id := range c.ids {
-			ids, offs = append(ids, id), append(offs, c.abs(i))
-		}
-	}
+	ids, offs := ms.flat()
 	idx := make([]int, len(ids))
 	for i := range idx {
 		idx[i] = i
