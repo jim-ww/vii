@@ -3,7 +3,6 @@ package editor
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -1329,7 +1328,7 @@ func (e *Editor) saveBuffer(b *Buffer, then func(c *Context, err error)) {
 		}
 	}
 	if e.FS == nil {
-		report(errors.New("no file access"))
+		report(ErrNoFS)
 		return
 	}
 	finished := false

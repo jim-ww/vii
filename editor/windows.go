@@ -234,7 +234,7 @@ func (e *Editor) OpenFile(path string) (*Buffer, error) {
 		return b, nil
 	}
 	if e.FS == nil {
-		return nil, errors.New("no file access")
+		return nil, ErrNoFS
 	}
 	b, err := OpenBuffer(e.FS, path)
 	if err != nil {
@@ -619,7 +619,7 @@ func (e *Editor) reload(b *Buffer, force bool) error {
 		return errUnsaved
 	}
 	if e.FS == nil {
-		return errors.New("no file access")
+		return ErrNoFS
 	}
 	nb, err := OpenBuffer(e.FS, b.Path)
 	if err != nil {

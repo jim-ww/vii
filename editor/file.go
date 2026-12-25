@@ -2,6 +2,7 @@ package editor
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"path/filepath"
@@ -18,6 +19,9 @@ type FS interface {
 	// Save replaces the file atomically with what write produces.
 	Save(path string, write func(io.Writer) error) error
 }
+
+// ErrNoFS is returned when the editor has no FS to reach files with.
+var ErrNoFS = errors.New("no file access")
 
 // ErrReadOnly is returned by FS.Save for a file the user may not write;
 // :w! saves anyway through a ForceFS.
@@ -138,6 +142,35 @@ func commonSuffix(a, b text.Text, pre int64) int64 {
 type File interface {
 	text.Source
 	Close() error
+}
+
+// readFile returns the content of the file at path.
+func readFile(fsys FS, path string) ([]byte, error) {
+	f, err := fsys.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.NewSectionReader(f, 0, f.Size()))
+}
+
+// CheckOverwrite fails if a file exists at path, unless the command has
+// a bang (:w! file).
+func (c *Context) CheckOverwrite(path string) error {
+	if c.e.FS == nil {
+		return ErrNoFS
+	}
+	f, err := c.e.FS.Open(path)
+	switch {
+	case err == nil:
+		f.Close()
+		if !c.Bang() {
+			return fmt.Errorf("%s exists (add ! to override)", path)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return nil
 }
 
 // OpenBuffer opens path as a buffer. A missing file gives an empty

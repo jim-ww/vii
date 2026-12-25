@@ -218,12 +218,8 @@ var cmdSaveAs = editor.NewCommand("saveas", func(c *editor.Context) error {
 		return errors.New("usage: saveas file")
 	}
 	path = e.ExpandHome(path)
-	if e.FS == nil {
-		return errors.New("no file access")
-	}
-	if f, err := e.FS.Open(path); err == nil && !c.Bang() {
-		f.Close()
-		return fmt.Errorf("%s exists (add ! to override)", path)
+	if err := c.CheckOverwrite(path); err != nil {
+		return err
 	}
 	b := c.Buffer()
 	old := b.Path

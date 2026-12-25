@@ -142,7 +142,7 @@ func search(c *editor.Context, done func(c *editor.Context, items []editor.ListI
 		return err
 	}
 	if e.FS == nil {
-		return fmt.Errorf("no file access")
+		return editor.ErrNoFS
 	}
 	for i, f := range files {
 		files[i] = e.ExpandHome(f)

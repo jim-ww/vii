@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"regexp"
 	"slices"
 	"strconv"
@@ -528,7 +527,7 @@ func (c *Context) writeTo(path string, after func(c *Context) error) error {
 		return nil
 	}
 	if c.e.FS == nil {
-		return errors.New("no file access")
+		return ErrNoFS
 	}
 	if b.Path == "" {
 		b.Path = path
@@ -536,9 +535,7 @@ func (c *Context) writeTo(path string, after func(c *Context) error) error {
 		c.Save(then)
 		return nil
 	}
-	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
-		return fmt.Errorf("%s exists (add ! to override)", path)
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := c.CheckOverwrite(path); err != nil {
 		return err
 	}
 	if err := b.WriteTo(c.e.FS, path); err != nil {
@@ -568,12 +565,7 @@ func (c *Context) writeLines(path string, lr LineRange) error {
 	if path == "" || path == b.Path {
 		return errors.New("can't write part of the buffer to its own file")
 	}
-	if c.e.FS == nil {
-		return errors.New("no file access")
-	}
-	if _, err := c.e.FS.Open(path); err == nil && !c.Bang() {
-		return fmt.Errorf("%s exists (add ! to override)", path)
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := c.CheckOverwrite(path); err != nil {
 		return err
 	}
 	t := b.Text()

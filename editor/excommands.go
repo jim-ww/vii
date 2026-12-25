@@ -367,19 +367,14 @@ var CmdRead = cmd("read", func(c *Context) error {
 		return fmt.Errorf("usage: r file")
 	}
 	if c.e.FS == nil {
-		return fmt.Errorf("no file access")
+		return ErrNoFS
 	}
 	path, err := c.e.FindFile(name, c.Buffer().Path)
 	if err != nil {
 		return err
 	}
-	f, err := c.e.FS.Open(path)
+	data, err := readFile(c.e.FS, path)
 	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data := make([]byte, f.Size())
-	if _, err := f.ReadAt(data, 0); err != nil && int64(len(data)) != f.Size() {
 		return err
 	}
 	return insertBelow(c, string(data))
@@ -462,16 +457,10 @@ func (c *Context) appendTo(path string, lr LineRange) error {
 		return fmt.Errorf("no file name")
 	}
 	if c.e.FS == nil {
-		return fmt.Errorf("no file access")
+		return ErrNoFS
 	}
-	var old []byte
-	if f, err := c.e.FS.Open(path); err == nil {
-		old, err = io.ReadAll(io.NewSectionReader(f, 0, f.Size()))
-		f.Close()
-		if err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	old, err := readFile(c.e.FS, path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	t := c.Text()
