@@ -15,54 +15,49 @@ let
   vii = self.lib.${pkgs.stdenv.hostPlatform.system};
   mod = "github.com/jim-ww/vii";
 
-  # A package spec: its import path (relative to the module) and Go
-  # package name, the expression for its default configuration (null for
-  # packages configured only by Bundle()), the tools it runs, and a
-  # description.
-  spec = path: name: base: tools: description: {
-    inherit
-      path
-      name
-      base
-      tools
-      description
-      ;
+  # A package spec: its import path (relative to the module), whether it
+  # has a configuration (Defaults(); else only Bundle()), the tools it runs
+  # and a description. The Go package name is the path's last element.
+  spec = path: configurable: tools: description: rec {
+    inherit path tools description;
+    name = baseNameOf path;
+    base = if configurable then "${name}.Defaults()" else null;
   };
 
   languages = with pkgs; {
-    go = spec "lang/golang" "golang" "golang.Defaults()" [
+    go = spec "lang/golang" true [
       go
       gopls
       golangci-lint
     ] "Go: gopls (gofumpt, organize imports, staticcheck, hints) and golangci-lint";
-    templ = spec "lang/templ" "templ" "templ.Defaults()" [ templ ] "templ: language server, templ fmt, templ generate on save";
-    typescript = spec "lang/typescript" "typescript" null [
+    templ = spec "lang/templ" true [ templ ] "templ: language server, templ fmt, templ generate on save";
+    typescript = spec "lang/typescript" false [
       typescript-language-server
       biome
     ] "TypeScript and JavaScript: typescript-language-server, biome";
-    svelte = spec "lang/svelte" "svelte" null [
+    svelte = spec "lang/svelte" false [
       svelte-language-server
       biome
     ] "Svelte: svelteserver, biome";
-    web = spec "lang/web" "web" null [
+    web = spec "lang/web" false [
       vscode-langservers-extracted
       biome
     ] "HTML, CSS and JSON: vscode language servers, biome";
-    tailwind = spec "lang/tailwind" "tailwind" "tailwind.Defaults()" [ tailwindcss-language-server ] "Tailwind CSS language server in projects using Tailwind";
-    nix = spec "lang/nix" "nix" "nix.Defaults()" [
+    tailwind = spec "lang/tailwind" true [ tailwindcss-language-server ] "Tailwind CSS language server in projects using Tailwind";
+    nix = spec "lang/nix" true [
       nil
       nixfmt
     ] "Nix: nil, nixfmt";
-    lua = spec "lang/lua" "lua" "lua.Defaults()" [
+    lua = spec "lang/lua" true [
       lua-language-server
       stylua
     ] "Lua: lua-language-server, stylua";
-    python = spec "lang/python" "python" "python.Defaults()" [
+    python = spec "lang/python" true [
       basedpyright
       ruff
     ] "Python: basedpyright, ruff";
-    sql = spec "lang/sql" "sql" "sql.Defaults()" [ sqls ] "SQL: sqls";
-    docker = spec "lang/docker" "docker" "docker.Defaults()" [
+    sql = spec "lang/sql" true [ sqls ] "SQL: sqls";
+    docker = spec "lang/docker" true [
       dockerfile-language-server
       docker-compose-language-service
     ] "Dockerfiles and compose files: their language servers";
@@ -76,48 +71,48 @@ let
   ];
 
   features = with pkgs; {
-    git = spec "git" "git" "git.Defaults()" [ git ] "git change signs, hunks and blame";
-    pick = spec "pick" "pick" "pick.Defaults()" [ ripgrep ] "file, grep, buffer and line pickers";
-    session = spec "session" "session" "session.Defaults()" [ ] "remembered cursor positions and recent files";
-    comment = spec "comment" "comment" "comment.Defaults()" [ ] "gc comment operator";
-    pairs = spec "pairs" "pairs" null [ ] "auto-closing brackets and quotes";
-    surround = spec "surround" "surround" null [ ] "ds, cs and visual S surround";
-    autoreload = spec "autoreload" "autoreload" "autoreload.Defaults()" [ ] "reloading files changed by other programs";
-    undofile = spec "undofile" "undofile" "undofile.Defaults()" [ ] "undo history kept across sessions";
-    editorconfig = spec "editorconfig" "editorconfig" null [ ] ".editorconfig indentation, tab and line widths, trailing whitespace and final newline";
-    fold = spec "fold" "fold" "fold.Defaults()" [ ] "folds (zf, zo, zc, zM, zR…) made by hand or found by indentation, language server or tree-sitter (settings.method, settings.level)";
-    loclist = spec "loclist" "loclist" null [ ] "a location list per window (]l, :lnext, :lopen…)";
-    arglist = spec "arglist" "arglist" null [ ] "the argument list (:args, :next, :argdo…)";
-    vimgrep = spec "vimgrep" "vimgrep" null [ ] ":vimgrep, and :lvimgrep with loclist";
-    keywordprg = spec "keywordprg" "keywordprg" "keywordprg.Defaults()" [ ] "K looks up the word under the cursor with man (settings.program)";
-    inspect = spec "inspect" "inspect" null [ ] "ga, :registers, :marks, :jumps, :undolist and :messages";
-    vimex = spec "vimex" "vimex" null [ ] ":mark, :delmarks, :put, :retab, :update, :saveas, :bufdo and :windo";
-    lineundo = spec "lineundo" "lineundo" null [ ] "U restores the line changed last";
-    reindent = spec "reindent" "reindent" null [ ] "the = operator, reindenting by bracket nesting";
-    changelist = spec "changelist" "changelist" null [ ] "g; and g, through the places changed, and :changes";
-    gotofile = spec "gotofile" "gotofile" null [ ] "gf and <C-w>f open the file under the cursor, gx opens it or a URL with xdg-open";
-    increment = spec "increment" "increment" null [ ] "<C-a> and <C-x> add to and subtract from numbers";
-    textformat = spec "textformat" "textformat" "textformat.Defaults()" [ ] "gq and gw, and breaking lines typed past textwidth (settings.width)";
+    git = spec "git" true [ git ] "git change signs, hunks and blame";
+    pick = spec "pick" true [ ripgrep ] "file, grep, buffer and line pickers";
+    session = spec "session" true [ ] "remembered cursor positions and recent files";
+    comment = spec "comment" true [ ] "gc comment operator";
+    pairs = spec "pairs" false [ ] "auto-closing brackets and quotes";
+    surround = spec "surround" false [ ] "ds, cs and visual S surround";
+    autoreload = spec "autoreload" true [ ] "reloading files changed by other programs";
+    undofile = spec "undofile" true [ ] "undo history kept across sessions";
+    editorconfig = spec "editorconfig" false [ ] ".editorconfig indentation, tab and line widths, trailing whitespace and final newline";
+    fold = spec "fold" true [ ] "folds (zf, zo, zc, zM, zR…) made by hand or found by indentation, language server or tree-sitter (settings.method, settings.level)";
+    loclist = spec "loclist" false [ ] "a location list per window (]l, :lnext, :lopen…)";
+    arglist = spec "arglist" false [ ] "the argument list (:args, :next, :argdo…)";
+    vimgrep = spec "vimgrep" false [ ] ":vimgrep, and :lvimgrep with loclist";
+    keywordprg = spec "keywordprg" true [ ] "K looks up the word under the cursor with man (settings.program)";
+    inspect = spec "inspect" false [ ] "ga, :registers, :marks, :jumps, :undolist and :messages";
+    vimex = spec "vimex" false [ ] ":mark, :delmarks, :put, :retab, :update, :saveas, :bufdo and :windo";
+    lineundo = spec "lineundo" false [ ] "U restores the line changed last";
+    reindent = spec "reindent" false [ ] "the = operator, reindenting by bracket nesting";
+    changelist = spec "changelist" false [ ] "g; and g, through the places changed, and :changes";
+    gotofile = spec "gotofile" false [ ] "gf and <C-w>f open the file under the cursor, gx opens it or a URL with xdg-open";
+    increment = spec "increment" false [ ] "<C-a> and <C-x> add to and subtract from numbers";
+    textformat = spec "textformat" true [ ] "gq and gw, and breaking lines typed past textwidth (settings.width)";
   };
 
   extras = {
-    yankflash = spec "x/yankflash" "yankflash" "yankflash.Defaults()" [ ] "flash yanked text";
-    cursorline = spec "x/cursorline" "cursorline" "cursorline.Defaults()" [ ] "highlight the cursor line";
-    trailing = spec "x/trailing" "trailing" "trailing.Defaults()" [ ] "mark trailing whitespace";
-    ruler = spec "x/ruler" "ruler" "ruler.Defaults()" [ ] "highlight text past a column";
-    lspstatus = spec "x/lspstatus" "lspstatus" null [ ] "language servers in the status line";
-    statusline = spec "x/statusline" "statusline" "statusline.Defaults()" [ ] "a status line with servers, diagnostic counts and position";
-    readline = spec "x/readline" "readline" null [ ] "readline word keys in insert mode";
-    run = spec "x/run" "run" "run.Defaults()" [ ] "keys running interactive programs (shell, file manager)";
-    delve = spec "x/delve" "delve" "delve.Defaults()" [
+    yankflash = spec "x/yankflash" true [ ] "flash yanked text";
+    cursorline = spec "x/cursorline" true [ ] "highlight the cursor line";
+    trailing = spec "x/trailing" true [ ] "mark trailing whitespace";
+    ruler = spec "x/ruler" true [ ] "highlight text past a column";
+    lspstatus = spec "x/lspstatus" false [ ] "language servers in the status line";
+    statusline = spec "x/statusline" true [ ] "a status line with servers, diagnostic counts and position";
+    readline = spec "x/readline" false [ ] "readline word keys in insert mode";
+    run = spec "x/run" true [ ] "keys running interactive programs (shell, file manager)";
+    delve = spec "x/delve" true [
       pkgs.delve
       pkgs.go
     ] "Go breakpoints, delve and go test keys";
-    markdown = spec "x/markdown" "markdown" "markdown.Defaults()" [ ] "markdown rendered in place";
-    filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "shell commands: !motion, :range!cmd, :!cmd, :|cmd, :r !cmd, :w !cmd, :make";
-    tabs = spec "x/tabs" "tabs" "tabs.Defaults()" [ ] "tab pages (:tabnew, gt, gT)";
-    wordcomplete = spec "x/wordcomplete" "wordcomplete" "wordcomplete.Defaults()" [ ] "words from the open buffers in the completion menu while typing";
-    pathcomplete = spec "x/pathcomplete" "pathcomplete" "pathcomplete.Defaults()" [ ] "file paths in the completion menu while typing (after a /)";
+    markdown = spec "x/markdown" true [ ] "markdown rendered in place";
+    filter = spec "x/filter" true [ ] "shell commands: !motion, :range!cmd, :!cmd, :|cmd, :r !cmd, :w !cmd, :make";
+    tabs = spec "x/tabs" true [ ] "tab pages (:tabnew, gt, gT)";
+    wordcomplete = spec "x/wordcomplete" true [ ] "words from the open buffers in the completion menu while typing";
+    pathcomplete = spec "x/pathcomplete" true [ ] "file paths in the completion menu while typing (after a /)";
   };
 
   settingsType = lib.types.attrsOf lib.types.anything;
@@ -200,7 +195,7 @@ let
   goString = builtins.toJSON;
 
   biomeExpr =
-    name: conf:
+    conf:
     if conf == null then
       "biome.Defaults()"
     else
@@ -209,9 +204,9 @@ let
   baseExpr =
     name: s: c:
     if name == "web" then
-      "web.With(${biomeExpr name c.biome}, ${biomeExpr name c.htmlBiome})"
+      "web.With(${biomeExpr c.biome}, ${biomeExpr c.htmlBiome})"
     else if builtins.elem name biomeLanguages then
-      "${s.name}.With(${biomeExpr name c.biome})"
+      "${s.name}.With(${biomeExpr c.biome})"
     else
       s.base;
 
@@ -225,8 +220,20 @@ let
       "app.Configure(${base}, ${goString (builtins.toJSON settings)}).Bundle()";
 
   enabledLanguages = lib.filterAttrs (n: _: cfg.languages.${n}.enable) languages;
-  enabledFeatures = lib.filterAttrs (n: _: cfg.${n}.enable) features;
-  enabledExtras = lib.filterAttrs (n: _: cfg.extras.${n}.enable) extras;
+
+  # The enabled packages of a group, with their key and options.
+  enabledIn =
+    specs: conf:
+    lib.mapAttrsToList (
+      key: s:
+      s
+      // {
+        inherit key;
+        conf = conf.${key};
+      }
+    ) (lib.filterAttrs (n: _: conf.${n}.enable) specs);
+  enabled =
+    enabledIn languages cfg.languages ++ enabledIn features cfg ++ enabledIn extras cfg.extras;
 
   # Entries: import paths and package expressions, in installation order.
   entries = [
@@ -271,18 +278,10 @@ let
       imports = [ "highlight/treesitter" ];
       expr = "treesitter.Folds()";
     }
-    ++ lib.mapAttrsToList (n: s: {
-      imports = [ s.path ] ++ lib.optional (builtins.elem n biomeLanguages) "lang/biome";
-      expr = bundleExpr (baseExpr n s cfg.languages.${n}) (cfg.languages.${n}.settings or { }) s.name;
-    }) enabledLanguages
-    ++ lib.mapAttrsToList (n: s: {
-      imports = [ s.path ];
-      expr = bundleExpr s.base (cfg.${n}.settings or { }) s.name;
-    }) enabledFeatures
-    ++ lib.mapAttrsToList (n: s: {
-      imports = [ s.path ];
-      expr = bundleExpr s.base (cfg.extras.${n}.settings or { }) s.name;
-    }) enabledExtras
+    ++ map (s: {
+      imports = [ s.path ] ++ lib.optional (builtins.elem s.key biomeLanguages) "lang/biome";
+      expr = bundleExpr (baseExpr s.key s s.conf) (s.conf.settings or { }) s.name;
+    }) enabled
     ++ lib.optional (cfg.keys != { }) {
       imports = [ "keys" ];
       expr = bundleExpr "keys.Config{}" cfg.keys "keys";
@@ -311,9 +310,7 @@ let
 
   tools =
     lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.wl-clipboard
-    ++ lib.concatMap (n: cfg.languages.${n}.tools) (builtins.attrNames enabledLanguages)
-    ++ lib.concatMap (n: cfg.${n}.tools) (builtins.attrNames enabledFeatures)
-    ++ lib.concatMap (n: cfg.extras.${n}.tools) (builtins.attrNames enabledExtras)
+    ++ lib.concatMap (s: s.conf.tools) enabled
     ++ cfg.extraPackages;
 
   editor = vii.build {
