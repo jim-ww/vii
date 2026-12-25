@@ -5,7 +5,6 @@ package wordcomplete
 
 import (
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/jim-ww/vii/editor"
@@ -37,11 +36,11 @@ func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("wordcomplete", func(e *editor.Editor) error {
 		e.Subscribe(func(c *editor.Context, ev editor.Event) {
 			ch, ok := ev.(editor.BufferChanged)
-			if !ok || ch.Buffer != c.Buffer() || !c.InInsert() || len(ch.Edits) != 1 || ch.Edits[0].Ins != 1 || ch.Edits[0].Del != 0 {
+			if !ok {
 				return
 			}
-			typed, _ := ch.New.Bytes(ch.Edits[0].Off, 1)
-			if r := rune(typed[0]); r < utf8.RuneSelf && r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			typed, ok := ch.Typed(c)
+			if !ok || typed < utf8.RuneSelf && !editor.IsWordRune(rune(typed)) {
 				return
 			}
 			if c.MenuShows(Source) || c.MenuShows("") {

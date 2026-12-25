@@ -41,11 +41,11 @@ func (cfg Config) Bundle() editor.Package {
 	return editor.PackageFunc("pathcomplete", func(e *editor.Editor) error {
 		e.Subscribe(func(c *editor.Context, ev editor.Event) {
 			ch, ok := ev.(editor.BufferChanged)
-			if !ok || ch.Buffer != c.Buffer() || !c.InInsert() || len(ch.Edits) != 1 || ch.Edits[0].Ins != 1 || ch.Edits[0].Del != 0 {
+			if !ok {
 				return
 			}
-			typed, _ := ch.New.Bytes(ch.Edits[0].Off, 1)
-			if typed[0] != '/' && c.MenuShows(Source) {
+			typed, ok := ch.Typed(c)
+			if !ok || typed != '/' && c.MenuShows(Source) {
 				return // the open menu filters as you type
 			}
 			b := ch.Buffer

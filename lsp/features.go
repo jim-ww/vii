@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/keywordprg"
@@ -542,10 +543,10 @@ func (l *LSP) changed(ctx *editor.Context, ev editor.BufferChanged) {
 	if l.hints {
 		ctx.Debounce("lsp-hints", 300*time.Millisecond, func(c *editor.Context) { l.requestHints(b) })
 	}
-	if !l.cfg.AutoComplete || b != ctx.Buffer() || !ctx.InInsert() || len(ev.Edits) != 1 || ev.Edits[0].Ins != 1 || ev.Edits[0].Del != 0 {
+	typed, ok := ev.Typed(ctx)
+	if !l.cfg.AutoComplete || !ok {
 		return
 	}
-	typed, _ := ev.New.Bytes(ev.Edits[0].Off, 1)
 	ch := string(typed)
 	for _, cl := range l.byBuf[b] {
 		if slices.Contains(cl.caps.signatureTriggers(), ch) {
@@ -563,7 +564,7 @@ func (l *LSP) changed(ctx *editor.Context, ev editor.BufferChanged) {
 			trigger = true
 		}
 	}
-	word := len(ch) == 1 && (ch[0] == '_' || ch[0] >= 'a' && ch[0] <= 'z' || ch[0] >= 'A' && ch[0] <= 'Z' || ch[0] >= '0' && ch[0] <= '9')
+	word := typed < utf8.RuneSelf && editor.IsWordRune(rune(typed))
 	if !trigger && !word {
 		return
 	}

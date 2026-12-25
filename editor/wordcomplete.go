@@ -3,7 +3,6 @@ package editor
 import (
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -18,8 +17,6 @@ const (
 	wordMax       = 5000
 )
 
-func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
-
 // words appends the words of b to out, in order, skipping seen ones and
 // the word at skip.
 func words(b []byte, base, skip int64, seen map[string]bool, out []string) []string {
@@ -29,7 +26,7 @@ func words(b []byte, base, skip int64, seen map[string]bool, out []string) []str
 		if i < len(b) {
 			r, n = utf8.DecodeRune(b[i:])
 		}
-		if i < len(b) && isWordRune(r) {
+		if i < len(b) && IsWordRune(r) {
 			if start < 0 {
 				start = i
 			}
@@ -60,7 +57,7 @@ func Words(c *Context, backward bool) (int64, []string) {
 	start := head
 	for start > 0 {
 		r, n := lastRune(t, start)
-		if !isWordRune(r) {
+		if !IsWordRune(r) {
 			break
 		}
 		start -= int64(n)

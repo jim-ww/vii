@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jim-ww/vii/text"
 )
@@ -215,6 +216,22 @@ type BufferChanged struct {
 }
 
 func (BufferChanged) editorEvent() {}
+
+// Typed returns the byte inserted when the change is one byte typed in
+// insert mode into the current buffer (completion triggers).
+func (ev BufferChanged) Typed(c *Context) (byte, bool) {
+	if ev.Buffer != c.Buffer() || !c.InInsert() || len(ev.Edits) != 1 || ev.Edits[0].Ins != 1 || ev.Edits[0].Del != 0 {
+		return 0, false
+	}
+	b, err := ev.New.Bytes(ev.Edits[0].Off, 1)
+	if err != nil || len(b) == 0 {
+		return 0, false
+	}
+	return b[0], true
+}
+
+// IsWordRune reports whether r is part of a word: a letter, digit or _.
+func IsWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // BufferCommitted is emitted when a buffer's changes become an undo
 // state (after a command, an insert session…), with their edits in
