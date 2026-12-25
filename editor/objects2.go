@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/jim-ww/vii/text"
@@ -255,8 +256,8 @@ func scanTags(b []byte, base int64) []tag {
 		if b[i] != '<' {
 			continue
 		}
-		if strings.HasPrefix(string(b[i:min(i+4, len(b))]), "<!--") {
-			if end := strings.Index(string(b[i:]), "-->"); end >= 0 {
+		if bytes.HasPrefix(b[i:], []byte("<!--")) {
+			if end := bytes.Index(b[i:], []byte("-->")); end >= 0 {
 				i += end + 2
 				continue
 			}
