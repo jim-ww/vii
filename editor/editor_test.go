@@ -60,6 +60,30 @@ func typeKeys(t *testing.T, e *Editor, keys string) {
 	}
 }
 
+// checkText types keys in state in, checks the text is want and
+// returns the editor.
+func checkText(t *testing.T, in, keys, want string) *Editor {
+	t.Helper()
+	e := newEditor(t, in)
+	typeKeys(t, e, keys)
+	if got := e.Window().Buffer().Text().String(); got != want {
+		t.Errorf("%q + %s = %q, want %q (%s)", in, keys, got, want, e.Message())
+	}
+	return e
+}
+
+// checkState types keys in state in, checks the state is want and
+// returns the editor.
+func checkState(t *testing.T, in, keys, want string) *Editor {
+	t.Helper()
+	e := newEditor(t, in)
+	typeKeys(t, e, keys)
+	if got := formatState(e); got != want {
+		t.Errorf("%q + %s = %q, want %q (%s)", in, keys, got, want, e.Message())
+	}
+	return e
+}
+
 func TestEditing(t *testing.T) {
 	tests := []struct {
 		name, in, keys, want string
@@ -140,11 +164,7 @@ func TestEditing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-			}
+			e := checkState(t, tt.in, tt.keys, tt.want)
 			if e.Mode() != e.Normal {
 				t.Errorf("mode %s, want NORMAL", e.Mode().Name)
 			}

@@ -46,11 +46,7 @@ func TestCommandLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q (msg %q)", tt.in, tt.keys, got, tt.want, e.Message())
-			}
+			e := checkState(t, tt.in, tt.keys, tt.want)
 			if e.Mode() != e.Normal {
 				t.Errorf("mode %s, want NORMAL", e.Mode().Name)
 			}
@@ -183,11 +179,7 @@ func TestSortCommand(t *testing.T) {
 		{"|b\nA\na\nB\n", ":sort iu<CR>", "A\nb\n"},
 		{"|z\nc\nb\na\n", ":2,3sort<CR>", "z\nb\nc\na\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q", tt.in, tt.cmd, got, tt.want)
-		}
+		checkText(t, tt.in, tt.cmd, tt.want)
 	}
 }
 
@@ -200,11 +192,7 @@ func TestMoveCopyLines(t *testing.T) {
 		{"a\n|b\nc\n", ":t.<CR>", "a\nb\nb\nc\n"},
 		{"|a\nb\nc", ":m$<CR>", "b\nc\na"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
-		}
+		checkText(t, tt.in, tt.cmd, tt.want)
 	}
 }
 
@@ -226,11 +214,7 @@ func TestGlobalEx(t *testing.T) {
 		{"|a\na\nb\n", ":g/a/norm dd<CR>", "b\n"},
 		{"|a\nb\na\n", ":g/a/d<CR>", "b\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
-		}
+		e := checkText(t, tt.in, tt.cmd, tt.want)
 		typeKeys(t, e, "u")
 		if got := e.Window().Buffer().Text().String(); got != strings.ReplaceAll(tt.in, "|", "") {
 			t.Errorf("%s: undo gave %q", tt.cmd, got)
@@ -285,11 +269,7 @@ func TestRangeSemicolonAndOffsets(t *testing.T) {
 		{"a\n|b\nc\nd\n", ":.,+1d<CR>", "a\nd\n"},
 		{"a\nb\n|c\nd\n", ":-1d<CR>", "a\nc\nd\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
-		}
+		checkText(t, tt.in, tt.cmd, tt.want)
 	}
 }
 
@@ -443,11 +423,7 @@ func TestMoveLastLineWithoutBreak(t *testing.T) {
 		{"|a\r\nb\r\nc", ":$t0<CR>", "c\r\na\r\nb\r\nc"},
 		{"|a\r\nb\r\nc", ":1t$<CR>", "a\r\nb\r\nc\r\na"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q", tt.in, tt.cmd, got, tt.want)
-		}
+		checkText(t, tt.in, tt.cmd, tt.want)
 	}
 }
 
@@ -499,11 +475,7 @@ func TestSubstituteRepeat(t *testing.T) {
 		{"|a a\na a\n", ":s/a/b/g<CR>g&", "b b\nb b\n"},
 		{"|x/y\nx/y\n", ":s#/#-#<CR>j&", "x-y\nx-y\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.keys, got, tt.want, e.Message())
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 	e := newEditor(t, "|a\n")
 	typeKeys(t, e, ":s<CR>")
@@ -522,11 +494,7 @@ func TestSubstituteCase(t *testing.T) {
 		{"|x\n", `:s/x/\uä/<CR>`, "Ä\n"},
 		{"|ab\n", `:s/ab/\L\uAB/<CR>`, "Ab\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.cmd)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.cmd, got, tt.want, e.Message())
-		}
+		checkText(t, tt.in, tt.cmd, tt.want)
 	}
 }
 
@@ -538,10 +506,6 @@ func TestDeleteYankArguments(t *testing.T) {
 		{"|a\nb\nc\nd\n", ":1,2d x 2<CR>gg\"xP", "b\nc\na\nd\n"},
 		{"|a\nb\n", ":y q 2<CR>G\"qp", "a\nb\na\nb\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q (%s)", tt.in, tt.keys, got, tt.want, e.Message())
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 }

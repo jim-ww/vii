@@ -41,11 +41,7 @@ func TestSmallEdits(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-			}
+			checkState(t, tt.in, tt.keys, tt.want)
 		})
 	}
 }
@@ -180,11 +176,7 @@ func TestExclusiveMotionAtLineStart(t *testing.T) {
 		{"x |a\nb\n\nc\n", "d}", "x \n\nc\n"},
 		{"|a b\nfoo\n", "d/foo<CR>", "foo\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 }
 
@@ -251,11 +243,7 @@ func TestJoinOverEmptyLines(t *testing.T) {
 		{"|\n\nb\n", "3J", "b\n"},
 		{"|a \n\n  b\n", "3J", "a  b\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q %s: %q, want %q", tt.in, tt.keys, got, tt.want)
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 }
 

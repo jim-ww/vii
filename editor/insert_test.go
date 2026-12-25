@@ -55,11 +55,7 @@ func TestUnusedIndentDropped(t *testing.T) {
 		{"\t|a\n", "A<CR><CR>x<Esc>", "\ta\n\n\tx\n"},
 		{"\t|\n", "A<Esc>", "\t\n"}, // existing blanks stay
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 }
 
@@ -70,11 +66,7 @@ func TestCountedInsert(t *testing.T) {
 		{"|a\n", "3oz<Esc>", "a\nz\nz\nz\n"},
 		{"|a\n", "2Oz<Esc>", "z\nz\na\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 }
 
@@ -87,11 +79,7 @@ func TestReplaceMode(t *testing.T) {
 		{"|abc\n", "Rx<Esc>j.", "xbc\n"},
 		{"|abcd\n", "Rx<Esc>l.", "xxcd\n"},
 	} {
-		e := newEditor(t, tt.in)
-		typeKeys(t, e, tt.keys)
-		if got := e.Window().Buffer().Text().String(); got != tt.want {
-			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-		}
+		checkText(t, tt.in, tt.keys, tt.want)
 	}
 	e := newEditor(t, "|abc\n")
 	typeKeys(t, e, "R")
@@ -142,11 +130,7 @@ func TestInsertMore(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-			}
+			checkState(t, tt.in, tt.keys, tt.want)
 		})
 	}
 }

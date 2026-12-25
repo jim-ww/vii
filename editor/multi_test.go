@@ -35,11 +35,7 @@ func TestMultipleSelections(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q (msg %q)", tt.in, tt.keys, got, tt.want, e.Message())
-			}
+			checkState(t, tt.in, tt.keys, tt.want)
 		})
 	}
 }
@@ -67,11 +63,7 @@ func TestMulti2(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.keys, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := e.Window().Buffer().Text().String(); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q (%s)", tt.in, tt.keys, got, tt.want, e.Message())
-			}
+			checkText(t, tt.in, tt.keys, tt.want)
 		})
 	}
 	e := newEditor(t, "|ab cd ef")

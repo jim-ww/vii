@@ -31,11 +31,7 @@ func TestVisual(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEditor(t, tt.in)
-			typeKeys(t, e, tt.keys)
-			if got := formatState(e); got != tt.want {
-				t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
-			}
+			e := checkState(t, tt.in, tt.keys, tt.want)
 			if e.Mode() != e.Normal {
 				t.Errorf("mode %s, want NORMAL", e.Mode().Name)
 			}
