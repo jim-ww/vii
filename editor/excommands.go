@@ -22,7 +22,7 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 		return err
 	}
 	if len(keys) == 0 {
-		return errorf("usage: normal keys")
+		return fmt.Errorf("usage: normal keys")
 	}
 	e := c.e
 	lr := currentLines(c)
@@ -175,7 +175,6 @@ func cursorAtLastLine(c *Context, off int64) {
 	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(t, off))}, 0)
 }
 
-
 func cmdShift(name string, outdent bool) *Action {
 	return cmd(name, func(c *Context) error {
 		mark := ">"
@@ -279,7 +278,7 @@ func destination(c *Context) (int64, error) {
 		return 0, err
 	}
 	if !ok || strings.TrimSpace(rest) != "" {
-		return 0, errorf("bad destination %q", arg)
+		return 0, fmt.Errorf("bad destination %q", arg)
 	}
 	return line + 1, nil
 }
@@ -365,10 +364,10 @@ var CmdRead = cmd("read", func(c *Context) error {
 		return err
 	}
 	if name = strings.TrimSpace(name); name == "" {
-		return errorf("usage: r file")
+		return fmt.Errorf("usage: r file")
 	}
 	if c.e.FS == nil {
-		return errorf("no file access")
+		return fmt.Errorf("no file access")
 	}
 	path, err := c.e.FindFile(name, c.Buffer().Path)
 	if err != nil {
@@ -460,10 +459,10 @@ func (c *Context) appendTo(path string, lr LineRange) error {
 		path = c.Buffer().Path
 	}
 	if path == "" {
-		return errorf("no file name")
+		return fmt.Errorf("no file name")
 	}
 	if c.e.FS == nil {
-		return errorf("no file access")
+		return fmt.Errorf("no file access")
 	}
 	var old []byte
 	if f, err := c.e.FS.Open(path); err == nil {

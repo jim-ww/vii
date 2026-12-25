@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"regexp"
 	"regexp/syntax"
@@ -45,7 +46,7 @@ func (e *Editor) SearchRegexp(p string) (*regexp.Regexp, error) {
 		p = e.lastPattern
 	}
 	if p == "" {
-		return nil, errorf("no previous pattern")
+		return nil, fmt.Errorf("no previous pattern")
 	}
 	if e.IgnoreCase && !(e.SmartCase && hasUpper(p)) {
 		p = "(?i)" + p

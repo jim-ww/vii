@@ -3,6 +3,7 @@ package editor
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jim-ww/vii/text"
@@ -417,9 +418,9 @@ func (e *Editor) renderPicker(g *Grid, area Rect) {
 	r := Rect{area.X + (area.W-w)/2, area.Y + (area.H-h)/2, w, h}
 	title := ps.p.Title
 	if ps.p.Source == nil {
-		title += "  " + itoa(len(ps.matches)) + "/" + itoa(len(ps.items))
+		title += "  " + strconv.Itoa(len(ps.matches)) + "/" + strconv.Itoa(len(ps.items))
 	} else {
-		title += "  " + itoa(len(ps.matches))
+		title += "  " + strconv.Itoa(len(ps.matches))
 	}
 	in := box(g, r, title, e.Theme.PopupBorder)
 	if in.W <= 0 {
@@ -754,28 +755,6 @@ func (e *Editor) drawInfoBox(g *Grid, r Rect, lines []string, origin []int, titl
 			x = g.put(x, in.Y+i, in.X+in.W, sp.Text, sp.Style)
 		}
 	}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }
 
 // FilePreview reads lines around line (0-based) of t for a picker preview.

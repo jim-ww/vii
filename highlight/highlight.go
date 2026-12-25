@@ -11,7 +11,6 @@ package highlight
 import (
 	"context"
 	"reflect"
-	"slices"
 	"sort"
 	"time"
 
@@ -505,14 +504,6 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 		out = append(out, editor.Decoration{Kind: editor.Highlight, Range: editor.Range{Start: s.Start, End: s.End}, Style: style, Priority: -10})
 	}
 	return out
-}
-
-// Spans returns a buffer's current spans (for tests and tools).
-func (h *highlighter) Spans(b *editor.Buffer) []Span {
-	if st := h.states[b]; st != nil {
-		return slices.Clone(st.spans)
-	}
-	return nil
 }
 
 // slowMax and slowMargin are the limits for engines without sessions.

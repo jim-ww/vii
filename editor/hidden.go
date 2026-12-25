@@ -114,13 +114,6 @@ func (b *Buffer) visibleLine(line int64) int64 {
 	return line
 }
 
-// hiddenLine reports whether line is inside a closed fold, past its
-// first line.
-func (b *Buffer) hiddenLine(line int64) bool {
-	s, ok := b.closedAt(line)
-	return ok && line > s.first
-}
-
 // hiddenBefore returns how many lines before line are hidden in closed
 // folds (not counting their first lines).
 func (b *Buffer) hiddenBefore(line int64) int64 {

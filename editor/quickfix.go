@@ -160,11 +160,11 @@ func (k placeKind) actions(prefix string) PlaceCommands {
 		Do: cmd(name("do"), func(c *Context) error {
 			line := c.Args()
 			if line == "" {
-				return errorf("usage: %cdo command", prefix[0])
+				return fmt.Errorf("usage: %cdo command", prefix[0])
 			}
 			l := k.list(c)
 			if len(l.Items) == 0 {
-				return errorf("%s is empty", k.name)
+				return fmt.Errorf("%s is empty", k.name)
 			}
 			items := l.Items
 			changed := map[*Buffer]bool{}
@@ -184,7 +184,7 @@ func (k placeKind) actions(prefix string) PlaceCommands {
 		FileDo: cmd(name("file-do"), func(c *Context) error {
 			line := c.Args()
 			if line == "" {
-				return errorf("usage: %cfdo command", prefix[0])
+				return fmt.Errorf("usage: %cfdo command", prefix[0])
 			}
 			var paths []string
 			for _, it := range k.list(c).Items {
@@ -193,7 +193,7 @@ func (k placeKind) actions(prefix string) PlaceCommands {
 				}
 			}
 			if len(paths) == 0 {
-				return errorf("%s is empty", k.name)
+				return fmt.Errorf("%s is empty", k.name)
 			}
 			for _, p := range paths {
 				c.jumpLocation(Location{Path: p})
@@ -243,8 +243,6 @@ var (
 		c.Message("%d items in the quickfix list", len(items))
 	})
 )
-
-func errorf(format string, args ...any) error { return fmt.Errorf(format, args...) }
 
 func installQuickfix(e *Editor, must func(error)) {
 	must(e.Normal.Keys.Bind("]q", ActionQuickfixNext))
