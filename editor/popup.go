@@ -2,6 +2,7 @@ package editor
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/jim-ww/vii/text"
@@ -182,6 +183,13 @@ var (
 // Menu is a list of completion candidates at the cursor.
 type Menu struct {
 	Items []ListItem
+	// Source names where the items come from ("lsp", "buffer"…). A menu
+	// with a source joins the one shown, replacing that source's items;
+	// one without replaces the whole menu.
+	Source string
+	// Priority orders the sources of a joined menu, lowest first; items
+	// with the text of an earlier source's are left out.
+	Priority int
 	// Start is where the completed word starts; the text from Start to
 	// the cursor filters the items.
 	Start int64
@@ -195,20 +203,62 @@ type Menu struct {
 }
 
 type menuState struct {
-	m       *Menu
-	matches []match
+	menus   []*Menu // by priority
+	matches []menuMatch
 	sel     int
 	query   string
 }
 
-// ShowMenu opens a completion menu (in insert mode).
+// menuMatch is item of menus[menu].
+type menuMatch struct{ menu, item int }
+
+func (ms *menuState) item(i int) (*Menu, ListItem) {
+	m := ms.menus[ms.matches[i].menu]
+	return m, m.Items[ms.matches[i].item]
+}
+
+// ShowMenu opens a completion menu (in insert mode), or joins the shown
+// one if m has a Source.
 func (c *Context) ShowMenu(m *Menu) {
-	c.e.menu = &menuState{m: m, query: "\x00"}
+	ms := c.e.menu
+	if ms == nil || m.Source == "" {
+		c.e.menu = &menuState{menus: []*Menu{m}, query: "\x00"}
+		c.e.refreshMenu()
+		return
+	}
+	var keep *Menu // the selected item stays selected
+	keepItem := -1
+	if ms.sel < len(ms.matches) {
+		keep, keepItem = ms.menus[ms.matches[ms.sel].menu], ms.matches[ms.sel].item
+	}
+	ms.menus = slices.DeleteFunc(ms.menus, func(o *Menu) bool { return o.Source == m.Source })
+	i := len(ms.menus)
+	for i > 0 && ms.menus[i-1].Priority > m.Priority {
+		i--
+	}
+	ms.menus = slices.Insert(ms.menus, i, m)
+	ms.query = "\x00"
 	c.e.refreshMenu()
+	if ms = c.e.menu; ms != nil {
+		for j, mm := range ms.matches {
+			if ms.menus[mm.menu] == keep && mm.item == keepItem {
+				ms.sel = j
+			}
+		}
+	}
 }
 
 // MenuOpen reports whether a completion menu is shown.
 func (c *Context) MenuOpen() bool { return c.e.menu != nil }
+
+// MenuShows reports whether the shown menu has items from source ("" for
+// a menu without one).
+func (c *Context) MenuShows(source string) bool {
+	if c.e.menu == nil {
+		return false
+	}
+	return slices.ContainsFunc(c.e.menu.menus, func(m *Menu) bool { return m.Source == source })
+}
 
 func (e *Editor) closeMenu() { e.menu = nil }
 
@@ -225,21 +275,40 @@ func (e *Editor) refreshMenu() {
 	}
 	t := e.win.buf.Text()
 	head := e.win.Selections()[e.win.primary].Head
-	if head < ms.m.Start || head-ms.m.Start > 256 {
+	// Each menu filters by the text from its start; one the cursor left
+	// goes.
+	queries := make([]string, 0, len(ms.menus))
+	ms.menus = slices.DeleteFunc(ms.menus, func(m *Menu) bool {
+		if head < m.Start || head-m.Start > 256 {
+			return true
+		}
+		b, _ := t.Bytes(m.Start, head-m.Start)
+		if strings.ContainsAny(string(b), " \t\n") {
+			return true
+		}
+		queries = append(queries, string(b))
+		return false
+	})
+	if len(ms.menus) == 0 {
 		e.menu = nil
 		return
 	}
-	b, _ := t.Bytes(ms.m.Start, head-ms.m.Start)
-	q := string(b)
-	if strings.ContainsAny(q, " \t\n") {
-		e.menu = nil
+	key := strings.Join(queries, "\x00")
+	if key == ms.query {
 		return
 	}
-	if q == ms.query {
-		return
+	ms.query, ms.sel, ms.matches = key, 0, ms.matches[:0]
+	seen := map[string]bool{}
+	for i, m := range ms.menus {
+		for _, mt := range fuzzyFilter(queries[i], m.Items) {
+			txt := m.Items[mt.item].Text
+			if len(ms.menus) > 1 && seen[txt] {
+				continue
+			}
+			seen[txt] = true
+			ms.matches = append(ms.matches, menuMatch{i, mt.item})
+		}
 	}
-	ms.query, ms.sel = q, 0
-	ms.matches = fuzzyFilter(q, ms.m.Items)
 	if len(ms.matches) == 0 {
 		e.menu = nil
 	}
@@ -259,14 +328,14 @@ var (
 		ms.sel = (ms.sel - 1 + len(ms.matches)) % len(ms.matches)
 	})
 	ActionMenuAccept = menuAction("menu-accept", func(c *Context, ms *menuState) {
-		it := ms.m.Items[ms.matches[ms.sel].item]
+		m, it := ms.item(ms.sel)
 		c.e.menu = nil
-		if ms.m.Accept != nil {
-			ms.m.Accept(c, it, ms.m.Start)
+		if m.Accept != nil {
+			m.Accept(c, it, m.Start)
 			return
 		}
 		head := c.Window().Selections()[c.Window().primary].Head
-		c.Buffer().Replace(ms.m.Start, head-ms.m.Start, []byte(it.Text))
+		c.Buffer().Replace(m.Start, head-m.Start, []byte(it.Text))
 	})
 	ActionMenuClose = menuAction("menu-close", func(c *Context, _ *menuState) { c.e.menu = nil })
 )
@@ -469,8 +538,8 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 	shown := ms.matches[first:min(first+n, len(ms.matches))]
 	// Columns: mark, text, detail; sized by the items shown.
 	markW, textW, detailW := 0, 0, 0
-	for _, m := range shown {
-		it := ms.m.Items[m.item]
+	for j := range shown {
+		_, it := ms.item(first + j)
 		markW = max(markW, uniseg.StringWidth(it.Mark))
 		textW = max(textW, uniseg.StringWidth(it.Text))
 		detailW = max(detailW, min(spansWidth(it), menuDetailMax, area.W/3))
@@ -502,7 +571,7 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 	x := min(cx, area.X+area.W-w)
 	first = max(0, ms.sel-n+1)
 	for i := 0; i < n && first+i < len(ms.matches); i++ {
-		it := ms.m.Items[ms.matches[first+i].item]
+		_, it := ms.item(first + i)
 		st := e.Theme.Popup
 		if first+i == ms.sel {
 			st = e.Theme.PopupSelected
@@ -527,10 +596,11 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 		}
 	}
 	// Documentation of the selected item beside the menu.
-	if ms.m.Doc == nil {
+	m, it := ms.item(ms.sel)
+	if m.Doc == nil {
 		return
 	}
-	doc := ms.m.Doc(ms.m.Items[ms.matches[ms.sel].item])
+	doc := m.Doc(it)
 	if len(doc) == 0 {
 		return
 	}
@@ -540,7 +610,7 @@ func (e *Editor) renderMenu(g *Grid, area Rect) {
 	}
 	bw := min(area.X+area.W-dx, 82)
 	rows, origin := wrapOrigin(expandTabs(doc), bw-2)
-	e.drawInfoBox(g, Rect{dx, y, bw, min(len(rows)+2, area.Y+area.H-y)}, rows, origin, "", ms.m.DocStyle)
+	e.drawInfoBox(g, Rect{dx, y, bw, min(len(rows)+2, area.Y+area.H-y)}, rows, origin, "", m.DocStyle)
 }
 
 func (e *Editor) renderInfo(g *Grid, area Rect) {

@@ -226,6 +226,34 @@ func TestWordCompletion(t *testing.T) {
 	}
 }
 
+func TestMenuSources(t *testing.T) {
+	e := newEditor(t, "a/fo|")
+	typeKeys(t, e, "a")
+	c := ctxOf(e)
+	c.ShowMenu(&Menu{Source: "words", Priority: 10, Start: 2, Items: []ListItem{{Text: "foo"}, {Text: "fox"}}})
+	typeKeys(t, e, "<C-n>") // a source's late items keep the selection
+	c.ShowMenu(&Menu{Source: "paths", Priority: 5, Start: 2, Items: []ListItem{{Text: "fox"}, {Text: "fold/"}}})
+	var got []string
+	for i := range e.menu.matches {
+		_, it := e.menu.item(i)
+		got = append(got, it.Text)
+	}
+	if strings.Join(got, " ") != "fox fold/ foo" || !c.MenuShows("words") || c.MenuShows("lsp") {
+		t.Fatalf("joined menu %q", got)
+	}
+	if _, it := e.menu.item(e.menu.sel); it.Text != "fox" {
+		t.Fatalf("selected %q", it.Text)
+	}
+	c.ShowMenu(&Menu{Source: "paths", Priority: 5, Start: 2, Items: []ListItem{{Text: "folder/"}}})
+	if len(e.menu.matches) != 3 {
+		t.Fatalf("replacing a source's items: %d matches", len(e.menu.matches))
+	}
+	c.ShowMenu(&Menu{Start: 2, Items: []ListItem{{Text: "fo1"}}})
+	if len(e.menu.menus) != 1 || c.MenuShows("words") {
+		t.Fatal("a menu without a source didn't replace the menu")
+	}
+}
+
 func TestMenuOnTinyScreen(t *testing.T) {
 	e := newEditor(t, "a1 a2 a3 a4 a5 a6 a7 a8\n|\n")
 	typeKeys(t, e, "ia<C-n>")

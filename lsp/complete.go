@@ -69,8 +69,9 @@ func (l *LSP) completion(c *editor.Context, triggered bool) {
 				items[i].Value = en
 			}
 			ctx.ShowMenu(&editor.Menu{
-				Items: items,
-				Start: start,
+				Items:  items,
+				Source: "lsp",
+				Start:  start,
 				Accept: func(c *editor.Context, it editor.ListItem, start int64) {
 					en := it.Value.(entry)
 					l.acceptCompletion(c, en.cl, en.item, start)

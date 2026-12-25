@@ -559,7 +559,7 @@ func (l *LSP) changed(ctx *editor.Context, ev editor.BufferChanged) {
 	if !trigger && !word {
 		return
 	}
-	if word && ctx.MenuOpen() {
+	if word && (ctx.MenuShows("lsp") || ctx.MenuShows("")) {
 		return // the open menu filters as you type
 	}
 	ctx.Debounce("lsp-complete", l.cfg.CompleteDelay, func(c *editor.Context) {
