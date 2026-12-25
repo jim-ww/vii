@@ -21,6 +21,7 @@ import (
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/fold"
+	"github.com/jim-ww/vii/internal/findup"
 	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
@@ -206,16 +207,10 @@ func findRoot(path string, markers []string) string {
 		return filepath.Dir(path)
 	}
 	dir := filepath.Dir(abs)
-	for d := dir; ; d = filepath.Dir(d) {
-		for _, m := range markers {
-			if _, err := os.Stat(filepath.Join(d, m)); err == nil {
-				return d
-			}
-		}
-		if p := filepath.Dir(d); p == d {
-			return dir
-		}
+	if root, ok := findup.Dir(dir, markers...); ok {
+		return root
 	}
+	return dir
 }
 
 // FileExists reports whether root contains one of the named files (for

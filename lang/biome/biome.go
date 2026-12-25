@@ -3,10 +3,10 @@
 package biome
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/jim-ww/vii/format"
+	"github.com/jim-ww/vii/internal/findup"
 	"github.com/jim-ww/vii/lint"
 )
 
@@ -24,16 +24,8 @@ func Defaults() Options { return Options{Command: "biome"} }
 // projectConfig reports whether the file's project has a biome config,
 // which then wins over ConfigDir.
 func projectConfig(path string) bool {
-	for d := filepath.Dir(path); ; d = filepath.Dir(d) {
-		for _, n := range []string{"biome.json", "biome.jsonc"} {
-			if _, err := os.Stat(filepath.Join(d, n)); err == nil {
-				return true
-			}
-		}
-		if p := filepath.Dir(d); p == d {
-			return false
-		}
-	}
+	_, ok := findup.Dir(filepath.Dir(path), "biome.json", "biome.jsonc")
+	return ok
 }
 
 func (o Options) command(path string, args ...string) []string {

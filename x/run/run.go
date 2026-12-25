@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/findup"
 	"github.com/jim-ww/vii/term"
 )
 
@@ -89,14 +90,10 @@ func Root(path string) string {
 	if err != nil {
 		return wd
 	}
-	for d := filepath.Dir(abs); ; d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			return d
-		}
-		if filepath.Dir(d) == d {
-			return wd
-		}
+	if root, ok := findup.Dir(filepath.Dir(abs), ".git"); ok {
+		return root
 	}
+	return wd
 }
 
 // Run runs cmd for the current buffer.
