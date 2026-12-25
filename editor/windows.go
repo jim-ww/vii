@@ -634,7 +634,9 @@ func (e *Editor) reload(b *Buffer, force bool) error {
 	return nil
 }
 
-func windowAction(name string, fn func(c *Context, count int) error) *Action {
+// countedCmd is cmd with the count: an error is shown and fails the
+// command.
+func countedCmd(name string, fn func(c *Context, count int) error) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, n int) {
 		if err := fn(c, n); err != nil {
 			c.Message("%v", err)
@@ -644,7 +646,7 @@ func windowAction(name string, fn func(c *Context, count int) error) *Action {
 }
 
 func focusDir(name string, dx, dy int) *Action {
-	return windowAction(name, func(c *Context, n int) error {
+	return countedCmd(name, func(c *Context, n int) error {
 		for range max(n, 1) {
 			w := c.e.neighbor(dx, dy)
 			if w == nil {
@@ -658,7 +660,7 @@ func focusDir(name string, dx, dy int) *Action {
 
 // cycleWindow focuses the window n places away in layout order.
 func cycleWindow(name string, n int) *Action {
-	return windowAction(name, func(c *Context, count int) error {
+	return countedCmd(name, func(c *Context, count int) error {
 		ws := c.e.layout.Windows()
 		if count > 0 {
 			c.e.Focus(ws[min(count, len(ws))-1])
@@ -675,12 +677,12 @@ func cycleWindow(name string, n int) *Action {
 }
 
 var (
-	ActionSplit       = windowAction("split", func(c *Context, _ int) error { c.e.SplitWindow(Rows, c.Buffer()); return nil })
-	ActionVSplit      = windowAction("vsplit", func(c *Context, _ int) error { c.e.SplitWindow(Columns, c.Buffer()); return nil })
-	ActionNewWindow   = windowAction("new-window", func(c *Context, _ int) error { CmdNew.Fn(c, 0); return nil })
-	ActionCloseWindow = windowAction("close-window", func(c *Context, _ int) error { return c.e.CloseWindow(c.Window()) })
-	ActionQuitWindow  = windowAction("quit-window", func(c *Context, _ int) error { return c.e.quitWindow(false) })
-	ActionOnlyWindow  = windowAction("only-window", func(c *Context, _ int) error { c.e.onlyWindow(); return nil })
+	ActionSplit       = countedCmd("split", func(c *Context, _ int) error { c.e.SplitWindow(Rows, c.Buffer()); return nil })
+	ActionVSplit      = countedCmd("vsplit", func(c *Context, _ int) error { c.e.SplitWindow(Columns, c.Buffer()); return nil })
+	ActionNewWindow   = countedCmd("new-window", func(c *Context, _ int) error { CmdNew.Fn(c, 0); return nil })
+	ActionCloseWindow = countedCmd("close-window", func(c *Context, _ int) error { return c.e.CloseWindow(c.Window()) })
+	ActionQuitWindow  = countedCmd("quit-window", func(c *Context, _ int) error { return c.e.quitWindow(false) })
+	ActionOnlyWindow  = countedCmd("only-window", func(c *Context, _ int) error { c.e.onlyWindow(); return nil })
 	ActionWindowLeft  = focusDir("window-left", -1, 0)
 	ActionWindowDown  = focusDir("window-down", 0, 1)
 	ActionWindowUp    = focusDir("window-up", 0, -1)
@@ -688,7 +690,7 @@ var (
 	ActionWindowNext  = cycleWindow("window-next", 1)
 	ActionWindowPrev  = cycleWindow("window-prev", -1)
 	// ActionAlternate shows the window's alternate buffer (<C-^>).
-	ActionAlternate = windowAction("alternate-buffer", func(c *Context, _ int) error {
+	ActionAlternate = countedCmd("alternate-buffer", func(c *Context, _ int) error {
 		b, err := c.e.bufferArg("#")
 		if err != nil {
 			return err
@@ -698,7 +700,8 @@ var (
 	})
 )
 
-// resizeWindow grows (or shrinks) the current window by count cells.
+// resizeWindow grows (sign 1) or shrinks (-1) the current window by
+// count lines or columns; sign 0 gives it as much room as possible.
 func resizeWindow(name string, dir Dir, sign int) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, n int) {
 		e := c.e
@@ -706,21 +709,11 @@ func resizeWindow(name string, dir Dir, sign int) *Action {
 		if dir == Columns {
 			total = e.area.W
 		}
-		e.layout = e.layout.Resize(e.win, dir, sign*max(n, 1), total)
-		e.emit(LayoutChanged{})
-	}}
-}
-
-// maximizeWindow gives the current window as much room as possible in
-// one direction.
-func maximizeWindow(name string, dir Dir) *Action {
-	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
-		e := c.e
-		total := e.area.H
-		if dir == Columns {
-			total = e.area.W
+		by := sign * max(n, 1)
+		if sign == 0 {
+			by = total * 100
 		}
-		e.layout = e.layout.Resize(e.win, dir, total*100, total)
+		e.layout = e.layout.Resize(e.win, dir, by, total)
 		e.emit(LayoutChanged{})
 	}}
 }
@@ -730,8 +723,8 @@ var (
 	ActionWindowShorter  = resizeWindow("window-shorter", Rows, -1)
 	ActionWindowWider    = resizeWindow("window-wider", Columns, 1)
 	ActionWindowNarrower = resizeWindow("window-narrower", Columns, -1)
-	ActionWindowMaxHigh  = maximizeWindow("window-maximize-height", Rows)
-	ActionWindowMaxWide  = maximizeWindow("window-maximize-width", Columns)
+	ActionWindowMaxHigh  = resizeWindow("window-maximize-height", Rows, 0)
+	ActionWindowMaxWide  = resizeWindow("window-maximize-width", Columns, 0)
 	ActionWindowEqualize = &Action{Name: "window-equalize", NoRepeat: true, Fn: func(c *Context, _ int) {
 		c.e.layout = c.e.layout.Equalize()
 		c.e.emit(LayoutChanged{})
@@ -742,7 +735,7 @@ var (
 	// ActionWindowExchange swaps the window with the next one in its
 	// row or column, or the count'th, or the previous one if it is the
 	// last (<C-w>x); the cursor stays in place, in the other window.
-	ActionWindowExchange = windowAction("window-exchange", func(c *Context, n int) error {
+	ActionWindowExchange = countedCmd("window-exchange", func(c *Context, n int) error {
 		e := c.e
 		parent, i, ok := e.layout.parentOf(e.win)
 		if !ok {
@@ -792,7 +785,7 @@ var (
 )
 
 func rotateWindows(name string, back bool) *Action {
-	return windowAction(name, func(c *Context, n int) error {
+	return countedCmd(name, func(c *Context, n int) error {
 		for range max(n, 1) {
 			l := c.e.layout.Rotate(c.e.win, back)
 			c.e.layout = l
@@ -803,7 +796,7 @@ func rotateWindows(name string, back bool) *Action {
 }
 
 func moveWindow(name string, dir Dir, first bool) *Action {
-	return windowAction(name, func(c *Context, _ int) error {
+	return countedCmd(name, func(c *Context, _ int) error {
 		c.e.layout = c.e.layout.MoveToEdge(c.e.win, dir, first)
 		c.e.emit(LayoutChanged{})
 		return nil

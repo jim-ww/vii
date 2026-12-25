@@ -315,12 +315,7 @@ func currentLines(c *Context) LineRange {
 func NewCommand(name string, fn func(c *Context) error) *Action { return cmd(name, fn) }
 
 func cmd(name string, fn func(c *Context) error) *Action {
-	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
-		if err := fn(c); err != nil {
-			c.Message("%v", err)
-			c.e.failed = true
-		}
-	}}
+	return countedCmd(name, func(c *Context, _ int) error { return fn(c) })
 }
 
 var errUnsaved = errors.New("unsaved changes (add ! to override)")
