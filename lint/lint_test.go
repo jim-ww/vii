@@ -4,11 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
-
-	"github.com/jim-ww/vii/internal/edtest"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
 )
@@ -50,16 +48,8 @@ func TestLintOnOpenAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait := func(want int) {
-		deadline := time.Now().Add(5 * time.Second)
-		for len(b.Diagnostics()) != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("want %d diagnostics, have %+v (msg %q)", want, b.Diagnostics(), e.Message())
-			}
-			select {
-			case <-e.Wake():
-				e.RunPosted()
-			case <-time.After(10 * time.Millisecond):
-			}
+		if !edtest.Until(e, func() bool { return len(b.Diagnostics()) == want }) {
+			t.Fatalf("want %d diagnostics, have %+v (msg %q)", want, b.Diagnostics(), e.Message())
 		}
 	}
 	wait(1)

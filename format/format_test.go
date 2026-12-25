@@ -7,11 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/jim-ww/vii/internal/edtest"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/text"
@@ -94,20 +92,12 @@ func TestFormatOnSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	edtest.Press(e, ":w<CR>")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	if !edtest.Until(e, func() bool {
 		data, _ := os.ReadFile(path)
-		if string(data) == "package a\n\nfunc f() {}\n" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("saved %q (message %q)", data, e.Message())
-		}
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
+		return string(data) == "package a\n\nfunc f() {}\n"
+	}) {
+		data, _ := os.ReadFile(path)
+		t.Fatalf("saved %q (message %q)", data, e.Message())
 	}
 }
 

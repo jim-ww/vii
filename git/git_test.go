@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/jim-ww/vii/internal/edtest"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/osfs"
 )
 
@@ -40,16 +38,8 @@ func TestSigns(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor := func(what string, cond func() bool) {
-		deadline := time.Now().Add(5 * time.Second)
-		for !cond() {
-			if time.Now().After(deadline) {
-				t.Fatalf("timed out waiting for %s (msg %q)", what, e.Message())
-			}
-			select {
-			case <-e.Wake():
-				e.RunPosted()
-			case <-time.After(10 * time.Millisecond):
-			}
+		if !edtest.Until(e, cond) {
+			t.Fatalf("timed out waiting for %s (msg %q)", what, e.Message())
 		}
 	}
 	rows := func() []string {

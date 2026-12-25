@@ -7,9 +7,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/osfs"
 )
 

@@ -5,9 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/text"
 )
 

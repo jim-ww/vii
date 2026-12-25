@@ -3,11 +3,9 @@ package filter
 import (
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/jim-ww/vii/internal/edtest"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -21,15 +19,8 @@ func run(t *testing.T, in, keys string) string {
 	}
 	edtest.Press(e, keys)
 	b := e.Window().Buffer()
-	deadline := time.Now().Add(5 * time.Second)
 	v := b.Version()
-	for time.Now().Before(deadline) && b.Version() == v {
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	edtest.Until(e, func() bool { return b.Version() != v })
 	return b.Text().String()
 }
 
@@ -57,19 +48,13 @@ func TestWriteCommand(t *testing.T) {
 	}
 	edtest.Press(e, ":2,3w !tr a-z A-Z<CR>")
 	g := editor.NewGrid(40, 10)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
+	if !edtest.Until(e, func() bool {
 		e.Render(g)
-		if s := g.String(); strings.Contains(s, "B") && strings.Contains(s, "C") {
-			return
-		}
+		s := g.String()
+		return strings.Contains(s, "B") && strings.Contains(s, "C")
+	}) {
+		t.Fatalf("no output shown:\n%s", g.String())
 	}
-	t.Fatalf("no output shown:\n%s", g.String())
 }
 
 func TestPipe(t *testing.T) {
@@ -90,14 +75,7 @@ func TestMake(t *testing.T) {
 		t.Fatal(err)
 	}
 	edtest.Press(e, ":make!<CR>")
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && len(e.Quickfix()) == 0 {
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	edtest.Until(e, func() bool { return len(e.Quickfix()) > 0 })
 	qf := e.Quickfix()
 	if len(qf) != 2 || *qf[0].Loc != (editor.Location{Path: "main.go", Line: 3, Col: 5}) || qf[1].Loc.Path != "lib/x.go" || qf[1].Loc.Line != 10 {
 		t.Fatalf("quickfix %+v (%s)", qf, e.Message())

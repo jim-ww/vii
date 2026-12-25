@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
 )
@@ -34,16 +33,8 @@ func save(t *testing.T, packageJSON string) string {
 		t.Fatal(err)
 	}
 	edtest.Press(e, ":w<CR>")
-	deadline := time.Now().Add(10 * time.Second)
-	for written(path, old) == "" {
-		if time.Now().After(deadline) {
-			t.Fatalf("not saved (message %q)", e.Message())
-		}
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
+	if !edtest.Until(e, func() bool { return written(path, old) != "" }) {
+		t.Fatalf("not saved (message %q)", e.Message())
 	}
 	return written(path, old)
 }

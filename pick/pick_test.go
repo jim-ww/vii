@@ -7,25 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/text"
 )
 
 func run(t *testing.T, e *editor.Editor, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out (message %q)", e.Message())
-		}
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(10 * time.Millisecond):
-		}
+	if !edtest.Until(e, cond) {
+		t.Fatalf("timed out (message %q)", e.Message())
 	}
 }
 

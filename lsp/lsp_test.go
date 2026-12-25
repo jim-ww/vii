@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/fold"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/text"
@@ -260,16 +259,8 @@ func harness(t *testing.T, content string, cfg func(*Config)) (*editor.Editor, *
 // wait runs main-loop callbacks until cond holds.
 func wait(t *testing.T, e *editor.Editor, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s (message %q)", what, e.Message())
-		}
-		select {
-		case <-e.Wake():
-			e.RunPosted()
-		case <-time.After(20 * time.Millisecond):
-		}
+	if !edtest.Until(e, cond) {
+		t.Fatalf("timed out waiting for %s (message %q)", what, e.Message())
 	}
 }
 

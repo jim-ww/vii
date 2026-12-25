@@ -5,9 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim-ww/vii/internal/edtest"
-
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/edtest"
 	"github.com/jim-ww/vii/text"
 	"github.com/jim-ww/vii/x/cursorline"
 	"github.com/jim-ww/vii/x/ruler"
