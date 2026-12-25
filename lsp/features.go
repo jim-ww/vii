@@ -20,9 +20,14 @@ func cursorParams(c *editor.Context, cl *client) map[string]any {
 	b := c.Buffer()
 	head := c.Window().Head()
 	return map[string]any{
-		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"textDocument": docID(cl, b),
 		"position":     toPosition(b.Text(), head, cl.enc),
 	}
+}
+
+// docID returns the TextDocumentIdentifier of b for cl.
+func docID(cl *client, b *editor.Buffer) map[string]any {
+	return map[string]any{"uri": cl.docs[b].uri}
 }
 
 // first sends a request to the first server with the capability.
@@ -106,21 +111,10 @@ func (l *LSP) jumpLocation(c *editor.Context, cl *client, loc Location) {
 
 func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs []Location) {
 	items := make([]editor.ListItem, 0, len(locs))
-	texts := map[string]text.Text{}
-	textFor := func(uri string) (text.Text, error) {
-		if t, ok := texts[uri]; ok {
-			return t, nil
-		}
-		t, err := l.textFor(uri)
-		if err == nil {
-			texts[uri] = t
-		}
-		return t, err
-	}
+	textFor := l.textCache()
 	for i, loc := range locs {
 		path := relPath(uriToPath(loc.URI))
-		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc,
-			Loc: &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1}}
+		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc, Loc: loc.editorLocation()}
 		// The line's text, for the first few hundred locations.
 		if t, err := textFor(loc.URI); err == nil && i < 500 {
 			if lines, _ := editor.FilePreview(t, int64(loc.Range.Start.Line), 0); len(lines) > 0 {
@@ -130,18 +124,44 @@ func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs [
 		items = append(items, it)
 	}
 	c.Pick(&editor.Picker{
-		Title: title,
-		Items: items,
-		Preview: func(it editor.ListItem) ([]string, int) {
-			loc := it.Value.(Location)
-			t, err := textFor(loc.URI)
-			if err != nil {
-				return []string{err.Error()}, -1
-			}
-			return editor.FilePreview(t, int64(loc.Range.Start.Line), 20)
-		},
-		Accept: func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
+		Title:   title,
+		Items:   items,
+		Preview: l.locationPreview(textFor),
+		Accept:  func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
 	})
+}
+
+// textCache returns l.textFor remembering what it read (on the main loop
+// only).
+func (l *LSP) textCache() func(uri string) (text.Text, error) {
+	texts := map[string]text.Text{}
+	return func(uri string) (text.Text, error) {
+		if t, ok := texts[uri]; ok {
+			return t, nil
+		}
+		t, err := l.textFor(uri)
+		if err == nil {
+			texts[uri] = t
+		}
+		return t, err
+	}
+}
+
+// locationPreview previews the Location of a picker item.
+func (l *LSP) locationPreview(textFor func(string) (text.Text, error)) func(editor.ListItem) ([]string, int) {
+	return func(it editor.ListItem) ([]string, int) {
+		loc := it.Value.(Location)
+		t, err := textFor(loc.URI)
+		if err != nil {
+			return []string{err.Error()}, -1
+		}
+		return editor.FilePreview(t, int64(loc.Range.Start.Line), 20)
+	}
+}
+
+// editorLocation returns loc for a list item (1-based).
+func (loc Location) editorLocation() *editor.Location {
+	return &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1}
 }
 
 func relPath(p string) string {
@@ -199,7 +219,7 @@ func (l *LSP) codeActions(c *editor.Context) {
 	for _, cl := range cs {
 		diags := serverDiagnostics(b, cl, sel.Start(), sel.End(), sel.Head)
 		cl.call("textDocument/codeAction", map[string]any{
-			"textDocument": map[string]any{"uri": cl.docs[b].uri},
+			"textDocument": docID(cl, b),
 			"range":        toRange(t, sel.Start(), sel.End(), cl.enc),
 			"context":      map[string]any{"diagnostics": diags},
 		}, func(ctx *editor.Context, res json.RawMessage, err error) {
@@ -278,7 +298,7 @@ func (l *LSP) symbols(c *editor.Context) {
 		return
 	}
 	b := c.Buffer()
-	cl.call("textDocument/documentSymbol", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}},
+	cl.call("textDocument/documentSymbol", map[string]any{"textDocument": docID(cl, b)},
 		func(ctx *editor.Context, res json.RawMessage, err error) {
 			var syms []documentSymbol
 			if err != nil || json.Unmarshal(res, &syms) != nil || len(syms) == 0 {
@@ -322,7 +342,6 @@ func (l *LSP) workspaceSymbols(c *editor.Context) {
 		return
 	}
 	e := c.Editor()
-	texts := map[string]text.Text{} // read on the main loop only (Preview)
 	c.Pick(&editor.Picker{
 		Title: "workspace symbols",
 		Source: func(ctx context.Context, q string, emit func([]editor.ListItem)) error {
@@ -357,19 +376,8 @@ func (l *LSP) workspaceSymbols(c *editor.Context) {
 			}
 			return nil
 		},
-		Preview: func(it editor.ListItem) ([]string, int) {
-			loc := it.Value.(Location)
-			t, ok := texts[loc.URI]
-			if !ok {
-				var err error
-				if t, err = l.textFor(loc.URI); err != nil {
-					return []string{err.Error()}, -1
-				}
-				texts[loc.URI] = t
-			}
-			return editor.FilePreview(t, int64(loc.Range.Start.Line), 20)
-		},
-		Accept: func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
+		Preview: l.locationPreview(l.textCache()),
+		Accept:  func(c *editor.Context, it editor.ListItem) { l.jumpLocation(c, cl, it.Value.(Location)) },
 	})
 }
 
@@ -400,7 +408,7 @@ func workspaceSymbolItems(raw json.RawMessage, err error) []editor.ListItem {
 			Text:   s.Name, // gopls already qualifies it with the package
 			Detail: symbolKinds[s.Kind] + " " + relPath(uriToPath(loc.URI)),
 			Value:  loc,
-			Loc:    &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1},
+			Loc:    loc.editorLocation(),
 		})
 	}
 	return items
@@ -430,7 +438,7 @@ func (l *LSP) format(c *editor.Context, b *editor.Buffer, cl *client, done func(
 	}
 	version := b.Version()
 	cl.call("textDocument/formatting", map[string]any{
-		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"textDocument": docID(cl, b),
 		"options":      map[string]any{"tabSize": tabSize, "insertSpaces": insertSpaces},
 	}, func(ctx *editor.Context, res json.RawMessage, err error) {
 		defer finish()
@@ -454,7 +462,7 @@ func (l *LSP) organizeImports(c *editor.Context, b *editor.Buffer, cl *client, d
 	version := b.Version()
 	t := b.Text()
 	cl.call("textDocument/codeAction", map[string]any{
-		"textDocument": map[string]any{"uri": cl.docs[b].uri},
+		"textDocument": docID(cl, b),
 		"range":        toRange(t, 0, t.Size(), cl.enc),
 		"context":      map[string]any{"diagnostics": []any{}, "only": []string{"source.organizeImports"}},
 	}, func(ctx *editor.Context, res json.RawMessage, err error) {
@@ -499,7 +507,7 @@ func (l *LSP) requestHints(b *editor.Buffer) {
 		t := b.Text()
 		version := b.Version()
 		cl.call("textDocument/inlayHint", map[string]any{
-			"textDocument": map[string]any{"uri": cl.docs[b].uri},
+			"textDocument": docID(cl, b),
 			"range":        toRange(t, 0, t.Size(), cl.enc),
 		}, func(ctx *editor.Context, res json.RawMessage, err error) {
 			if err != nil || b.Version() != version {
@@ -584,65 +592,55 @@ func (l *LSP) toggleHints(c *editor.Context) {
 
 func (l *LSP) bind(e *editor.Editor) error {
 	k := l.cfg.Keys
-	type named struct {
-		name string
-		fn   func(c *editor.Context)
+	jump := func(method, what string, capability func(capabilities) json.RawMessage) func(*editor.Context) {
+		return func(c *editor.Context) { l.jumpTo(c, method, capability, what) }
 	}
-	normal := map[string]named{
-		k.Hover: {"lsp-hover", l.hover},
-		k.Definition: {"lsp-definition", func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/definition", func(c capabilities) json.RawMessage { return c.Definition }, "definition")
-		}},
-		k.Declaration: {"lsp-declaration", func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/declaration", func(c capabilities) json.RawMessage { return c.Declaration }, "declaration")
-		}},
-		k.TypeDefinition: {"lsp-type-definition", func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/typeDefinition", func(c capabilities) json.RawMessage { return c.TypeDefinition }, "type definition")
-		}},
-		k.Implementation: {"lsp-implementation", func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/implementation", func(c capabilities) json.RawMessage { return c.Implementation }, "implementation")
-		}},
-		k.References: {"lsp-references", func(c *editor.Context) {
-			l.jumpTo(c, "textDocument/references", func(c capabilities) json.RawMessage { return c.References }, "references")
-		}},
-		k.Rename:           {"lsp-rename", l.rename},
-		k.CodeAction:       {"lsp-code-action", l.codeActions},
-		k.Symbols:          {"lsp-symbols", l.symbols},
-		k.WorkspaceSymbols: {"lsp-workspace-symbols", l.workspaceSymbols},
-		k.Format:           {"lsp-format", func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) }},
-		k.ToggleHints:      {"lsp-toggle-hints", l.toggleHints},
-	}
-	for keys, n := range normal {
-		if keys == "" {
+	format := func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) }
+	for _, b := range []struct {
+		mode       *editor.Mode
+		keys, name string
+		fn         func(*editor.Context)
+	}{
+		{e.Normal, k.Hover, "lsp-hover", l.hover},
+		{e.Normal, k.Definition, "lsp-definition", jump("textDocument/definition", "definition", func(c capabilities) json.RawMessage { return c.Definition })},
+		{e.Normal, k.Declaration, "lsp-declaration", jump("textDocument/declaration", "declaration", func(c capabilities) json.RawMessage { return c.Declaration })},
+		{e.Normal, k.TypeDefinition, "lsp-type-definition", jump("textDocument/typeDefinition", "type definition", func(c capabilities) json.RawMessage { return c.TypeDefinition })},
+		{e.Normal, k.Implementation, "lsp-implementation", jump("textDocument/implementation", "implementation", func(c capabilities) json.RawMessage { return c.Implementation })},
+		{e.Normal, k.References, "lsp-references", jump("textDocument/references", "references", func(c capabilities) json.RawMessage { return c.References })},
+		{e.Normal, k.Rename, "lsp-rename", l.rename},
+		{e.Normal, k.CodeAction, "lsp-code-action", l.codeActions},
+		{e.Normal, k.Symbols, "lsp-symbols", l.symbols},
+		{e.Normal, k.WorkspaceSymbols, "lsp-workspace-symbols", l.workspaceSymbols},
+		{e.Normal, k.Format, "lsp-format", format},
+		{e.Normal, k.ToggleHints, "lsp-toggle-hints", l.toggleHints},
+		{e.Insert, k.Signature, "lsp-signature", func(c *editor.Context) { l.signature(c, false) }},
+		{e.Insert, k.Complete, "lsp-complete", func(c *editor.Context) { l.completion(c, false) }},
+	} {
+		if b.keys == "" {
 			continue
 		}
-		fn := n.fn
-		if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: n.name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
-			return err
-		}
-	}
-	if k.Signature != "" {
-		if err := e.Insert.Keys.Bind(k.Signature, &editor.Action{Name: "lsp-signature", Fn: func(c *editor.Context, _ int) { l.signature(c, false) }}); err != nil {
-			return err
-		}
-	}
-	if k.Complete != "" {
-		if err := e.Insert.Keys.Bind(k.Complete, &editor.Action{Name: "lsp-complete", Fn: func(c *editor.Context, _ int) { l.completion(c, false) }}); err != nil {
+		a := action(b.name, b.fn)
+		a.NoRepeat = b.mode == e.Normal // typed into an insert, like the keys
+		if err := b.mode.Keys.Bind(b.keys, a); err != nil {
 			return err
 		}
 	}
 	for name, fn := range map[string]func(c *editor.Context){
 		"lsp-info":    l.info,
 		"lsp-restart": l.restart,
-		"format":      func(c *editor.Context) { l.format(c, c.Buffer(), nil, nil) },
+		"format":      format,
 		"lsp-hints":   l.toggleHints,
 	} {
-		if err := e.Command(&editor.Action{Name: name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}, name); err != nil {
+		if err := e.Command(action(name, fn), name); err != nil {
 			return err
 		}
 	}
 	e.AddSaveHook("lsp-format", l.saveHook)
 	return nil
+}
+
+func action(name string, fn func(*editor.Context)) *editor.Action {
+	return &editor.Action{Name: name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}
 }
 
 // info shows the servers attached to the buffer.
@@ -769,7 +767,7 @@ func (l *LSP) folds(_ *editor.Context, b *editor.Buffer, done func([]editor.Line
 		return
 	}
 	cl := cs[0]
-	cl.call("textDocument/foldingRange", map[string]any{"textDocument": map[string]any{"uri": cl.docs[b].uri}},
+	cl.call("textDocument/foldingRange", map[string]any{"textDocument": docID(cl, b)},
 		func(_ *editor.Context, res json.RawMessage, err error) {
 			var rs []struct {
 				StartLine int64 `json:"startLine"`
