@@ -43,7 +43,10 @@ let
       vscode-langservers-extracted
       biome
     ] "HTML, CSS and JSON: vscode language servers, biome";
-    tailwind = spec "lang/tailwind" true [ tailwindcss-language-server ] "Tailwind CSS language server in projects using Tailwind";
+    tailwind = spec "lang/tailwind" true [
+      tailwindcss-language-server
+      biome
+    ] "Tailwind CSS: language server and class sorting (biome) in projects using Tailwind";
     nix = spec "lang/nix" true [
       nil
       nixfmt

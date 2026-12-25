@@ -43,6 +43,14 @@ func (o Options) Formatter(languages ...string) *format.Formatter {
 	}}
 }
 
+// ClassSorter sorts Tailwind CSS classes with biome's
+// useTailwindSortedClasses fix, and nothing else, as a formatter.
+func (o Options) ClassSorter(languages ...string) *format.Formatter {
+	return &format.Formatter{Name: "biome-sort-classes", Languages: languages, Command: func(path string) []string {
+		return append(o.command(path, "lint", "--write", "--unsafe", "--only=nursery/useTailwindSortedClasses"), "--stdin-file-path="+path)
+	}}
+}
+
 // Linter lints languages with biome while typing.
 func (o Options) Linter(languages ...string) *lint.Linter {
 	return &lint.Linter{
