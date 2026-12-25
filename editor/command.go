@@ -308,8 +308,7 @@ func currentLines(c *Context) LineRange {
 	if lr, ok := c.Lines(); ok {
 		return lr
 	}
-	t := c.Text()
-	l, _ := t.LineOf(c.Window().Head())
+	l, _ := c.Text().LineOf(c.Window().Head())
 	return LineRange{l, l}
 }
 
@@ -767,26 +766,9 @@ func splitSubstitute(s string) (pat, rep, flags string, err error) {
 	if s == "" {
 		return "", "", "", errors.New("usage: s/pattern/replacement/[g]")
 	}
-	d := s[0]
-	var parts []string
-	var cur strings.Builder
-	for i := 1; i < len(s); i++ {
-		switch {
-		case s[i] == '\\' && i+1 < len(s) && s[i+1] == d:
-			cur.WriteByte(d)
-			i++
-		case s[i] == d && len(parts) < 2:
-			parts = append(parts, cur.String())
-			cur.Reset()
-		default:
-			cur.WriteByte(s[i])
-		}
-	}
-	parts = append(parts, cur.String())
-	for len(parts) < 3 {
-		parts = append(parts, "")
-	}
-	return parts[0], parts[1], parts[2], nil
+	pat, rest := splitDelimited(s)
+	rep, flags = splitDelimited(s[:1] + rest)
+	return pat, rep, flags, nil
 }
 
 // timeTravel implements :earlier/:later N (states), Ns, Nm, Nh.

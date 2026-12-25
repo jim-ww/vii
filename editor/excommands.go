@@ -25,7 +25,7 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 		return errorf("usage: normal keys")
 	}
 	e := c.e
-	lr := cmdLines(c)
+	lr := currentLines(c)
 	first, last := lr.First, lr.Last
 	// Marks keep the start of each line to come as earlier lines
 	// change: for a window of lines at a time, plus one at the line after
@@ -93,16 +93,13 @@ var CmdNormal = cmd("normal", func(c *Context) error {
 var CmdSort = cmd("sort", func(c *Context) error {
 	flags := c.Args()
 	t := c.Text()
-	first, last := int64(0), lastLine(t)
-	if r, ok := c.Lines(); ok {
-		first, last = r.First, r.Last
-	}
-	start, err := t.LineStart(first)
+	lr := wholeOr(c)
+	start, err := t.LineStart(lr.First)
 	if err != nil {
 		return err
 	}
 	end := t.Size()
-	if next, err := t.LineStart(last + 1); err == nil {
+	if next, err := t.LineStart(lr.Last + 1); err == nil {
 		end = next
 	}
 	b, err := t.Bytes(start, end-start)
@@ -178,14 +175,6 @@ func cursorAtLastLine(c *Context, off int64) {
 	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(t, off))}, 0)
 }
 
-// cmdLines returns the command's range, or the cursor line.
-func cmdLines(c *Context) LineRange {
-	if r, ok := c.Lines(); ok {
-		return r
-	}
-	l, _ := c.Text().LineOf(c.Window().Head())
-	return LineRange{l, l}
-}
 
 func cmdShift(name string, outdent bool) *Action {
 	return cmd(name, func(c *Context) error {
@@ -193,7 +182,7 @@ func cmdShift(name string, outdent bool) *Action {
 		if outdent {
 			mark = "<"
 		}
-		lr := cmdLines(c)
+		lr := currentLines(c)
 		// Each further > or < shifts once more (:>>).
 		for range 1 + strings.Count(c.cmd.raw, mark) {
 			r, err := lineSpanRange(c.Text(), lr)
@@ -212,7 +201,7 @@ func cmdShift(name string, outdent bool) *Action {
 // CmdJoin joins the range's lines, or the cursor line and the next (:j;
 // :j! without inserting spaces).
 var CmdJoin = cmd("join-lines", func(c *Context) error {
-	lr := cmdLines(c)
+	lr := currentLines(c)
 	start, err := c.Text().LineStart(lr.First)
 	if err != nil {
 		return err
@@ -314,7 +303,7 @@ func insertLinesAt(b *Buffer, at int64, block string) int64 {
 // CmdCopyLines copies the range's lines below an address (:t, :co).
 var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
 	t := c.Text()
-	r := cmdLines(c)
+	r := currentLines(c)
 	at, err := destination(c)
 	if err != nil {
 		return err
@@ -331,7 +320,7 @@ var CmdCopyLines = cmd("copy-lines", func(c *Context) error {
 // CmdMoveLines moves the range's lines below an address (:m).
 var CmdMoveLines = cmd("move-lines", func(c *Context) error {
 	t := c.Text()
-	r := cmdLines(c)
+	r := currentLines(c)
 	at, err := destination(c)
 	if err != nil {
 		return err
@@ -405,7 +394,7 @@ func insertBelow(c *Context, s string) error {
 	if !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
-	off := insertLinesAt(c.Buffer(), cmdLines(c).Last+1, s)
+	off := insertLinesAt(c.Buffer(), currentLines(c).Last+1, s)
 	c.Window().SetSelections([]Selection{Cursor(firstNonBlank(c.Text(), off))}, 0)
 	return nil
 }

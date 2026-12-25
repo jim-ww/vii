@@ -203,12 +203,10 @@ func parseStructural(op byte, s string) (*structural, error) {
 			}
 			break
 		}
-		arg, rest, err := splitDelimited(s)
-		if err != nil {
-			return nil, err
-		}
+		arg, rest := splitDelimited(s)
 		st.arg, s = arg, rest
 		if op == 'x' || op == 'y' || op == 'g' || op == 'v' {
+			var err error
 			if st.re, err = compilePattern(arg); err != nil {
 				return nil, err
 			}
@@ -242,7 +240,7 @@ func isAlnum(b byte) bool {
 
 // splitDelimited splits "/text/rest" on its first character; a backslash
 // escapes the delimiter. A missing closing delimiter ends at the string end.
-func splitDelimited(s string) (string, string, error) {
+func splitDelimited(s string) (string, string) {
 	d := s[0]
 	var b strings.Builder
 	for i := 1; i < len(s); i++ {
@@ -251,12 +249,12 @@ func splitDelimited(s string) (string, string, error) {
 			b.WriteByte(d)
 			i++
 		case s[i] == d:
-			return b.String(), s[i+1:], nil
+			return b.String(), s[i+1:]
 		default:
 			b.WriteByte(s[i])
 		}
 	}
-	return b.String(), "", nil
+	return b.String(), ""
 }
 
 func (st *structural) apply(t text.Text, ranges []Range) ([]Range, error) {

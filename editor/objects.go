@@ -518,10 +518,10 @@ func sentences(t text.Text, off int64) ([]sentence, int64, int64, bool) {
 	if err != nil {
 		return nil, start, end, false
 	}
-	isBlank := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+	white := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 	var out []sentence
 	i := 0
-	for i < len(b) && isBlank(b[i]) {
+	for i < len(b) && white(b[i]) {
 		i++
 	}
 	for i < len(b) {
@@ -535,14 +535,14 @@ func sentences(t text.Text, off int64) ([]sentence, int64, int64, bool) {
 			for k < len(b) && strings.IndexByte(")]\"'", b[k]) >= 0 {
 				k++
 			}
-			if k == len(b) || isBlank(b[k]) {
+			if k == len(b) || white(b[k]) {
 				j = k
 				break
 			}
 		}
 		e := min(j, len(b))
 		w := e
-		for w < len(b) && isBlank(b[w]) {
+		for w < len(b) && white(b[w]) {
 			w++
 		}
 		out = append(out, sentence{start + int64(s), start + int64(e), start + int64(w)})

@@ -385,28 +385,22 @@ func (e *Editor) Quitting() bool { return e.quit }
 
 // Motion binds a motion in normal, operator-pending and visual modes.
 func (e *Editor) Motion(keys string, m *Motion) error {
-	for _, mode := range []*Mode{e.Normal, e.Pending, e.Visual, e.VisualLine} {
-		if err := mode.Keys.Bind(keys, m); err != nil {
-			return err
-		}
-	}
-	return nil
+	return bindIn(keys, m, e.Normal, e.Pending, e.Visual, e.VisualLine)
 }
 
 // TextObject binds a text object in operator-pending and visual modes.
 func (e *Editor) TextObject(keys string, o *TextObject) error {
-	for _, mode := range []*Mode{e.Pending, e.Visual, e.VisualLine} {
-		if err := mode.Keys.Bind(keys, o); err != nil {
-			return err
-		}
-	}
-	return nil
+	return bindIn(keys, o, e.Pending, e.Visual, e.VisualLine)
 }
 
 // Operator binds an operator in normal and visual modes.
 func (e *Editor) Operator(keys string, o *Operator) error {
-	for _, mode := range []*Mode{e.Normal, e.Visual, e.VisualLine} {
-		if err := mode.Keys.Bind(keys, o); err != nil {
+	return bindIn(keys, o, e.Normal, e.Visual, e.VisualLine)
+}
+
+func bindIn(keys string, b Binding, modes ...*Mode) error {
+	for _, m := range modes {
+		if err := m.Keys.Bind(keys, b); err != nil {
 			return err
 		}
 	}
