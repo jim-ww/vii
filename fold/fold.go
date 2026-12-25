@@ -11,6 +11,7 @@
 package fold
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 
@@ -201,10 +202,7 @@ func (f *buffer) at(line int64) []int {
 	}
 	// Outer folds start earlier, or as early and end later.
 	slices.SortStableFunc(hits, func(a, b hit) int {
-		if a.start != b.start {
-			return int(a.start - b.start)
-		}
-		return int(b.end - a.end)
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
 	out := make([]int, len(hits))
 	for i, h := range hits {
@@ -283,10 +281,7 @@ func (f *buffer) depths() []int {
 		}
 	}
 	slices.SortStableFunc(ivs, func(a, b iv) int {
-		if a.start != b.start {
-			return int(a.start - b.start)
-		}
-		return int(b.end - a.end)
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
 	out := make([]int, len(f.folds))
 	var stack []int64 // ends of the folds holding the current one

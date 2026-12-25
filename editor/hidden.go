@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -31,12 +32,7 @@ func NewHiddenLines(runs []LineRange) *HiddenLines {
 			spans = append(spans, lineSpan{r.First, r.Last})
 		}
 	}
-	slices.SortFunc(spans, func(a, b lineSpan) int {
-		if a.first != b.first {
-			return int(a.first - b.first)
-		}
-		return int(b.last - a.last)
-	})
+	slices.SortFunc(spans, func(a, b lineSpan) int { return cmp.Compare(a.first, b.first) })
 	out := spans[:0]
 	for _, s := range spans {
 		if n := len(out); n > 0 && s.first <= out[n-1].last {
