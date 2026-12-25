@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ type client struct {
 	cfg    *Server
 	root   string
 	cmd    *exec.Cmd
+	log    io.WriteCloser // the server's stderr
 	out    *outbox
 	nextID int
 	// pending maps request ids to their callbacks.
@@ -108,11 +111,13 @@ func (l *LSP) start(ctx *editor.Context, cfg *Server, root string) (*client, err
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = logFile(cfg.Name)
+	log := logFile(cfg.Name)
+	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
+		log.Close()
 		return nil, fmt.Errorf("%s: %w", cfg.Name, err)
 	}
-	c := &client{l: l, cfg: cfg, root: root, cmd: cmd, out: newOutbox(),
+	c := &client{l: l, cfg: cfg, root: root, cmd: cmd, log: log, out: newOutbox(),
 		pending: map[int]func(*editor.Context, json.RawMessage, error){}, docs: map[*editor.Buffer]*document{}, syncKind: 2}
 	go c.out.run(stdin)
 	editor.Stream(ctx, editor.TaskOptions{Name: cfg.Name, Source: "lsp", Timeout: -1},
@@ -139,18 +144,23 @@ func (l *LSP) start(ctx *editor.Context, cfg *Server, root string) (*client, err
 }
 
 // logFile returns where a server's stderr goes.
-func logFile(name string) io.Writer {
+func logFile(name string) io.WriteCloser {
+	discard := nopCloser{io.Discard}
 	path := logPath(name)
 	if path == "" {
-		return io.Discard
+		return discard
 	}
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		return io.Discard
+		return discard
 	}
 	return f
 }
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
 
 func (c *client) send(v any) {
 	if c.dead != nil {
@@ -302,7 +312,15 @@ func (c *client) exited(ctx *editor.Context, err error) {
 		}
 	}
 	c.out.close()
+	c.log.Close()
 	c.l.forget(ctx, c)
+	// Fail what was waiting for an answer (a save waiting on a format,
+	// say) before the exit message, so the message stays.
+	pending := c.pending
+	c.pending = map[int]func(*editor.Context, json.RawMessage, error){}
+	for _, id := range slices.Sorted(maps.Keys(pending)) {
+		pending[id](ctx, nil, c.dead)
+	}
 	if !c.l.quitting {
 		ctx.Message("%s: %v (log: %s)", c.cfg.Name, c.dead, logPath(c.cfg.Name))
 	}

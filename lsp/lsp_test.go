@@ -165,6 +165,8 @@ func fakeServer() {
 			}})
 		case "vii/doc":
 			reply(docs[uriOf()])
+		case "vii/die":
+			os.Exit(1)
 		case "textDocument/didOpen":
 			td := p["textDocument"].(map[string]any)
 			docs[td["uri"].(string)] = td["text"].(string)
@@ -488,6 +490,18 @@ func TestIncrementalSync(t *testing.T) {
 		}
 	}
 	t.Logf("%d comparisons", checks)
+}
+
+// TestServerDies fails requests left unanswered by a server that exits.
+func TestServerDies(t *testing.T) {
+	e, l := harness(t, "package main\n", nil)
+	b := e.Window().Buffer()
+	wait(t, e, "server", func() bool { return len(l.Servers(b)) == 1 && !strings.HasSuffix(l.Servers(b)[0], "…") })
+	var got error
+	for _, cl := range l.byBuf[b] {
+		cl.call("vii/die", nil, func(_ *editor.Context, _ json.RawMessage, err error) { got = err })
+	}
+	wait(t, e, "failed request", func() bool { return got != nil })
 }
 
 func TestMaxSize(t *testing.T) {
