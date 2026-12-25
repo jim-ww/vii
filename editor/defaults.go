@@ -649,6 +649,17 @@ func innerLines(t text.Text, r Range) Range {
 	return Range{min(firstNonBlank(t, start), end), end}
 }
 
+// insertAt starts insert mode with each cursor moved to where(head).
+func insertAt(name string, where func(t text.Text, head int64) int64) *Action {
+	return action(name, func(c *Context, n int) {
+		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
+			p := where(t, s.Head)
+			return edit{R: Range{p, p}, Cursor: p}
+		})
+		c.e.startInsert(c, n, false)
+	})
+}
+
 func action(name string, fn func(c *Context, count int)) *Action {
 	return &Action{Name: name, Fn: fn}
 }
@@ -668,31 +679,15 @@ var (
 	ActionDeleteToEnd    = action("delete-to-end", func(c *Context, _ int) { c.Operate(OpDelete, MotionLineEnd) })
 	ActionChangeToEnd    = action("change-to-end", func(c *Context, _ int) { c.Operate(OpChange, MotionLineEnd) })
 	ActionInsert         = action("insert", func(c *Context, n int) { c.e.startInsert(c, n, false) })
-	ActionAppend         = action("append", func(c *Context, n int) {
-		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
-			p := s.Head
-			if p < lineEnd(t, p) {
-				p = nextCluster(t, p)
-			}
-			return edit{R: Range{p, p}, Cursor: p}
-		})
-		c.e.startInsert(c, n, false)
+	ActionAppend         = insertAt("append", func(t text.Text, p int64) int64 {
+		if p < lineEnd(t, p) {
+			p = nextCluster(t, p)
+		}
+		return p
 	})
-	ActionInsertLineStart = action("insert-line-start", func(c *Context, n int) {
-		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
-			p := firstNonBlank(t, s.Head)
-			return edit{R: Range{p, p}, Cursor: p}
-		})
-		c.e.startInsert(c, n, false)
-	})
-	ActionAppendLineEnd = action("append-line-end", func(c *Context, n int) {
-		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
-			p := lineEnd(t, s.Head)
-			return edit{R: Range{p, p}, Cursor: p}
-		})
-		c.e.startInsert(c, n, false)
-	})
-	ActionOpenBelow = action("open-below", func(c *Context, n int) {
+	ActionInsertLineStart = insertAt("insert-line-start", firstNonBlank)
+	ActionAppendLineEnd   = insertAt("append-line-end", lineEnd)
+	ActionOpenBelow       = action("open-below", func(c *Context, n int) {
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			end := lineEnd(t, s.Head)
 			ins := append(lineBreak(t, end), c.e.autoIndent(t, s.Head, false)...)
