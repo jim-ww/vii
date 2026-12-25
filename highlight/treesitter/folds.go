@@ -113,12 +113,7 @@ func findFolds(ctx context.Context, g *foldGrammar, t text.Text) ([]editor.LineR
 	if err != nil {
 		return nil, err
 	}
-	tree := parser.ParseWithOptions(func(i int, _ ts.Point) []byte {
-		if i >= len(src) {
-			return nil
-		}
-		return src[i:min(i+64<<10, len(src))]
-	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool { return ctx.Err() != nil }})
+	tree := parse(ctx, parser, src)
 	if tree == nil {
 		return nil, ctx.Err()
 	}

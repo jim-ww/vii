@@ -136,12 +136,7 @@ func (e *Engine) Highlight(ctx context.Context, lang string, src []byte) ([]high
 	if err := parser.SetLanguage(g.lang); err != nil {
 		return nil, err
 	}
-	tree := parser.ParseWithOptions(func(i int, _ ts.Point) []byte {
-		if i >= len(src) {
-			return nil
-		}
-		return src[i:min(i+64<<10, len(src))]
-	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool { return ctx.Err() != nil }})
+	tree := parse(ctx, parser, src)
 	if tree == nil {
 		return nil, ctx.Err()
 	}
@@ -209,4 +204,14 @@ func captureToken(name string) highlight.Token {
 		}
 	}
 	return highlight.None
+}
+
+// parse parses src in chunks, giving up when ctx is done (nil then).
+func parse(ctx context.Context, parser *ts.Parser, src []byte) *ts.Tree {
+	return parser.ParseWithOptions(func(i int, _ ts.Point) []byte {
+		if i >= len(src) {
+			return nil
+		}
+		return src[i:min(i+64<<10, len(src))]
+	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool { return ctx.Err() != nil }})
 }
