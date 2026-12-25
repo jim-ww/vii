@@ -95,7 +95,7 @@ func (cfg Config) complete(c *editor.Context) {
 		return
 	}
 	b := c.Buffer()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	dir, start, ok := pathBefore(c.Text(), head)
 	if !ok {
 		return
@@ -134,13 +134,13 @@ func (cfg Config) complete(c *editor.Context) {
 			if err != nil || len(items) == 0 || !c.InInsert() || c.Buffer() != b {
 				return
 			}
-			head := c.Window().Selections()[c.Window().Primary()].Head
+			head := c.Window().Head()
 			if d, s, ok := pathBefore(c.Text(), head); !ok || d != dir || s != start {
 				return // typed on to another directory
 			}
 			c.ShowMenu(&editor.Menu{Items: items, Source: Source, Priority: cfg.Priority, Start: start,
 				Accept: func(c *editor.Context, it editor.ListItem, start int64) {
-					head := c.Window().Selections()[c.Window().Primary()].Head
+					head := c.Window().Head()
 					c.Buffer().Replace(start, head-start, []byte(it.Text))
 					if strings.HasSuffix(it.Text, "/") {
 						cfg.complete(c) // on into the directory

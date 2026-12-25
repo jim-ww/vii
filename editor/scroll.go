@@ -22,7 +22,7 @@ func (w *Window) scrollOff(so int) int64 {
 // so lines around it.
 func (w *Window) followCursor(so int) {
 	t := w.buf.Text()
-	line, err := t.LineOf(w.Selections()[w.primary].Head)
+	line, err := t.LineOf(w.Head())
 	if err != nil {
 		return
 	}
@@ -162,7 +162,7 @@ func fullPage(w *Window, count int) int64 {
 func placeLine(name string, num, den int64) *Action {
 	return &Action{Name: name, NoRepeat: true, Fn: func(c *Context, _ int) {
 		w := c.Window()
-		line, _ := c.Text().LineOf(w.Selections()[w.primary].Head)
+		line, _ := c.Text().LineOf(w.Head())
 		off := w.scrollOff(c.e.ScrollOff)
 		above := off + (w.height()-1-2*off)*num/den
 		if w.buf.hasClosedFolds() {

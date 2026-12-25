@@ -56,7 +56,7 @@ func words(b []byte, base, skip int64, seen map[string]bool, out []string) []str
 func Words(c *Context, backward bool) (int64, []string) {
 	e := c.e
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start := head
 	for start > 0 {
 		r, n := lastRune(t, start)
@@ -105,7 +105,7 @@ func Words(c *Context, backward bool) (int64, []string) {
 // cursor (Words).
 func completeWords(c *Context, backward bool) {
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start, list := Words(c, backward)
 	prefix, _ := t.Bytes(start, head-start)
 	var items []ListItem
@@ -148,7 +148,7 @@ var (
 func completeLines(c *Context) {
 	e := c.e
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start := firstNonBlank(t, head)
 	if start > head {
 		start = head
@@ -193,7 +193,7 @@ func completeLines(c *Context) {
 // before the cursor (<C-x><C-f>).
 func completeFileNames(c *Context) {
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start := head
 	for start > lineStart(t, head) {
 		r, n := lastRune(t, start)

@@ -22,7 +22,7 @@ var (
 // cursorLine returns the primary cursor's line.
 func cursorLine(c *editor.Context) int64 {
 	w := c.Window()
-	l, _ := c.Text().LineOf(w.Selections()[w.Primary()].Head)
+	l, _ := c.Text().LineOf(w.Head())
 	return l
 }
 

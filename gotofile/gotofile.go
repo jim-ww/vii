@@ -84,7 +84,7 @@ func openExternal(c *editor.Context, selection bool) {
 		}
 	} else {
 		w := c.Window()
-		target = urlAt(c, w.Selections()[w.Primary()].Head)
+		target = urlAt(c, w.Head())
 		if target == "" {
 			if name, _, _ := fileUnderCursor(c); name != "" {
 				if path, err := e.FindFile(name, c.Buffer().Path); err == nil {
@@ -133,7 +133,7 @@ func isFileChar(r rune) bool {
 // and column after it, if any.
 func fileUnderCursor(c *editor.Context) (string, int, int) {
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	ls, le := editor.LineStart(t, head), editor.LineEnd(t, head)
 	b, err := t.Bytes(ls, min(le-ls, 4096))
 	if err != nil {

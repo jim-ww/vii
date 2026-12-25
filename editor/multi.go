@@ -129,7 +129,7 @@ var (
 	// ActionKeepPrimary drops every selection but the primary one.
 	ActionKeepPrimary = &Action{Name: "keep-primary", NoRepeat: true, Fn: func(c *Context, _ int) {
 		w := c.Window()
-		w.SetSelections([]Selection{w.Selections()[w.primary]}, 0)
+		w.SetSelections([]Selection{w.PrimarySelection()}, 0)
 	}}
 )
 

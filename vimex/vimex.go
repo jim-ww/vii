@@ -35,7 +35,7 @@ func currentLines(c *editor.Context) editor.LineRange {
 		return lr
 	}
 	w := c.Window()
-	l, _ := c.Text().LineOf(w.Selections()[w.Primary()].Head)
+	l, _ := c.Text().LineOf(w.Head())
 	return editor.LineRange{First: l, Last: l}
 }
 
@@ -190,7 +190,7 @@ var cmdRetab = editor.NewCommand("retab", func(c *editor.Context) error {
 		return nil
 	}
 	w := c.Window()
-	line, _ := t.LineOf(w.Selections()[w.Primary()].Head)
+	line, _ := t.LineOf(w.Head())
 	b.ReplaceMany(changes)
 	b.Commit()
 	start, _ := b.Text().LineStart(line)

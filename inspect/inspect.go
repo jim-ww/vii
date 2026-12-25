@@ -59,7 +59,7 @@ func Bundle() editor.Package {
 // charInfo shows the code of the character under the cursor (ga).
 var charInfo = &editor.Action{Name: "char-info", NoRepeat: true, Fn: func(c *editor.Context, _ int) {
 	t := c.Text()
-	off := c.Window().Selections()[c.Window().Primary()].Head
+	off := c.Window().Head()
 	b, _ := t.Bytes(off, min(utf8.UTFMax, t.Size()-off))
 	if len(b) == 0 || b[0] == '\n' {
 		c.Message("NUL")

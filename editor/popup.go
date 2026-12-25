@@ -274,7 +274,7 @@ func (e *Editor) refreshMenu() {
 		return
 	}
 	t := e.win.buf.Text()
-	head := e.win.Selections()[e.win.primary].Head
+	head := e.win.Head()
 	// Each menu filters by the text from its start; one the cursor left
 	// goes.
 	queries := make([]string, 0, len(ms.menus))
@@ -334,7 +334,7 @@ var (
 			m.Accept(c, it, m.Start)
 			return
 		}
-		head := c.Window().Selections()[c.Window().primary].Head
+		head := c.Window().Head()
 		c.Buffer().Replace(m.Start, head-m.Start, []byte(it.Text))
 	})
 	ActionMenuClose = menuAction("menu-close", func(c *Context, _ *menuState) { c.e.menu = nil })

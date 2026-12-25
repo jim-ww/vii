@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func cursorOf(w *Window) int64 { return w.Selections()[w.Primary()].Head }
+func cursorOf(w *Window) int64 { return w.Head() }
 
 func TestBufferList(t *testing.T) {
 	fsys := memFS{"a": []byte("aaa\n"), "b": []byte("bbb\n"), "c": []byte("ccc\n")}

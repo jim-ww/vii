@@ -145,7 +145,7 @@ func (e *Editor) execute(c *Context, line string) error {
 		if err != nil {
 			return err
 		}
-		e.win.pushJump(e.win.Selections()[e.win.primary].Head)
+		e.win.pushJump(e.win.Head())
 		e.win.SetSelections([]Selection{Cursor(firstNonBlank(t, start))}, 0)
 		return nil
 	}
@@ -203,7 +203,7 @@ func parseRange(c *Context, s string) (*LineRange, string, error) {
 
 func parseAddress(c *Context, s string) (int64, string, bool, error) {
 	t := c.Text()
-	cur, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	cur, _ := t.LineOf(c.Window().Head())
 	var line int64
 	ok := true
 	switch {
@@ -309,7 +309,7 @@ func currentLines(c *Context) LineRange {
 		return lr
 	}
 	t := c.Text()
-	l, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	l, _ := t.LineOf(c.Window().Head())
 	return LineRange{l, l}
 }
 
@@ -990,7 +990,7 @@ func searchWord(forward bool) *Action { return searchWordAction(forward, true) }
 func searchWordAction(forward, whole bool) *Action {
 	return &Action{Name: "search-word", NoRepeat: true, Fn: func(c *Context, count int) {
 		t := c.Text()
-		r := wordObject(t, c.Window().Selections()[c.Window().Primary()].Head, false)
+		r := wordObject(t, c.Window().Head(), false)
 		w, err := t.Bytes(r.Start, r.End-r.Start)
 		if err != nil || len(strings.TrimSpace(string(w))) == 0 {
 			c.Message("no word under cursor")
@@ -1026,7 +1026,7 @@ var (
 	ActionFileInfo = &Action{Name: "file-info", NoRepeat: true, Fn: func(c *Context, _ int) {
 		b := c.Buffer()
 		t := b.Text()
-		head := c.Window().Selections()[c.Window().Primary()].Head
+		head := c.Window().Head()
 		line, _ := t.LineOf(head)
 		lines := lastLine(t) + 1
 		state := ""

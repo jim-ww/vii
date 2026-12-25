@@ -35,7 +35,7 @@ func (e *Editor) ModeName() string {
 func (w *Window) blockBounds() (first, last int64, left, right int, toEnd bool) {
 	t := w.buf.Text()
 	tw := w.buf.TabWidth()
-	s := w.Selections()[w.primary]
+	s := w.PrimarySelection()
 	la, _ := t.LineOf(s.Anchor)
 	lh, _ := t.LineOf(s.Head)
 	ca, ch := column(t, s.Anchor, tw), column(t, s.Head, tw)
@@ -90,7 +90,7 @@ var (
 		}
 		w := c.Window()
 		if !e.visual() {
-			s := w.Selections()[w.primary]
+			s := w.PrimarySelection()
 			w.SetSelections([]Selection{s}, 0)
 		}
 		e.mode, e.block = e.Visual, true
@@ -106,7 +106,7 @@ var (
 		w := c.Window()
 		t := c.Text()
 		tw := c.Buffer().TabWidth()
-		s := w.Selections()[w.primary]
+		s := w.PrimarySelection()
 		ca, ch := column(t, s.Anchor, tw), column(t, s.Head, tw)
 		anchor := atColumn(t, lineStart(t, s.Anchor), ch, tw)
 		head := atColumn(t, lineStart(t, s.Head), ca, tw)
@@ -162,7 +162,7 @@ func putBlock(c *Context, r Register, count int, before bool) {
 	w := c.Window()
 	t := c.Text()
 	tw := c.Buffer().TabWidth()
-	head := w.Selections()[w.primary].Head
+	head := w.Head()
 	col := column(t, head, tw)
 	if !before && head < lineEnd(t, head) {
 		col = column(t, nextCluster(t, head), tw)
@@ -209,7 +209,7 @@ func (w *Window) blockHighlight(t text.Text) []Selection {
 		out = append(out, Selection{Anchor: r.Start, Head: prevCluster(t, r.End)})
 	}
 	if len(out) == 0 {
-		head := w.Selections()[w.primary].Head
+		head := w.Head()
 		out = []Selection{Cursor(head)}
 	}
 	return out

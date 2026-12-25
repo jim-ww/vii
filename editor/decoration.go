@@ -338,7 +338,7 @@ func MatchingBracket(st Style) Decorator {
 			return nil
 		}
 		t := w.buf.Text()
-		head := w.Selections()[w.primary].Head
+		head := w.Head()
 		m, ok := matchBracket(t, head)
 		if !ok {
 			return nil

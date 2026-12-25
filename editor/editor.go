@@ -694,7 +694,7 @@ func (e *Editor) move(c *Context, m *Motion) {
 	from := sels[e.win.primary].Head
 	buf := e.win.buf
 	defer func() {
-		if to := e.win.Selections()[e.win.primary].Head; m.Jump && to != from && e.win.buf == buf {
+		if to := e.win.Head(); m.Jump && to != from && e.win.buf == buf {
 			e.win.pushJump(from)
 		}
 	}()

@@ -135,6 +135,20 @@ func (w *Window) Selections() []Selection {
 // Primary returns the index of the primary selection.
 func (w *Window) Primary() int { return w.primary }
 
+// PrimarySelection returns the primary selection.
+func (w *Window) PrimarySelection() Selection {
+	m := w.sels[w.primary]
+	a, _ := w.buf.marks.Get(m.anchor)
+	h, _ := w.buf.marks.Get(m.head)
+	return Selection{a, h}
+}
+
+// Head returns the head of the primary selection: the cursor.
+func (w *Window) Head() int64 {
+	h, _ := w.buf.marks.Get(w.sels[w.primary].head)
+	return h
+}
+
 // SetSelections replaces the selection set. Selections are sorted and
 // overlapping ones merged; primary indexes s and follows its selection.
 // An empty s is ignored.

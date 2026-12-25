@@ -119,7 +119,7 @@ func (d *debugger) toggle(c *editor.Context, cond string) {
 		return
 	}
 	t := b.Text()
-	line := lineOf(t, c.Window().Selections()[c.Window().Primary()].Head)
+	line := lineOf(t, c.Window().Head())
 	if i := d.find(b, line); i >= 0 {
 		if cond == "" {
 			b.Marks().Remove(d.bps[b][i].mark)
@@ -217,7 +217,7 @@ func (d *debugger) debug(c *editor.Context) {
 	args := []string{d.cfg.Dlv, "debug", "--init", script, "{dir}"}
 	if strings.HasSuffix(b.Path, "_test.go") {
 		args = []string{d.cfg.Dlv, "test", "--init", script, "{dir}"}
-		if name := enclosingTest(b.Text(), c.Window().Selections()[c.Window().Primary()].Head); name != "" {
+		if name := enclosingTest(b.Text(), c.Window().Head()); name != "" {
 			args = append(args, "--", "-test.run", "^"+name+"$")
 		}
 	}
@@ -235,7 +235,7 @@ func (d *debugger) test(c *editor.Context, all bool) {
 		return
 	}
 	args := []string{d.cfg.Go, "test", "-v"}
-	if name := enclosingTest(b.Text(), c.Window().Selections()[c.Window().Primary()].Head); name != "" {
+	if name := enclosingTest(b.Text(), c.Window().Head()); name != "" {
 		args = append(args, "-run", "^"+name+"$")
 	}
 	run.Run(c, run.Command{Args: append(args, "."), Dir: "dir", Wait: true, Save: true})

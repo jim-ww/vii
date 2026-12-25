@@ -18,7 +18,7 @@ import (
 // cursor.
 func cursorParams(c *editor.Context, cl *client) map[string]any {
 	b := c.Buffer()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	return map[string]any{
 		"textDocument": map[string]any{"uri": cl.docs[b].uri},
 		"position":     toPosition(b.Text(), head, cl.enc),
@@ -158,7 +158,7 @@ func (l *LSP) rename(c *editor.Context) {
 		return
 	}
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	w := editor.WordAt(t, head)
 	word, _ := t.Bytes(w.Start, w.End-w.Start)
 	params := cursorParams(c, cl)
@@ -188,7 +188,7 @@ func (l *LSP) codeActions(c *editor.Context) {
 		c.Message("no language server for code actions")
 		return
 	}
-	sel := c.Window().Selections()[c.Window().Primary()]
+	sel := c.Window().PrimarySelection()
 	t := b.Text()
 	type action struct {
 		cl *client

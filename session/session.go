@@ -130,7 +130,7 @@ func (s *session) restore(w *editor.Window, b *editor.Buffer) {
 	if !ok {
 		return
 	}
-	if head := w.Selections()[w.Primary()].Head; head != 0 {
+	if head := w.Head(); head != 0 {
 		return // already placed (a jump)
 	}
 	t := b.Text()
@@ -150,7 +150,7 @@ func (s *session) remember(e *editor.Editor, b *editor.Buffer) {
 	off, ok := b.LastCursor()
 	for _, w := range e.Windows() {
 		if w.Buffer() == b {
-			off, ok = w.Selections()[w.Primary()].Head, true
+			off, ok = w.Head(), true
 		}
 	}
 	if !ok {

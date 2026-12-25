@@ -29,7 +29,7 @@ func (cfg Config) Bundle() editor.Package {
 			}
 			cursor := int64(-1)
 			if w == c.Window() && c.Editor().Mode() == c.Editor().Insert {
-				cursor = w.Selections()[w.Primary()].Head
+				cursor = w.Head()
 			}
 			st := editor.Or(cfg.Style, c.Editor().Theme.Whitespace)
 			var out []editor.Decoration

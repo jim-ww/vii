@@ -23,7 +23,7 @@ func (cfg Config) Bundle() editor.Package {
 			if w != c.Window() {
 				return nil
 			}
-			h := w.Selections()[w.Primary()].Head
+			h := w.Head()
 			return []editor.Decoration{{Kind: editor.Line, Range: editor.Range{Start: h, End: h}, Style: editor.Or(cfg.Style, c.Editor().Theme.CursorLine), Priority: -100}}
 		})
 		return nil

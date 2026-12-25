@@ -58,7 +58,7 @@ func (e *Editor) oneBlockCursor() {
 // and '<,'>.
 func (e *Editor) rememberVisual() {
 	e.lastVisual, e.lastBlock = e.mode, e.blockwise()
-	s := e.win.Selections()[e.win.primary]
+	s := e.win.PrimarySelection()
 	e.win.buf.setMark('<', s.Start())
 	e.win.buf.setMark('>', s.End())
 }

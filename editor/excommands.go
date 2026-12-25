@@ -179,7 +179,7 @@ func cmdLines(c *Context) LineRange {
 	if r, ok := c.Lines(); ok {
 		return r
 	}
-	l, _ := c.Text().LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	l, _ := c.Text().LineOf(c.Window().Head())
 	return LineRange{l, l}
 }
 

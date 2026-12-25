@@ -152,7 +152,7 @@ func (w *Window) pushJump(off int64) {
 
 // jumpBy moves n entries through the jumplist (back if negative).
 func (w *Window) jumpBy(n int) bool {
-	head := w.Selections()[w.primary].Head
+	head := w.Head()
 	if w.jumpIdx == len(w.jumps) && n < 0 {
 		// Leaving the newest position: remember it for <C-i>.
 		w.pushJump(head)
@@ -178,7 +178,7 @@ var (
 	ActionSetMark = &Action{Name: "set-mark", Arg: true, NoRepeat: true, Fn: func(c *Context, _ int) {
 		r := c.Arg()
 		w := c.Window()
-		head := w.Selections()[w.primary].Head
+		head := w.Head()
 		switch {
 		case 'a' <= r && r <= 'z':
 			c.Buffer().setMark(r, head)

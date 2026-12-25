@@ -587,7 +587,7 @@ func putIndented(c *Context, count int, before bool) {
 	if r.Linewise && len(r.Values) > 0 {
 		t := c.Text()
 		tw := c.Buffer().TabWidth()
-		head := c.Window().Selections()[c.Window().Primary()].Head
+		head := c.Window().Head()
 		ls := lineStart(t, head)
 		want := column(t, firstNonBlank(t, ls), tw)
 		unit := c.indentUnit()
@@ -762,7 +762,7 @@ var (
 		c.e.storeTyped()
 		c.e.dropUnusedIndent(c)
 		c.e.repeatInsert(c)
-		c.Buffer().setMark('^', c.Window().Selections()[c.Window().Primary()].Head)
+		c.Buffer().setMark('^', c.Window().Head())
 		eachSelection(c, func(t text.Text, _ int, s Selection) edit {
 			p := s.Head
 			if p > lineStart(t, p) {
@@ -849,7 +849,7 @@ var (
 		e.dropUnusedIndent(c)
 		e.repeatInsert(c)
 		w := c.Window()
-		c.Buffer().setMark('^', w.Selections()[w.Primary()].Head)
+		c.Buffer().setMark('^', w.Head())
 		c.SetMode(e.Normal)
 		e.insertOnce, e.insertOnceArmed = true, true
 		// Cursors past their line's end go onto its last character, and
@@ -1080,7 +1080,7 @@ func (e *Editor) trackTyped() {
 	if e.typedBuf == nil {
 		b := e.win.buf
 		e.typedBuf = b
-		e.typedFrom = b.Marks().Add(e.win.Selections()[e.win.primary].Head, text.Left)
+		e.typedFrom = b.Marks().Add(e.win.Head(), text.Left)
 	}
 }
 
@@ -1103,7 +1103,7 @@ func (e *Editor) storeTyped() {
 		return
 	}
 	from, ok := b.Marks().Get(e.typedFrom)
-	head := e.win.Selections()[e.win.primary].Head
+	head := e.win.Head()
 	if !ok || from > head || head-from > maxTyped {
 		return
 	}

@@ -61,6 +61,6 @@ func Settle(e *editor.Editor) {
 // Line returns the cursor's line, from 1.
 func Line(e *editor.Editor) int {
 	w := e.Window()
-	l, _ := w.Buffer().Text().LineOf(w.Selections()[w.Primary()].Head)
+	l, _ := w.Buffer().Text().LineOf(w.Head())
 	return int(l) + 1
 }

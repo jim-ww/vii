@@ -60,7 +60,7 @@ func (cfg Config) Bundle() editor.Package {
 
 func (cfg Config) complete(c *editor.Context) {
 	t := c.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start, words := editor.Words(c, true)
 	b, _ := t.Bytes(start, head-start)
 	prefix := string(b)

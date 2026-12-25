@@ -178,7 +178,7 @@ func gotoDiagnostic(c *Context, forward bool) {
 		return
 	}
 	t := b.Text()
-	line := lineStart(t, c.Window().Selections()[c.Window().primary].Head)
+	line := lineStart(t, c.Window().Head())
 	pick := -1
 	if forward {
 		for i, d := range ds {
@@ -214,7 +214,7 @@ var (
 	ActionLineDiagnostics = &Action{Name: "line-diagnostics", NoRepeat: true, Fn: func(c *Context, _ int) {
 		b := c.Buffer()
 		t := b.Text()
-		line := lineStart(t, c.Window().Selections()[c.Window().primary].Head)
+		line := lineStart(t, c.Window().Head())
 		var lines []string
 		for _, d := range b.Diagnostics() {
 			if lineStart(t, d.Range.Start) != line {

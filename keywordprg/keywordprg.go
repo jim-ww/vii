@@ -61,7 +61,7 @@ func Lookup(c *editor.Context, n int) bool {
 	}
 	w := c.Window()
 	t := c.Text()
-	r := editor.WordAt(t, w.Selections()[w.Primary()].Head)
+	r := editor.WordAt(t, w.Head())
 	b, err := t.Bytes(r.Start, r.End-r.Start)
 	word := string(b)
 	if err != nil || word == "" {

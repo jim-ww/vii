@@ -131,7 +131,7 @@ func run(c *editor.Context, cmd Command) {
 	if b.Path != "" {
 		dir = filepath.Dir(file)
 	}
-	line, _ := b.Text().LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	line, _ := b.Text().LineOf(c.Window().Head())
 	r := strings.NewReplacer("{file}", file, "{dir}", dir, "{root}", root, "{line}", strconv.FormatInt(line+1, 10))
 	args := make([]string, len(cmd.Args))
 	for i, a := range cmd.Args {

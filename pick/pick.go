@@ -280,7 +280,7 @@ func (p *picker) grep(c *editor.Context) { p.grepPicker(c, "grep", "", false) }
 
 func (p *picker) word(c *editor.Context) {
 	t := c.Text()
-	r := editor.WordAt(t, c.Window().Selections()[c.Window().Primary()].Head)
+	r := editor.WordAt(t, c.Window().Head())
 	w, _ := t.Bytes(r.Start, r.End-r.Start)
 	if len(w) == 0 {
 		c.Message("no word under cursor")

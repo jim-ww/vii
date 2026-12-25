@@ -169,7 +169,7 @@ func hscroll(name string, by func(w *Window, n int) int, edge int) *Action {
 		}
 		t := c.Text()
 		tw := c.Buffer().TabWidth()
-		head := w.Selections()[w.primary].Head
+		head := w.Head()
 		col := column(t, head, tw)
 		switch edge {
 		case 0:

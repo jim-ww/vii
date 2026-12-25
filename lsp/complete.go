@@ -22,7 +22,7 @@ func (l *LSP) completion(c *editor.Context, triggered bool) {
 		l.complete.ids = map[*client]int{}
 	}
 	t := b.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	start := editor.WordBefore(t, head)
 	version := b.Version()
 	type entry struct {
@@ -122,7 +122,7 @@ func sortKey(it CompletionItem) string {
 func (l *LSP) acceptCompletion(c *editor.Context, cl *client, it CompletionItem, start int64) {
 	b := c.Buffer()
 	t := b.Text()
-	head := c.Window().Selections()[c.Window().Primary()].Head
+	head := c.Window().Head()
 	newText := it.InsertText
 	if newText == "" {
 		newText = it.Label

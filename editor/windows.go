@@ -566,7 +566,7 @@ func overlaps(a, al, b, bl int) bool { return a < b+bl && b < a+al }
 func (c *Context) Jump(b *Buffer, off int64) {
 	e := c.e
 	w := e.win
-	w.pushJump(w.Selections()[w.primary].Head)
+	w.pushJump(w.Head())
 	e.Show(w, b)
 	off = min(max(off, 0), b.Text().Size())
 	w.SetSelections([]Selection{Cursor(off)}, 0)

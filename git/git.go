@@ -201,7 +201,7 @@ func (g *gitPkg) hunkAt(c *editor.Context) (*state, diff.Hunk, bool) {
 	if st == nil {
 		return nil, diff.Hunk{}, false
 	}
-	line, _ := c.Text().LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	line, _ := c.Text().LineOf(c.Window().Head())
 	for _, h := range st.hunks {
 		end := h.NewStart + max(h.NewLines, 1)
 		if int(line) >= h.NewStart-boolInt(h.NewLines == 0) && int(line) < end {
@@ -225,7 +225,7 @@ func (g *gitPkg) gotoHunk(c *editor.Context, forward bool) {
 		return
 	}
 	t := c.Text()
-	line, _ := t.LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	line, _ := t.LineOf(c.Window().Head())
 	target := -1
 	if forward {
 		for i, h := range st.hunks {
@@ -305,7 +305,7 @@ func (g *gitPkg) blame(c *editor.Context) {
 	if b.Path == "" {
 		return
 	}
-	line, _ := c.Text().LineOf(c.Window().Selections()[c.Window().Primary()].Head)
+	line, _ := c.Text().LineOf(c.Window().Head())
 	abs, _ := filepath.Abs(b.Path)
 	dir, name := filepath.Split(abs)
 	n := fmt.Sprint(line + 1)

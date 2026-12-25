@@ -12,7 +12,7 @@ import (
 func state(e *editor.Editor) string {
 	w := e.Window()
 	s := w.Buffer().Text().String()
-	h := w.Selections()[w.Primary()].Head
+	h := w.Head()
 	return s[:h] + "|" + s[h:]
 }
 
