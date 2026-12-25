@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 )
@@ -17,17 +19,6 @@ func newEditor(t *testing.T) *editor.Editor {
 	return e
 }
 
-func typeKeys(t *testing.T, e *editor.Editor, keys string) {
-	t.Helper()
-	ks, err := editor.ParseKeys(keys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range ks {
-		e.Handle(k)
-	}
-}
-
 func screen(e *editor.Editor) []string {
 	g := editor.NewGrid(40, 6)
 	e.Render(g)
@@ -39,33 +30,33 @@ func TestTabs(t *testing.T) {
 	if rows := screen(e); strings.Contains(rows[0], " 1 ") {
 		t.Fatalf("tab line with one tab: %q", rows[0])
 	}
-	typeKeys(t, e, ":tabnew<CR>")
+	edtest.Press(e, ":tabnew<CR>")
 	rows := screen(e)
 	if !strings.Contains(rows[0], " 1 a.txt  2 a.txt") {
 		t.Fatalf("tab line %q", rows[0])
 	}
 	// Splits belong to their tab.
-	typeKeys(t, e, ":vsplit<CR>")
+	edtest.Press(e, ":vsplit<CR>")
 	if n := len(e.Windows()); n != 2 {
 		t.Fatalf("%d windows in tab 2", n)
 	}
-	typeKeys(t, e, "gt")
+	edtest.Press(e, "gt")
 	if n := len(e.Windows()); n != 1 {
 		t.Fatalf("%d windows in tab 1", n)
 	}
-	typeKeys(t, e, "2gt")
+	edtest.Press(e, "2gt")
 	if n := len(e.Windows()); n != 2 {
 		t.Fatalf("2gt: %d windows", n)
 	}
 	// :q closes windows, then the tab.
-	typeKeys(t, e, ":q<CR>:q<CR>")
+	edtest.Press(e, ":q<CR>:q<CR>")
 	if e.Quitting() {
 		t.Fatal(":q in a tab quit the editor")
 	}
 	if rows := screen(e); strings.Contains(rows[0], " 2 ") {
 		t.Fatalf("tab not closed: %q", rows[0])
 	}
-	typeKeys(t, e, ":q<CR>")
+	edtest.Press(e, ":q<CR>")
 	if !e.Quitting() {
 		t.Fatal(":q in the last tab's last window didn't quit")
 	}
@@ -73,12 +64,12 @@ func TestTabs(t *testing.T) {
 
 func TestTabOnlyAndClose(t *testing.T) {
 	e := newEditor(t)
-	typeKeys(t, e, ":tabnew<CR>:tabnew<CR>:tabnew<CR>2gt")
-	typeKeys(t, e, ":tabonly<CR>")
+	edtest.Press(e, ":tabnew<CR>:tabnew<CR>:tabnew<CR>2gt")
+	edtest.Press(e, ":tabonly<CR>")
 	if rows := screen(e); strings.Contains(rows[0], " 2 ") {
 		t.Fatalf("tabonly left %q", rows[0])
 	}
-	typeKeys(t, e, ":tabclose<CR>")
+	edtest.Press(e, ":tabclose<CR>")
 	if e.Message() != "cannot close the last tab" {
 		t.Fatalf("message %q", e.Message())
 	}
@@ -92,12 +83,12 @@ func TestClosedBufferLeavesHiddenTabs(t *testing.T) {
 	b := first.Buffer()
 	other := editor.NewBuffer("b.txt", text.FromBytes([]byte("bbb\n")))
 	e.AddBuffer(other)
-	typeKeys(t, e, ":tabnew<CR>")
-	typeKeys(t, e, ":bd!<CR>")
+	edtest.Press(e, ":tabnew<CR>")
+	edtest.Press(e, ":bd!<CR>")
 	if first.Buffer() == b {
 		t.Fatal("the hidden tab's window still shows the closed buffer")
 	}
-	typeKeys(t, e, "gt")
+	edtest.Press(e, "gt")
 	if e.Window() != first {
 		t.Fatal("tab 1's window not focused")
 	}

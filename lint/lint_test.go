@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
@@ -64,9 +66,6 @@ func TestLintOnOpenAndSave(t *testing.T) {
 	if d := b.Diagnostics()[0]; d.Range.Start != 6 || d.Source != "todo" {
 		t.Fatalf("diagnostic %+v", d)
 	}
-	ks, _ := editor.ParseKeys("jdd:w<CR>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, "jdd:w<CR>")
 	wait(0)
 }

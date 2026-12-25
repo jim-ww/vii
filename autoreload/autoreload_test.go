@@ -7,6 +7,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/osfs"
 )
@@ -30,10 +32,7 @@ func TestReload(t *testing.T) {
 		t.Fatalf("after focus: %q", got)
 	}
 	// Unsaved changes are kept.
-	ks, _ := editor.ParseKeys("ix<Esc>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, "ix<Esc>")
 	time.Sleep(10 * time.Millisecond)
 	os.WriteFile(path, []byte("c\n"), 0o644)
 	e.Handle(editor.Focus{In: true})

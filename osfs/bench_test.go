@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 )
 
@@ -39,13 +41,6 @@ func open(b *testing.B, path string) *editor.Editor {
 	return e
 }
 
-func press(e *editor.Editor, keys string) {
-	ks, _ := editor.ParseKeys(keys)
-	for _, k := range ks {
-		e.Handle(k)
-	}
-}
-
 // BenchmarkRealFile measures a 1GB file on disk (page cache): opening
 // with the first frame, going to the end (counting all lines the first
 // time), and editing there.
@@ -62,14 +57,14 @@ func BenchmarkRealFile(b *testing.B) {
 	b.Run("G-first", func(b *testing.B) {
 		for b.Loop() {
 			e := open(b, path)
-			press(e, "G")
+			edtest.Press(e, "G")
 			e.Render(g)
 			e.Window().Buffer().Close()
 		}
 	})
 	b.Run("type-at-end", func(b *testing.B) {
 		e := open(b, path)
-		press(e, "Go")
+		edtest.Press(e, "Go")
 		e.Render(g)
 		x, _ := editor.ParseKeys("x")
 		for b.Loop() {
@@ -80,7 +75,7 @@ func BenchmarkRealFile(b *testing.B) {
 	b.Run("search-near-end", func(b *testing.B) {
 		e := open(b, path)
 		for b.Loop() {
-			press(e, "gg/^029000000,<CR>")
+			edtest.Press(e, "gg/^029000000,<CR>")
 		}
 	})
 }

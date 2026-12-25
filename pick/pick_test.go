@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/osfs"
 	"github.com/jim-ww/vii/text"
@@ -24,13 +26,6 @@ func run(t *testing.T, e *editor.Editor, cond func() bool) {
 			e.RunPosted()
 		case <-time.After(10 * time.Millisecond):
 		}
-	}
-}
-
-func press(e *editor.Editor, keys string) {
-	ks, _ := editor.ParseKeys(keys)
-	for _, k := range ks {
-		e.Handle(k)
 	}
 }
 
@@ -54,9 +49,9 @@ func setup(t *testing.T) *editor.Editor {
 
 func TestFiles(t *testing.T) {
 	e := setup(t)
-	press(e, "<Space>sf")
+	edtest.Press(e, "<Space>sf")
 	run(t, e, func() bool { return e.Mode() == e.PickerMode })
-	press(e, "needle<CR>")
+	edtest.Press(e, "needle<CR>")
 	if got := e.Window().Buffer().Path; got != filepath.Join("sub", "needle.go") {
 		t.Fatalf("opened %q", got)
 	}
@@ -67,15 +62,15 @@ func TestGrep(t *testing.T) {
 		t.Skip("no ripgrep")
 	}
 	e := setup(t)
-	press(e, "<Space>sg")
-	press(e, "Needle")
+	edtest.Press(e, "<Space>sg")
+	edtest.Press(e, "Needle")
 	time.Sleep(200 * time.Millisecond)
 	run(t, e, func() bool {
 		g := editor.NewGrid(100, 20)
 		e.Render(g)
 		return strings.Contains(g.String(), "needle.go:3")
 	})
-	press(e, "<CR>")
+	edtest.Press(e, "<CR>")
 	b := e.Window().Buffer()
 	if b.Path != filepath.Join("sub", "needle.go") {
 		t.Fatalf("opened %q", b.Path)

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/osfs"
 )
@@ -28,10 +30,7 @@ func TestPositions(t *testing.T) {
 		return e
 	}
 	e := open()
-	ks, _ := editor.ParseKeys("2jl")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, "2jl")
 	e.Close()
 	e = open()
 	if head := e.Window().Selections()[0].Head; head != 9 {

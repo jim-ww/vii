@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/osfs"
 )
@@ -59,21 +61,15 @@ func TestSigns(t *testing.T) {
 	if r := rows(); strings.HasPrefix(r[0], "▎") {
 		t.Fatalf("unchanged line has a sign: %q", r)
 	}
-	press := func(keys string) {
-		ks, _ := editor.ParseKeys(keys)
-		for _, k := range ks {
-			e.Handle(k)
-		}
-	}
-	press("]c")
+	edtest.Press(e, "]c")
 	if line, _ := b.Text().LineOf(e.Window().Selections()[0].Head); line != 1 {
 		t.Fatalf("]c went to line %d", line)
 	}
-	press("<Space>hr")
+	edtest.Press(e, "<Space>hr")
 	if got := b.Text().String(); got != "one\ntwo\nthree\nfour\nfive\n" {
 		t.Fatalf("reset hunk: %q", got)
 	}
 	waitFor("updated signs", func() bool { return !strings.HasPrefix(rows()[1], "▎") })
-	press("gg<Space>hb")
+	edtest.Press(e, "gg<Space>hb")
 	waitFor("blame", func() bool { return strings.Contains(e.Message(), "t, ") && strings.Contains(e.Message(), "init") })
 }

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 	"github.com/jim-ww/vii/x/cursorline"
@@ -22,13 +24,6 @@ func setup(t *testing.T, in string, pkgs ...editor.Package) *editor.Editor {
 	return e
 }
 
-func keys(e *editor.Editor, s string) {
-	ks, _ := editor.ParseKeys(s)
-	for _, k := range ks {
-		e.Handle(k)
-	}
-}
-
 func draw(e *editor.Editor) *editor.Grid {
 	g := editor.NewGrid(20, 5)
 	e.Render(g)
@@ -37,7 +32,7 @@ func draw(e *editor.Editor) *editor.Grid {
 
 func TestCursorLine(t *testing.T) {
 	e := setup(t, "a\nb\n", cursorline.Bundle())
-	keys(e, "j")
+	edtest.Press(e, "j")
 	g := draw(e)
 	if g.Cell(10, 1).Style.Bg != e.Theme.CursorLine.Bg || g.Cell(10, 0).Style.Bg != 0 {
 		t.Fatal("cursor line not highlighted")
@@ -51,7 +46,7 @@ func TestTrailing(t *testing.T) {
 	if g.Cell(0, 0).Style.Bg != 0 || g.Cell(1, 0).Style.Bg != cfg.Style.Bg || g.Cell(2, 0).Style.Bg != cfg.Style.Bg || g.Cell(1, 1).Style.Bg != cfg.Style.Bg {
 		t.Fatal("trailing whitespace not marked")
 	}
-	keys(e, "A")
+	edtest.Press(e, "A")
 	if g := draw(e); g.Cell(1, 0).Style.Bg != 0 {
 		t.Fatal("marked where typing")
 	}
@@ -69,7 +64,7 @@ func TestRuler(t *testing.T) {
 func TestYankFlash(t *testing.T) {
 	cfg := yankflash.Config{Style: editor.Style{Bold: true}, Duration: 10 * time.Millisecond}
 	e := setup(t, "abc def\n", cfg.Bundle())
-	keys(e, "yw")
+	edtest.Press(e, "yw")
 	if len(e.Window().Buffer().Decorations("yankflash")) != 1 {
 		t.Fatal("no flash")
 	}

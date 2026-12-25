@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 )
@@ -17,10 +19,7 @@ func run(t *testing.T, in, keys string) string {
 	if err := e.Use(cfg.Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(keys)
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, keys)
 	b := e.Window().Buffer()
 	deadline := time.Now().Add(5 * time.Second)
 	v := b.Version()
@@ -56,10 +55,7 @@ func TestWriteCommand(t *testing.T) {
 	if err := e.Use(cfg.Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(":2,3w !tr a-z A-Z<CR>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, ":2,3w !tr a-z A-Z<CR>")
 	g := editor.NewGrid(40, 10)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -93,10 +89,7 @@ func TestMake(t *testing.T) {
 	if err := e.Use(cfg.Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(":make!<CR>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, ":make!<CR>")
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && len(e.Quickfix()) == 0 {
 		select {

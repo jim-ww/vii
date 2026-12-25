@@ -3,6 +3,8 @@ package comment
 import (
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/text"
@@ -14,10 +16,7 @@ func run(t *testing.T, path, in, keys string) string {
 	if err := e.Use(lang.Bundle(), Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(keys)
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, keys)
 	return e.Window().Buffer().Text().String()
 }
 

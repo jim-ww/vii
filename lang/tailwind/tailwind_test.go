@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/format"
 	"github.com/jim-ww/vii/lang"
@@ -31,10 +33,7 @@ func save(t *testing.T, packageJSON string) string {
 	if err := e.Use(lang.Bundle(), format.Defaults().Bundle(), Config{Sort: Defaults().Sort}.Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(":w<CR>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, ":w<CR>")
 	deadline := time.Now().Add(10 * time.Second)
 	for written(path, old) == "" {
 		if time.Now().After(deadline) {

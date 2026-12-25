@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/fold"
 	"github.com/jim-ww/vii/lang"
@@ -271,17 +273,6 @@ func wait(t *testing.T, e *editor.Editor, what string, cond func() bool) {
 	}
 }
 
-func press(t *testing.T, e *editor.Editor, keys string) {
-	t.Helper()
-	ks, err := editor.ParseKeys(keys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range ks {
-		e.Handle(k)
-	}
-}
-
 func TestFakeServer(t *testing.T) {
 	e, l := harness(t, "package main\nfunc hello() {}\n// bad\n", nil)
 	b := e.Window().Buffer()
@@ -299,7 +290,7 @@ func TestFakeServer(t *testing.T) {
 		t.Fatal("diagnostic not underlined")
 	}
 	// Fixing the line clears it (full sync).
-	press(t, e, "Gdd")
+	edtest.Press(e, "Gdd")
 	wait(t, e, "cleared diagnostics", func() bool { return !strings.Contains(l.Status(b), "E:") })
 
 	// Folds from the server.
@@ -311,26 +302,26 @@ func TestFakeServer(t *testing.T) {
 		e.Render(g)
 		return strings.Contains(g.String(), "··· 2 lines")
 	})
-	press(t, e, ":set fdm=manual<CR>zR")
+	edtest.Press(e, ":set fdm=manual<CR>zR")
 
 	// Hover.
-	press(t, e, "ggK")
+	edtest.Press(e, "ggK")
 	wait(t, e, "hover", func() bool {
 		g := editor.NewGrid(40, 8)
 		e.Render(g)
 		return strings.Contains(g.String(), "func hello()")
 	})
-	press(t, e, "<Esc>")
+	edtest.Press(e, "<Esc>")
 
 	// Definition jumps.
-	press(t, e, "jgd")
+	edtest.Press(e, "jgd")
 	wait(t, e, "definition", func() bool { return e.Window().Selections()[0].Head == 0 })
 
 	// Completion with a snippet.
-	press(t, e, "Go")
-	press(t, e, "P")
+	edtest.Press(e, "Go")
+	edtest.Press(e, "P")
 	wait(t, e, "completion menu", func() bool { return e.Context().MenuOpen() })
-	press(t, e, "rintl<CR>")
+	edtest.Press(e, "rintl<CR>")
 	if got := b.Text().String(); !strings.Contains(got, "Println(a)") {
 		t.Fatalf("completion result %q", got)
 	}
@@ -340,38 +331,38 @@ func TestFakeServer(t *testing.T) {
 		t.Fatalf("cursor on %q, want the placeholder a", c)
 	}
 	// Typing replaces the placeholder.
-	press(t, e, "xy")
+	edtest.Press(e, "xy")
 	if got := b.Text().String(); !strings.Contains(got, "Println(xy)") {
 		t.Fatalf("typing over the placeholder: %q", got)
 	}
-	press(t, e, "<Esc>")
+	edtest.Press(e, "<Esc>")
 
 	// Signature help after (.
-	press(t, e, "ohello(")
+	edtest.Press(e, "ohello(")
 	wait(t, e, "signature help", func() bool { return e.Message() == "hello(a int, ‹b string›)" })
-	press(t, e, "<Esc>u")
+	edtest.Press(e, "<Esc>u")
 
 	// Rename through a workspace edit.
-	press(t, e, "gg")
-	press(t, e, "grn")
-	press(t, e, "<C-u>greet<CR>")
+	edtest.Press(e, "gg")
+	edtest.Press(e, "grn")
+	edtest.Press(e, "<C-u>greet<CR>")
 	wait(t, e, "rename", func() bool { return strings.Contains(b.Text().String(), "func greet()") })
 
 	// Workspace symbols, queried as typed.
-	press(t, e, "G<Space>ss")
-	press(t, e, "gre")
+	edtest.Press(e, "G<Space>ss")
+	edtest.Press(e, "gre")
 	wait(t, e, "workspace symbols", func() bool {
 		g := editor.NewGrid(60, 12)
 		e.Render(g)
 		return strings.Contains(g.String(), "greet()")
 	})
-	press(t, e, "<CR>")
+	edtest.Press(e, "<CR>")
 	if h := e.Window().Selections()[0].Head; h != int64(len("package main\nfunc ")) {
 		t.Fatalf("workspace symbol jump to %d", h)
 	}
 
 	// Format on save runs before the write.
-	press(t, e, ":w<CR>")
+	edtest.Press(e, ":w<CR>")
 	wait(t, e, "format on save", func() bool {
 		data, _ := os.ReadFile(b.Path)
 		return strings.HasPrefix(string(data), "// formatted\n")
@@ -472,8 +463,8 @@ func TestIncrementalSync(t *testing.T) {
 		}
 	}
 	// Several cursors typing: one change per cursor.
-	press(t, e, "3G0fh<C-n><C-n>")
-	press(t, e, "c😀Q<Esc>")
+	edtest.Press(e, "3G0fh<C-n><C-n>")
+	edtest.Press(e, "c😀Q<Esc>")
 	check("multi-cursor change")
 	if !strings.Contains(b.Text().String(), "😀Q") {
 		t.Fatalf("multi-cursor change didn't happen: %q", b.Text().String())
@@ -483,7 +474,7 @@ func TestIncrementalSync(t *testing.T) {
 	checks := 0
 	for step := range 300 {
 		tok := tokens[r.IntN(len(tokens))]
-		press(t, e, tok)
+		edtest.Press(e, tok)
 		if step%10 == 0 || tok == "u" || tok == "<C-r>" {
 			check(fmt.Sprintf("step %d (%s)", step, tok))
 			checks++
@@ -534,10 +525,10 @@ func TestFullSyncHeldBack(t *testing.T) {
 		wait(t, e, "vii/doc", func() bool { return done })
 		return got
 	}
-	press(t, e, "Gobad<Esc>")
+	edtest.Press(e, "Gobad<Esc>")
 	if got := serverDoc(); got != b.Text().String() {
 		t.Fatalf("server copy differs after a request (%d vs %d bytes)", len(got), b.Text().Size())
 	}
-	press(t, e, "ggdd")
+	edtest.Press(e, "ggdd")
 	wait(t, e, "diagnostics after the pause", func() bool { return strings.Contains(l.Status(b), "E:1") })
 }

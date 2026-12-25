@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/text"
@@ -95,10 +97,7 @@ func TestStructureFollowsEdits(t *testing.T) {
 	}
 	g := editor.NewGrid(40, 14)
 	for _, keys := range []string{"ggAxyz<Esc>", "Gix<Esc>", "7Gx", "u", "3Gwiqq<Esc>", "ggi```<CR><Esc>", "u", "jjjdd"} {
-		ks, _ := editor.ParseKeys(keys)
-		for _, k := range ks {
-			e.Handle(k)
-		}
+		edtest.Press(e, keys)
 		e.Render(g)
 		got := g.String()
 		// A fresh editor on the same text must draw the same.

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 )
@@ -13,10 +15,7 @@ func TestLine(t *testing.T) {
 	if err := e.Use(Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys("jlix")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, "jlix")
 	g := editor.NewGrid(60, 5)
 	e.Render(g)
 	status := strings.Split(g.String(), "\n")[4]

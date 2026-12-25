@@ -3,6 +3,8 @@ package pairs
 import (
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
 )
@@ -23,10 +25,7 @@ func TestPairs(t *testing.T) {
 		if err := e.Use(Bundle()); err != nil {
 			t.Fatal(err)
 		}
-		ks, _ := editor.ParseKeys(tt.keys)
-		for _, k := range ks {
-			e.Handle(k)
-		}
+		edtest.Press(e, tt.keys)
 		if got := e.Window().Buffer().Text().String(); got != tt.want {
 			t.Errorf("%q + %s = %q, want %q", tt.in, tt.keys, got, tt.want)
 		}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 )
 
@@ -22,17 +24,11 @@ func TestReadOnlySave(t *testing.T) {
 	}
 	e := editor.New(b)
 	e.FS = FS{}
-	press := func(s string) {
-		ks, _ := editor.ParseKeys(s)
-		for _, k := range ks {
-			e.Handle(k)
-		}
-	}
-	press("ix<Esc>:w<CR>")
+	edtest.Press(e, "ix<Esc>:w<CR>")
 	if data, _ := os.ReadFile(path); string(data) != "a\n" || !strings.Contains(e.Message(), "read-only") {
 		t.Fatalf("read-only file written: %q, message %q", data, e.Message())
 	}
-	press(":w!<CR>")
+	edtest.Press(e, ":w!<CR>")
 	if data, _ := os.ReadFile(path); string(data) != "xa\n" {
 		t.Fatalf(":w! did not write: %q (%q)", data, e.Message())
 	}

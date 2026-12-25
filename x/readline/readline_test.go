@@ -3,6 +3,8 @@ package readline
 import (
 	"testing"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 
 	"github.com/jim-ww/vii/text"
@@ -29,13 +31,7 @@ func TestKeys(t *testing.T) {
 	if err := e.Use(Bundle()); err != nil {
 		t.Fatal(err)
 	}
-	ks, err := editor.ParseKeys("A<M-b><M-BS>x<Esc>")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, "A<M-b><M-BS>x<Esc>")
 	if got := e.Window().Buffer().Text().String(); got != "xbar" {
 		t.Fatalf("got %q", got)
 	}

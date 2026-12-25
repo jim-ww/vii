@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jim-ww/vii/internal/edtest"
+
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/lang"
 	"github.com/jim-ww/vii/osfs"
@@ -91,10 +93,7 @@ func TestFormatOnSave(t *testing.T) {
 	if err := e.Use(lang.Bundle(), Defaults().Bundle(), squash); err != nil {
 		t.Fatal(err)
 	}
-	ks, _ := editor.ParseKeys(":w<CR>")
-	for _, k := range ks {
-		e.Handle(k)
-	}
+	edtest.Press(e, ":w<CR>")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		data, _ := os.ReadFile(path)
