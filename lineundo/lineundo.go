@@ -57,7 +57,7 @@ func (s *state) track(ev editor.BufferChanged) {
 	if len(ev.Edits) == 0 {
 		return
 	}
-	lo, hi := span(ev.Edits)
+	lo, hi := editor.ChangedSpan(ev.Edits)
 	first, err1 := t.LineOf(lo)
 	last, err2 := t.LineOf(hi)
 	start := editor.LineStart(t, lo)
@@ -87,25 +87,6 @@ func (s *state) track(ev editor.BufferChanged) {
 		return
 	}
 	s.set(b, start, orig)
-}
-
-// span returns the span edits (applied in order) changed, in the final
-// text's offsets.
-func span(edits []text.Edit) (lo, hi int64) {
-	lo, hi = edits[0].Off, edits[0].Off+edits[0].Ins
-	for _, e := range edits[1:] {
-		shift := func(p int64) int64 {
-			switch {
-			case p >= e.Off+e.Del:
-				return p + e.Ins - e.Del
-			case p > e.Off:
-				return e.Off
-			}
-			return p
-		}
-		lo, hi = min(shift(lo), e.Off), max(shift(hi), e.Off+e.Ins)
-	}
-	return lo, hi
 }
 
 func (s *state) undo(c *editor.Context, _ int) {

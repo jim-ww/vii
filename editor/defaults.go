@@ -595,7 +595,7 @@ func putIndented(c *Context, count int, before bool) {
 			have := -1
 			for _, l := range lines {
 				if strings.TrimSpace(l) != "" {
-					have = strWidth(l[:len(l)-len(strings.TrimLeft(l, " \t"))], 0, tw)
+					have = StringWidth(l[:len(l)-len(strings.TrimLeft(l, " \t"))], 0, tw)
 					break
 				}
 			}
@@ -604,7 +604,7 @@ func putIndented(c *Context, count int, before bool) {
 				if have < 0 || body == "" {
 					continue
 				}
-				w := max(strWidth(l[:len(l)-len(body)], 0, tw)+want-have, 0)
+				w := max(StringWidth(l[:len(l)-len(body)], 0, tw)+want-have, 0)
 				lines[k] = indentString(w, unit, tw) + body
 			}
 			vals[i] = []byte(strings.Join(lines, "\n"))

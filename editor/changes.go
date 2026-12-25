@@ -6,9 +6,9 @@ import (
 
 // The '[ and '] marks around the last change.
 
-// changedSpan returns the span edits (applied in order) changed, in the
+// ChangedSpan returns the span edits (applied in order) changed, in the
 // final text's coordinates.
-func changedSpan(edits []text.Edit) (lo, hi int64) {
+func ChangedSpan(edits []text.Edit) (lo, hi int64) {
 	lo, hi = edits[0].Off, edits[0].Off+edits[0].Ins
 	for _, e := range edits[1:] {
 		shift := func(p int64) int64 {
@@ -30,7 +30,7 @@ func (b *Buffer) recordChange(edits []text.Edit) {
 	if len(edits) == 0 {
 		return
 	}
-	lo, hi := changedSpan(edits)
+	lo, hi := ChangedSpan(edits)
 	t := b.text
 	lo, hi = min(lo, t.Size()), min(hi, t.Size())
 	if c := byteAt(t, lo); lo < hi && (c == '\n' || c == '\r') {

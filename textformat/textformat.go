@@ -11,7 +11,6 @@ import (
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/text"
-	"github.com/rivo/uniseg"
 )
 
 // Config configures formatting.
@@ -134,22 +133,6 @@ func lineBreak(t text.Text, end int64) string {
 	return "\n"
 }
 
-// strWidth is the display width of s starting at column col, with tabs
-// tw wide.
-func strWidth(s string, col, tw int) int {
-	w := col
-	for s != "" {
-		var cluster string
-		cluster, s, _, _ = uniseg.FirstGraphemeClusterInString(s, -1)
-		if cluster == "\t" {
-			w += tw - w%tw
-			continue
-		}
-		w += uniseg.StringWidth(cluster)
-	}
-	return w - col
-}
-
 // leaderOf splits a line into its leader (indentation, and a line
 // comment prefix with the blanks after it) and the rest.
 func leaderOf(line, comment string) (leader, rest string) {
@@ -192,10 +175,10 @@ func formatLines(lines []string, width, tw int, comment string) []string {
 			}
 			words = append(words, strings.Fields(r)...)
 		}
-		lw := strWidth(leader, 0, tw)
+		lw := editor.StringWidth(leader, 0, tw)
 		cur, curW := leader, lw
 		for k, w := range words {
-			ww := strWidth(w, 0, tw)
+			ww := editor.StringWidth(w, 0, tw)
 			if k > 0 && curW > lw && curW+1+ww > width {
 				out = append(out, cur)
 				cur, curW = leader, lw
@@ -359,7 +342,7 @@ func (s *state) autoWrap(c *editor.Context) {
 		brk := -1
 		for i := len(leader); i < len(line); i++ {
 			if (line[i] == ' ' || line[i] == '\t') && i > len(leader) && line[i-1] != ' ' && line[i-1] != '\t' {
-				if strWidth(line[:i], 0, tw) > width && brk >= 0 {
+				if editor.StringWidth(line[:i], 0, tw) > width && brk >= 0 {
 					break
 				}
 				brk = i

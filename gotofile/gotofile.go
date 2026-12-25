@@ -124,11 +124,6 @@ func urlAt(c *editor.Context, off int64) string {
 	return ""
 }
 
-func isFileChar(r rune) bool {
-	return r == '/' || r == '.' || r == '_' || r == '-' || r == '~' || r == '+' || r == ':' || r == '@' ||
-		'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r > 127
-}
-
 // fileUnderCursor returns the file name around the cursor and the line
 // and column after it, if any.
 func fileUnderCursor(c *editor.Context) (string, int, int) {
@@ -143,14 +138,14 @@ func fileUnderCursor(c *editor.Context) (string, int, int) {
 	// The cursor's rune index in the line.
 	pre, _ := t.Bytes(ls, head-ls)
 	i := len([]rune(string(pre)))
-	if i >= len(line) || !isFileChar(line[i]) {
+	if i >= len(line) || !editor.IsFileRune(line[i]) {
 		return "", 0, 0
 	}
 	start, end := i, i
-	for start > 0 && isFileChar(line[start-1]) {
+	for start > 0 && editor.IsFileRune(line[start-1]) {
 		start--
 	}
-	for end < len(line) && isFileChar(line[end]) {
+	for end < len(line) && editor.IsFileRune(line[end]) {
 		end++
 	}
 	word := strings.Trim(string(line[start:end]), ":.")

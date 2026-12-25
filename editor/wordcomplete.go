@@ -194,7 +194,7 @@ func completeFileNames(c *Context) {
 	start := head
 	for start > lineStart(t, head) {
 		r, n := lastRune(t, start)
-		if !isFileChar(r) || r == ':' {
+		if !IsFileRune(r) || r == ':' {
 			break
 		}
 		start -= int64(n)
@@ -228,7 +228,8 @@ func installWordComplete(e *Editor, must func(error)) {
 	must(e.Insert.Keys.Bind("<C-x><C-f>", ActionCompleteFile))
 }
 
-func isFileChar(r rune) bool {
+// IsFileRune reports whether r can be part of a file name.
+func IsFileRune(r rune) bool {
 	return r == '/' || r == '.' || r == '_' || r == '-' || r == '~' || r == '+' || r == ':' || r == '@' ||
 		'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r > 127
 }
