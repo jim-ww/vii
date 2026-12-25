@@ -34,7 +34,7 @@ The root `main.go` is the minimal default. For your own setup, write a `main.go`
 | `comment`, `pairs`, `surround` | editing helpers |
 | `fold`, `loclist`, `arglist`, `vimgrep`, `keywordprg`, `inspect`, `vimex`, `lineundo`, `reindent`, `changelist`, `gotofile`, `increment`, `textformat` | vim habits: folds (by hand, indentation, `lsp` or `treesitter`); per-window location lists; the argument list; `:vimgrep`; `K` with `man`; `ga`, `:registers`, `:marks`, `:jumps`, `:messages`; `:put`, `:retab`, `:update`, `:saveas`, `:bufdo`, `:windo`; `U`; `=`; `g;` `g,`; `gf` `gx`; `<C-a>` `<C-x>`; `gq` and textwidth |
 | `keys` | binding keys to actions and commands by name |
-| `x/…` | extras: `base16` (themes), `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` (shell, file manager), `delve` (Go breakpoints, debugging, tests), `markdown` (rendering in place), `filter` (`!`, `:\|`, `:r !`, `:w !` through shell commands, `:make`), `tabs` (tab pages) |
+| `x/…` | extras: `base16` (themes), `statusline`, `lspstatus`, `cursorline`, `ruler`, `trailing`, `yankflash`, `readline`, `run` (shell, file manager), `delve` (Go breakpoints, debugging, tests), `markdown` (rendering in place), `filter` (`!`, `:\|`, `:r !`, `:w !` through shell commands, `:make`), `tabs` (tab pages), `wordcomplete` and `pathcomplete` (buffer words and file paths joining the completion menu while typing) |
 
 ### Nix
 
