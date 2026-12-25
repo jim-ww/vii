@@ -100,6 +100,9 @@ func (c capabilities) triggerCharacters() []string {
 // start launches the server and sends initialize. Messages are handled on
 // the main loop as they arrive.
 func (l *LSP) start(ctx *editor.Context, cfg *Server, root string) (*client, error) {
+	if len(cfg.Command) == 0 {
+		return nil, fmt.Errorf("%s: no command", cfg.Name)
+	}
 	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), cfg.Env...)

@@ -218,6 +218,9 @@ func (c *Clipboard) writer(done chan struct{}) {
 }
 
 func (c *Clipboard) run(argv []string, in *bytes.Reader, out *bytes.Buffer) error {
+	if len(argv) == 0 {
+		return errors.New("no clipboard command")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)

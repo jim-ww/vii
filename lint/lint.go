@@ -156,6 +156,9 @@ func (l *linting) runOne(c *editor.Context, b *editor.Buffer, li Linter) {
 				defer os.Remove(target)
 			}
 			argv := li.Command(target)
+			if len(argv) == 0 {
+				return nil, errors.New("no command")
+			}
 			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 			cmd.Dir = filepath.Dir(abs)
 			if li.Dir != nil {

@@ -214,6 +214,9 @@ func (f *formatter) format(c *editor.Context, b *editor.Buffer, done func()) {
 
 func run(ctx context.Context, fm Formatter, path string, src []byte) ([]byte, error) {
 	argv := fm.Command(path)
+	if len(argv) == 0 {
+		return nil, errors.New("no command")
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = append(os.Environ(), fm.Env...)

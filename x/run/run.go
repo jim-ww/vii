@@ -117,6 +117,10 @@ func Run(c *editor.Context, cmd Command) {
 }
 
 func run(c *editor.Context, cmd Command) {
+	if len(cmd.Args) == 0 {
+		c.Message("run: no command")
+		return
+	}
 	b := c.Buffer()
 	root := Root(b.Path)
 	file := root
