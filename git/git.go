@@ -67,17 +67,21 @@ func (cfg Config) Bundle() editor.Package {
 		for _, b := range e.Buffers() {
 			g.load(e.Context(), b)
 		}
-		for keys, fn := range map[string]func(*editor.Context){
-			cfg.Keys.NextHunk: func(c *editor.Context) { g.gotoHunk(c, true) },
-			cfg.Keys.PrevHunk: func(c *editor.Context) { g.gotoHunk(c, false) },
-			cfg.Keys.Preview:  g.preview,
-			cfg.Keys.Reset:    g.reset,
-			cfg.Keys.Blame:    g.blame,
+		for _, a := range []struct {
+			name, keys string
+			fn         func(*editor.Context)
+		}{
+			{"next-hunk", cfg.Keys.NextHunk, func(c *editor.Context) { g.gotoHunk(c, true) }},
+			{"prev-hunk", cfg.Keys.PrevHunk, func(c *editor.Context) { g.gotoHunk(c, false) }},
+			{"preview-hunk", cfg.Keys.Preview, g.preview},
+			{"reset-hunk", cfg.Keys.Reset, g.reset},
+			{"blame", cfg.Keys.Blame, g.blame},
 		} {
-			if keys == "" {
+			if a.keys == "" {
 				continue
 			}
-			if err := e.Normal.Keys.Bind(keys, &editor.Action{Name: "git", NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
+			fn := a.fn
+			if err := e.Normal.Keys.Bind(a.keys, &editor.Action{Name: "git-" + a.name, NoRepeat: true, Fn: func(c *editor.Context, _ int) { fn(c) }}); err != nil {
 				return err
 			}
 		}
