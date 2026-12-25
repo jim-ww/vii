@@ -4,7 +4,7 @@ import (
 	"github.com/jim-ww/vii/text"
 )
 
-// More vim motions: | gm gM go N% [[ ]] [] ][ [( [{ ]) ]} [m ]m [M ]M, and
+// Motions: | gm gM go N% [[ ]] [] ][ [( [{ ]) ]} [m ]m [M ]M, and
 // horizontal scrolling (zh zl zs ze zH zL).
 
 // percentLine returns the first non-blank of the line n percent into
@@ -253,7 +253,7 @@ var (
 	ActionScrollCursorRight = hscroll("scroll-cursor-right", nil, 1)
 )
 
-func installMotions2(e *Editor, must func(error)) {
+func installMotions(e *Editor, must func(error)) {
 	for keys, m := range map[string]*Motion{
 		"|": MotionColumn, "gm": MotionMiddleScreen, "gM": MotionMiddleLine, "go": MotionByte,
 		"[[": MotionSectionBackward, "]]": MotionSectionForward, "[]": MotionSectionEndBackward, "][": MotionSectionEndForward,

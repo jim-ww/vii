@@ -1013,8 +1013,8 @@ func installDefaults(e *Editor) {
 			must(e.TextObject("a"+k, around))
 		}
 	}
-	installObjects2(e, must)
-	installMotions2(e, must)
+	installObjects(e, must)
+	installMotions(e, must)
 	must(e.TextObject("ip", paragraphObject(false)))
 	must(e.TextObject("ap", paragraphObject(true)))
 	for keys, op := range map[string]*Operator{
