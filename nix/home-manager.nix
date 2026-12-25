@@ -116,6 +116,8 @@ let
     markdown = spec "x/markdown" "markdown" "markdown.Defaults()" [ ] "markdown rendered in place";
     filter = spec "x/filter" "filter" "filter.Defaults()" [ ] "shell commands: !motion, :range!cmd, :!cmd, :|cmd, :r !cmd, :w !cmd, :make";
     tabs = spec "x/tabs" "tabs" "tabs.Defaults()" [ ] "tab pages (:tabnew, gt, gT)";
+    wordcomplete = spec "x/wordcomplete" "wordcomplete" "wordcomplete.Defaults()" [ ] "words from the open buffers in the completion menu while typing";
+    pathcomplete = spec "x/pathcomplete" "pathcomplete" "pathcomplete.Defaults()" [ ] "file paths in the completion menu while typing (after a /)";
   };
 
   settingsType = lib.types.attrsOf lib.types.anything;

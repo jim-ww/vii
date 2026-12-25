@@ -37,8 +37,10 @@ import (
 	"github.com/jim-ww/vii/undofile"
 	"github.com/jim-ww/vii/vimex"
 	"github.com/jim-ww/vii/vimgrep"
+	"github.com/jim-ww/vii/x/pathcomplete"
 	"github.com/jim-ww/vii/x/run"
 	"github.com/jim-ww/vii/x/statusline"
+	"github.com/jim-ww/vii/x/wordcomplete"
 	"github.com/jim-ww/vii/x/yankflash"
 )
 
@@ -86,6 +88,8 @@ func main() {
 		runCfg.Bundle(),
 		statusline.Bundle(),
 		yankflash.Bundle(),
+		wordcomplete.Bundle(),
+		pathcomplete.Bundle(),
 		windowKeys(),
 	)
 }
