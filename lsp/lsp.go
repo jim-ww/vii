@@ -516,7 +516,7 @@ func (l *LSP) textFor(uri string) (text.Text, error) {
 // openBuffer returns the buffer showing uri, if one is open.
 func (l *LSP) openBuffer(uri string) *editor.Buffer {
 	path := uriToPath(uri)
-	if rel, err := filepath.Rel(mustWd(), path); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel := toolout.RelPath(path); rel != path {
 		if b := l.e.FindBuffer(rel); b != nil {
 			return b
 		}
@@ -541,11 +541,6 @@ func (l *LSP) bufferFor(uri string) (*editor.Buffer, error) {
 		return b, nil
 	}
 	return l.e.OpenFile(uriToPath(uri))
-}
-
-func mustWd() string {
-	wd, _ := os.Getwd()
-	return wd
 }
 
 // clientsFor returns the buffer's ready clients, optionally only those

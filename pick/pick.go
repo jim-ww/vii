@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/text"
 )
 
@@ -124,19 +125,10 @@ func (p *picker) listFiles(ctx context.Context, root string) ([]string, error) {
 	return files, err
 }
 
-// rel returns path relative to the working directory when inside it.
-func rel(path string) string {
-	wd, _ := os.Getwd()
-	if r, err := filepath.Rel(wd, path); err == nil && !strings.HasPrefix(r, "..") {
-		return r
-	}
-	return path
-}
-
 // preview reads lines around line (0-based) of a file, from its buffer
 // if open.
 func (p *picker) preview(e *editor.Editor, path string, line int64) ([]string, int) {
-	if b := e.FindBuffer(rel(path)); b != nil {
+	if b := e.FindBuffer(toolout.RelPath(path)); b != nil {
 		return editor.FilePreview(b.Text(), line, p.cfg.PreviewLines/2)
 	}
 	f, err := os.Open(path)
@@ -157,7 +149,7 @@ func (p *picker) preview(e *editor.Editor, path string, line int64) ([]string, i
 }
 
 func (p *picker) open(c *editor.Context, path string, line, col int64) {
-	b, err := c.Editor().OpenFile(rel(path))
+	b, err := c.Editor().OpenFile(toolout.RelPath(path))
 	if err != nil {
 		c.Message("%v", err)
 		return

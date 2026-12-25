@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jim-ww/vii/editor"
+	"github.com/jim-ww/vii/internal/toolout"
 	"github.com/jim-ww/vii/keywordprg"
 	"github.com/jim-ww/vii/text"
 )
@@ -114,7 +115,7 @@ func (l *LSP) locationPicker(c *editor.Context, cl *client, title string, locs [
 	items := make([]editor.ListItem, 0, len(locs))
 	textFor := l.textCache()
 	for i, loc := range locs {
-		path := relPath(uriToPath(loc.URI))
+		path := toolout.RelPath(uriToPath(loc.URI))
 		it := editor.ListItem{Text: fmt.Sprintf("%s:%d", path, loc.Range.Start.Line+1), Value: loc, Loc: loc.editorLocation()}
 		// The line's text, for the first few hundred locations.
 		if t, err := textFor(loc.URI); err == nil && i < 500 {
@@ -163,14 +164,6 @@ func (l *LSP) locationPreview(textFor func(string) (text.Text, error)) func(edit
 // editorLocation returns loc for a list item (1-based).
 func (loc Location) editorLocation() *editor.Location {
 	return &editor.Location{Path: uriToPath(loc.URI), Line: loc.Range.Start.Line + 1, Col: loc.Range.Start.Character + 1}
-}
-
-func relPath(p string) string {
-	wd := mustWd()
-	if strings.HasPrefix(p, wd+"/") {
-		return p[len(wd)+1:]
-	}
-	return p
 }
 
 func (l *LSP) rename(c *editor.Context) {
@@ -407,7 +400,7 @@ func workspaceSymbolItems(raw json.RawMessage, err error) []editor.ListItem {
 		}
 		items = append(items, editor.ListItem{
 			Text:   s.Name, // gopls already qualifies it with the package
-			Detail: symbolKinds[s.Kind] + " " + relPath(uriToPath(loc.URI)),
+			Detail: symbolKinds[s.Kind] + " " + toolout.RelPath(uriToPath(loc.URI)),
 			Value:  loc,
 			Loc:    loc.editorLocation(),
 		})
