@@ -64,16 +64,18 @@ func wordForward(t text.Text, off int64) int64 {
 	if off >= t.Size() {
 		return off
 	}
-	r, n := runeAt(t, off)
+	r, _ := runeAt(t, off)
 	cls := classOf(r)
 	for off < t.Size() {
-		if r, n = runeAt(t, off); classOf(r) != cls {
+		r, n := runeAt(t, off)
+		if classOf(r) != cls {
 			break
 		}
 		off += int64(n)
 	}
 	for off < t.Size() {
-		if r, n = runeAt(t, off); classOf(r) != space || r == '\n' {
+		r, n := runeAt(t, off)
+		if classOf(r) != space || r == '\n' {
 			break
 		}
 		off += int64(n)

@@ -234,11 +234,12 @@ func (e *Editor) start(o TaskOptions) (*task, context.Context, text.Text, error)
 	case timeout < 0:
 		timeout = 0
 	}
-	ctx, cancel := context.Background(), context.CancelFunc(func() {})
+	var ctx context.Context
+	var cancel context.CancelFunc
 	if timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, timeout)
+		ctx, cancel = context.WithTimeout(context.Background(), timeout)
 	} else {
-		ctx, cancel = context.WithCancel(ctx)
+		ctx, cancel = context.WithCancel(context.Background())
 	}
 	t := &task{opts: o, cancel: cancel, started: time.Now()}
 	var snap text.Text

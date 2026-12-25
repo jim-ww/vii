@@ -226,10 +226,10 @@ func wordStart(name string, cls func(rune) charClass) *Motion {
 					return Pos{nextCluster(t, end), -1}, true
 				}
 			}
-			r, sz := runeAt(t, off)
-			if k := cls(r); k != classSpace {
+			if r, _ := runeAt(t, off); cls(r) != classSpace {
+				k := cls(r)
 				for off < size {
-					r, sz = runeAt(t, off)
+					r, sz := runeAt(t, off)
 					if cls(r) != k || r == '\n' {
 						break
 					}
@@ -257,7 +257,7 @@ func wordStart(name string, cls func(rune) charClass) *Motion {
 				}
 			}
 			for off < size {
-				r, sz = runeAt(t, off)
+				r, sz := runeAt(t, off)
 				if r == '\n' {
 					off += int64(sz)
 					if isEmptyLine(t, off) {

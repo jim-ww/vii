@@ -732,7 +732,6 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		}
 		return lastLineBefore(t, w.top+int64(r.H)+1)
 	}
-	last := lastShown()
 	next := func(u unit) (unit, bool) {
 		if s, ok := b.closedAt(u.line); folded && ok {
 			_, _, ok := lineBounds(s.last + 1)
@@ -761,7 +760,7 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 		return unit{u.line - 1, segments(ls, le) - 1}, true
 	}
 	w.ensureVisible(lay, next, prev, cur, head, r.H, e.ScrollOff)
-	last = lastShown()
+	last := lastShown()
 	switch {
 	case curFast: // scrolled to the counted column above
 	case curFold.last > 0: // the cursor's fold line shows from its start
