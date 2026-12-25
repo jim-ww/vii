@@ -25,11 +25,10 @@ func Uses(root string) bool {
 func Defaults() Config {
 	return Config{LSP: &lsp.Server{
 		Name: "tailwind", Command: []string{"tailwindcss-language-server", "--stdio"},
-		Languages:  []string{"html", "css", "scss", "typescript", "tsx", "javascript", "jsx", "svelte", "templ"},
-		Roots:      []string{"tailwind.config.js", "tailwind.config.ts", "tailwind.config.cjs", "tailwind.config.mjs", "package.json", ".git"},
-		When:       Uses,
-		Settings:   map[string]any{"tailwindCSS": map[string]any{"includeLanguages": map[string]any{"templ": "html"}}},
-		LanguageID: map[string]string{"tsx": "typescriptreact", "jsx": "javascriptreact"},
+		Languages: []string{"html", "css", "scss", "typescript", "tsx", "javascript", "jsx", "svelte", "templ"},
+		Roots:     []string{"tailwind.config.js", "tailwind.config.ts", "tailwind.config.cjs", "tailwind.config.mjs", "package.json", ".git"},
+		When:      Uses,
+		Settings:  map[string]any{"tailwindCSS": map[string]any{"includeLanguages": map[string]any{"templ": "html"}}},
 	}}
 }
 

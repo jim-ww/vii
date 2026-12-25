@@ -19,7 +19,7 @@ type Config struct {
 func Defaults() Config {
 	return Config{
 		Dockerfile: &lsp.Server{Name: "docker", Command: []string{"docker-langserver", "--stdio"}, Languages: []string{"dockerfile"}, Roots: []string{".git"}},
-		Compose:    &lsp.Server{Name: "compose", Command: []string{"docker-compose-langserver", "--stdio"}, Languages: []string{"dockercompose"}, Roots: []string{".git"}, LanguageID: map[string]string{"dockercompose": "dockercompose"}},
+		Compose:    &lsp.Server{Name: "compose", Command: []string{"docker-compose-langserver", "--stdio"}, Languages: []string{"dockercompose"}, Roots: []string{".git"}},
 	}
 }
 

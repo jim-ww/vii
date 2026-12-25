@@ -31,8 +31,7 @@ func With(o biome.Options) Config {
 	return Config{
 		LSP: &lsp.Server{
 			Name: "typescript", Command: []string{"typescript-language-server", "--stdio"}, Languages: Languages,
-			Roots:      []string{"tsconfig.json", "jsconfig.json", "package.json", ".git"},
-			LanguageID: map[string]string{"tsx": "typescriptreact", "jsx": "javascriptreact"},
+			Roots: []string{"tsconfig.json", "jsconfig.json", "package.json", ".git"},
 		},
 		Format: o.Formatter(Languages...),
 		Lint:   o.Linter(Languages...),
