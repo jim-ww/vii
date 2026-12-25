@@ -623,31 +623,12 @@ const substituteFlags = "gciIne"
 // asking at each match. Without a pattern (":s", ":s g") it repeats the
 // last substitution with the flags given; & keeps the last flags (":s&").
 func substitute(c *Context) error {
-	var pat, rep, flags string
-	args := strings.TrimSpace(c.Args())
-	if strings.Trim(args, substituteFlags+"&") == "" && !strings.Contains(args[min(1, len(args)):], "&") {
-		last := c.e.lastSub
-		if last == nil {
-			return errors.New("no previous substitute")
-		}
-		pat, rep, flags = last.pat, last.rep, args
-		if rest, ok := strings.CutPrefix(args, "&"); ok {
-			flags = last.flags + rest
-		}
-	} else {
-		var err error
-		if pat, rep, flags, err = splitSubstitute(c.Args()); err != nil {
-			return err
-		}
-		if pat == "" {
-			pat = c.e.lastPattern
-		}
+	sub, err := c.e.parseSubstitute(c.Args())
+	if err != nil {
+		return err
 	}
-	if pat == "" {
-		return errors.New("no previous pattern")
-	}
-	c.e.lastSub = &substitution{pat, rep, flags}
-	var err error
+	c.e.lastSub = sub
+	pat, rep, flags := sub.pat, sub.rep, sub.flags
 	var re *pattern
 	switch {
 	case strings.Contains(flags, "I"):
@@ -661,7 +642,6 @@ func substitute(c *Context) error {
 		return err
 	}
 	c.e.setSearch(pat, true)
-	global := strings.Contains(flags, "g")
 	t := c.Text()
 	var scopes []Range
 	if c.FromVisual() && c.e.mode == c.e.Visual {
@@ -674,46 +654,9 @@ func substitute(c *Context) error {
 		}
 		scopes = []Range{r}
 	}
-	var edits []edit
-	prevLine := int64(-1)
-	// The line of the last match and its text, for the next matches on
-	// it (matches come in order).
-	cls, cle := int64(-1), int64(-1)
-	var csrc []byte
-	for _, scope := range scopes {
-		err := eachMatch(t, re, scope.Start, scope.End, func(r Range) bool {
-			if r.End > scope.End {
-				return true
-			}
-			if r.Start < cls || r.Start > cle || r.End > cle || bytes.IndexByte(csrc[:r.Start-cls], '\n') >= 0 {
-				cls = lineStart(t, r.Start)
-				cle = max(lineEnd(t, r.End), r.End)
-				var err error
-				if csrc, err = t.Bytes(cls, cle-cls); err != nil {
-					return false
-				}
-			}
-			if !global && cls == prevLine {
-				return true
-			}
-			prevLine = cls
-			// Expand with the match's groups, matching on its line.
-			ls, src := cls, csrc
-			m := re.re.FindSubmatchIndex(src[r.Start-ls:])
-			if m == nil {
-				return true
-			}
-			for i := range m {
-				if m[i] >= 0 {
-					m[i] += int(r.Start - ls)
-				}
-			}
-			edits = append(edits, edit{R: r, Ins: expandReplacement(rep, src, m), Cursor: ls})
-			return true
-		})
-		if err != nil {
-			return err
-		}
+	edits, err := substituteEdits(t, re, scopes, rep, strings.Contains(flags, "g"))
+	if err != nil {
+		return err
 	}
 	if len(edits) == 0 {
 		if strings.Contains(flags, "e") {
@@ -744,6 +687,82 @@ func substitute(c *Context) error {
 		c.Message("%d substitutions", len(edits))
 	}
 	return nil
+}
+
+// parseSubstitute parses :s arguments, filling in the last substitution
+// or search pattern where they are left out.
+func (e *Editor) parseSubstitute(args string) (*substitution, error) {
+	s := strings.TrimSpace(args)
+	if strings.Trim(s, substituteFlags+"&") == "" && !strings.Contains(s[min(1, len(s)):], "&") {
+		last := e.lastSub
+		if last == nil {
+			return nil, errors.New("no previous substitute")
+		}
+		sub := &substitution{last.pat, last.rep, s}
+		if rest, ok := strings.CutPrefix(s, "&"); ok {
+			sub.flags = last.flags + rest
+		}
+		return sub, nil
+	}
+	pat, rep, flags, err := splitSubstitute(args)
+	if err != nil {
+		return nil, err
+	}
+	if pat == "" {
+		if pat = e.lastPattern; pat == "" {
+			return nil, errors.New("no previous pattern")
+		}
+	}
+	return &substitution{pat, rep, flags}, nil
+}
+
+// substituteEdits replaces the matches of re in scopes with rep: the
+// first on each line, or every one if global.
+func substituteEdits(t text.Text, re *pattern, scopes []Range, rep string, global bool) ([]edit, error) {
+	var edits []edit
+	prevLine := int64(-1)
+	// The line of the last match and its text, for the next matches on
+	// it (matches come in order).
+	ls, le := int64(-1), int64(-1)
+	var src []byte
+	for _, scope := range scopes {
+		var lineErr error
+		err := eachMatch(t, re, scope.Start, scope.End, func(r Range) bool {
+			if r.End > scope.End {
+				return true
+			}
+			if r.Start < ls || r.Start > le || r.End > le || bytes.IndexByte(src[:r.Start-ls], '\n') >= 0 {
+				ls = lineStart(t, r.Start)
+				le = max(lineEnd(t, r.End), r.End)
+				if src, lineErr = t.Bytes(ls, le-ls); lineErr != nil {
+					return false
+				}
+			}
+			if !global && ls == prevLine {
+				return true
+			}
+			prevLine = ls
+			// Expand with the match's groups, matching on its line.
+			m := re.re.FindSubmatchIndex(src[r.Start-ls:])
+			if m == nil {
+				return true
+			}
+			for i := range m {
+				if m[i] >= 0 {
+					m[i] += int(r.Start - ls)
+				}
+			}
+			edits = append(edits, edit{R: r, Ins: expandReplacement(rep, src, m), Cursor: ls})
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		if lineErr != nil {
+			return nil, lineErr
+		}
+	}
+	return edits, nil
 }
 
 // splitSubstitute splits "/pat/rep/flags"; the first character is the
