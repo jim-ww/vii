@@ -70,6 +70,8 @@ func TestScrollOff(t *testing.T) {
 		{"Gk", 90, 98},
 		{"<C-e>", 1, 3},
 		{"20j 9<C-y>", 4, 11},
+		{"7j 9<C-y>", 0, 7}, // already at the top
+		{"7j 2<C-b>", 0, 0},
 		{"H", 0, 0}, // at the start
 		{"<C-e>H", 1, 3},
 		{"L", 0, 7},

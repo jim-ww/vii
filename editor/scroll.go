@@ -62,8 +62,9 @@ func (e *Editor) scrollBy(c *Context, n int64, moveCursors bool) {
 		e.scrollByFolds(c, n, moveCursors)
 		return
 	}
-	last := lastLineBefore(t, w.top+n+w.height())
-	top := min(max(w.top+n, 0), max(last-w.height()+1, 0))
+	top := max(w.top+n, 0)
+	last := lastLineBefore(t, top+w.height())
+	top = min(top, max(last-w.height()+1, 0))
 	bottom := min(top+w.height()-1, last)
 	// Cursors stay ScrollOff lines from the edges, except at the ends
 	// of the text.
