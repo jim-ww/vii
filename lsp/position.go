@@ -27,13 +27,48 @@ func toPosition(t text.Text, off int64, enc encoding) Position {
 	if enc == utf8enc {
 		return Position{Line: int(line), Character: int(off - start)}
 	}
-	b, _ := t.Bytes(start, off-start)
-	return Position{Line: int(line), Character: utf16Len(b)}
+	return Position{Line: int(line), Character: utf16Units(t, start, off)}
+}
+
+// utf16Units counts the UTF-16 code units of [start, end), in blocks: a
+// minified file is one line of megabytes.
+func utf16Units(t text.Text, start, end int64) int {
+	buf := make([]byte, min(end-start, 32<<10))
+	n := 0
+	for start < end {
+		k, _ := t.ReadAt(buf[:min(int64(len(buf)), end-start)], start)
+		if k == 0 {
+			break
+		}
+		b := buf[:k]
+		// A character cut at the block's end waits for the next one.
+		if start+int64(k) < end {
+			for i := 1; i < utf8.UTFMax && i < k; i++ {
+				if utf8.RuneStart(b[k-i]) {
+					if !utf8.FullRune(b[k-i:]) {
+						b = b[:k-i]
+					}
+					break
+				}
+			}
+		}
+		n += utf16Len(b)
+		start += int64(len(b))
+	}
+	return n
 }
 
 func utf16Len(b []byte) int {
 	n := 0
 	for len(b) > 0 {
+		k := 0
+		for k < len(b) && b[k] < utf8.RuneSelf {
+			k++
+		}
+		n += k
+		if b = b[k:]; len(b) == 0 {
+			break
+		}
 		r, size := utf8.DecodeRune(b)
 		if r >= 0x10000 {
 			n += 2
@@ -78,7 +113,11 @@ func toOffset(t text.Text, p Position, enc encoding) int64 {
 }
 
 func toRange(t text.Text, start, end int64, enc encoding) Range {
-	return Range{toPosition(t, start, enc), toPosition(t, end, enc)}
+	s := toPosition(t, start, enc)
+	if start == end {
+		return Range{s, s}
+	}
+	return Range{s, toPosition(t, end, enc)}
 }
 
 // pathToURI and uriToPath convert between file paths and file URIs.
