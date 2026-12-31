@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jim-ww/vii/text"
 	"github.com/rivo/uniseg"
@@ -235,13 +236,17 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	// The merged highlight style holds from hlFrom until hlUntil, where
 	// a highlight starts or ends.
 	hlFrom, hlUntil := int64(1), int64(0)
+	hi := 0 // the highlights before it have ended
 	var hlStyle Style
 	highlightAt := func(off int64) Style {
 		if off >= hlFrom && off < hlUntil {
 			return hlStyle
 		}
 		hlStyle, hlFrom, hlUntil = Style{}, off, int64(math.MaxInt64)
-		for _, dc := range highlights {
+		for hi < len(highlights) && highlights[hi].Range.End <= off {
+			hi++
+		}
+		for _, dc := range highlights[hi:] {
 			if dc.Range.Start > off {
 				hlUntil = min(hlUntil, dc.Range.Start)
 				break // sorted by start: none of the rest has begun
@@ -294,6 +299,35 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 			truncated = true
 			break
 		}
+		if len(sels) == 0 && isPrintable(b[0]) {
+			// A run of printable ASCII in one style: a cell per byte.
+			st, stop := styleAt(off), end
+			if !plain {
+				stop = min(stop, hlUntil)
+			}
+			if ii < len(inlines) {
+				stop = min(stop, inlines[ii].Range.Start)
+			}
+			if conceal && ci < len(conceals) {
+				stop = min(stop, conceals[ci].Range.Start)
+			}
+			if hasCursor && off <= p.primary {
+				stop = min(stop, p.primary+1)
+			} else if maxCol > 0 {
+				stop = min(stop, off+int64(max(maxCol-col, 0))+1)
+			}
+			if n := asciiRun(b[:min(stop-off, int64(len(b)))], b); n > 0 {
+				from := min(max(skip-col, 0), n)
+				if from < n && !stored {
+					d.startCol, stored = col+from, true
+				}
+				for i := from; i < n; i++ {
+					cells = append(cells, cell{s: asciiStrings[b[i]&0x7f], w: 1, st: st, off: off + int64(i)})
+				}
+				col, off, b, state = col+n, off+int64(n), b[n:], -1
+				continue
+			}
+		}
 		var c []byte
 		c, _, state = firstCluster(b, state)
 		w := clusterWidth(c, col, p.tabWidth)
@@ -319,7 +353,8 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	}
 	indent := 0
 	if p.breakIndent && first && p.width > 0 {
-		for _, c := range cells {
+		for i := range cells {
+			c := &cells[i]
 			if !isBlankCell(c) || c.brk {
 				break
 			}
@@ -348,6 +383,21 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 	}
 	return d
+}
+
+func isPrintable(c byte) bool { return c >= 0x20 && c < 0x7f }
+
+// asciiRun returns how many bytes run starts with that are printable
+// ASCII and clusters of their own; run is the start of b.
+func asciiRun(run, b []byte) int {
+	n := 0
+	for n < len(run) && isPrintable(run[n]) {
+		n++
+	}
+	if n > 0 && n < len(b) && b[n] >= utf8.RuneSelf {
+		n-- // a combining mark may follow
+	}
+	return n
 }
 
 func selStyle(th *Theme, sels []Selection, off int64) Style {
@@ -414,7 +464,7 @@ func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cel
 	space := -1 // the last blank cell in the row, for word wrapping
 	avail := width
 	for i := 0; i < len(cells); i++ {
-		c := cells[i]
+		c := &cells[i]
 		if w+c.w > avail && i > start && (!c.brk || c.off == cursor) {
 			// Break after the row's last blank, unless that leaves a
 			// sliver or the next character is itself a blank.
@@ -424,7 +474,7 @@ func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cel
 			rows = append(rows, cells[start:i:i])
 			start, w, space = i, 0, -1
 			avail = width - indent // continuation rows start indented
-			c = cells[i]
+			c = &cells[i]
 		}
 		if isBlankCell(c) && !c.brk {
 			space = i
@@ -441,7 +491,9 @@ func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cel
 	return rows
 }
 
-func isBlankCell(c cell) bool { return c.s != "" && strings.Trim(c.s, " ") == "" }
+func isBlankCell(c *cell) bool {
+	return c.s != "" && c.s[0] == ' ' && (len(c.s) == 1 || strings.Trim(c.s, " ") == "")
+}
 
 // GutterColumn is a column left of the text: line numbers, signs.
 type GutterColumn interface {
