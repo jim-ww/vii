@@ -857,6 +857,9 @@ func (w *Window) ensureVisible(lay func(unit) *dline, next, prev func(unit) (uni
 	so = min(max(so, 0), (height-1)/2)
 	top := unit{w.top, w.topSeg}
 	hrow, _, _ := lay(cur).find(head)
+	if top != cur && w.topRow > 0 { // fewer rows since a resize or an edit
+		w.topRow = min(w.topRow, max(lay(top).height()-1, 0))
+	}
 	before := cur.line < top.line || cur.line == top.line && cur.seg < top.seg
 	if before || cur == top && hrow < w.topRow {
 		// The line's earlier rows too, where they fit.
