@@ -9,6 +9,7 @@
 package highlight
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"sort"
@@ -473,13 +474,13 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 	if st.session != nil {
 		if vis.Start < st.region.Start || vis.End > st.region.End {
 			t := b.Text()
-			st.want = editor.Range{Start: editor.LineStart(t, max(vis.Start-h.cfg.Margin, 0)), End: min(vis.End+h.cfg.Margin, t.Size())}
+			st.want = editor.Range{Start: max(vis.Start-h.cfg.Margin, 0), End: min(vis.End+h.cfg.Margin, t.Size())}
 			h.work(c.Editor(), b, st)
 		}
 	} else if !st.whole && (vis.Start < st.region.Start || vis.End > st.region.End) && st.requested == (editor.Range{}) {
 		t := b.Text()
 		m := h.slowMargin()
-		start := editor.LineStart(t, max(vis.Start-m, 0))
+		start := partStart(t, max(vis.Start-m, 0), vis.Start)
 		h.run(c.Editor(), b, editor.Range{Start: start, End: min(vis.End+m, t.Size())})
 	}
 	palette := h.cfg.Palette
@@ -508,6 +509,29 @@ func (h *highlighter) decorate(c *editor.Context, w *editor.Window, vis editor.R
 	}
 	return out
 }
+
+// partStart returns where to start highlighting a part of t from off, not
+// past limit: the start of off's line, or if that is far back (minified
+// code) after a separator that is unlikely to be inside a string.
+func partStart(t text.Text, off, limit int64) int64 {
+	if start := editor.LineStart(t, off); off-start <= maxLineBack {
+		return start
+	}
+	b, err := t.Bytes(off, limit-off)
+	if err != nil {
+		return off
+	}
+	for _, sep := range []string{"},", "};", "><", ","} {
+		if i := bytes.Index(b, []byte(sep)); i >= 0 {
+			return off + int64(i) + 1
+		}
+	}
+	return off
+}
+
+// maxLineBack is how far before the margin a line may start for the part
+// to start with it.
+const maxLineBack = 16 << 10
 
 // slowMax and slowMargin are the limits for engines without sessions.
 func (h *highlighter) slowMax() int64 {
