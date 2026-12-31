@@ -106,13 +106,20 @@ func (a *cellArena) give(cells []cell) {
 
 // decsIn returns the decorations touching [start, end].
 func decsIn(decs []Decoration, start, end int64) []Decoration {
-	var out []Decoration
-	for _, d := range decs {
-		if d.Range.Start > end {
-			break
-		}
-		if d.Range.End >= start || d.Range.Start >= start {
-			out = append(out, d)
+	touches := func(d *Decoration) bool { return d.Range.End >= start || d.Range.Start >= start }
+	i := 0
+	for i < len(decs) && decs[i].Range.Start <= end && !touches(&decs[i]) {
+		i++
+	}
+	// Mostly the rest up to end touch too: no copy then.
+	j := i
+	for j < len(decs) && decs[j].Range.Start <= end && touches(&decs[j]) {
+		j++
+	}
+	out := decs[i:j:j]
+	for ; j < len(decs) && decs[j].Range.Start <= end; j++ {
+		if touches(&decs[j]) {
+			out = append(out, decs[j])
 		}
 	}
 	return out
@@ -134,18 +141,21 @@ type unit struct {
 //
 // Without wrapping, cells ending before column skip are counted but not
 // stored (they are scrolled off to the left).
-// resumePoint is a cluster boundary and its column.
+// resumePoint is a cluster boundary and its column. With rows > 0 it is
+// the start of that row of the wrapped segment, whose continuation rows
+// have the given indent.
 type resumePoint struct {
-	off int64
-	col int
+	off          int64
+	col          int
+	rows, indent int
 }
 
 func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline {
 	t := p.t
 	start, end := segAt(t, ls, le, seg), segAt(t, ls, le, seg+1)
-	col := 0
+	col, rowsBefore, indent := 0, 0, 0
 	if r := p.resume; r != nil && p.resumeAt == (unit{line, seg}) && r.off > start && r.off <= end {
-		start, col = r.off, r.col
+		start, col, rowsBefore, indent = r.off, r.col, r.rows, r.indent
 	}
 	first, last := seg == 0, end >= le
 	decs := decsIn(p.decs, start, end)
@@ -200,7 +210,22 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 	// Offsets only grow while a line is laid out, so each kind is walked
 	// forward once instead of searched per cell.
 	var highlights, conceals, inlines []Decoration
-	for _, dc := range decs {
+	nh := 0
+	for i := range decs {
+		if decs[i].Kind == Highlight {
+			nh++
+		}
+	}
+	if nh == len(decs) {
+		highlights = decs
+	} else {
+		highlights = make([]Decoration, 0, nh)
+	}
+	for i := range decs {
+		if nh == len(decs) {
+			break
+		}
+		dc := decs[i]
 		switch dc.Kind {
 		case Highlight:
 			highlights = append(highlights, dc)
@@ -246,7 +271,8 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		for hi < len(highlights) && highlights[hi].Range.End <= off {
 			hi++
 		}
-		for _, dc := range highlights[hi:] {
+		for i := hi; i < len(highlights); i++ {
+			dc := &highlights[i]
 			if dc.Range.Start > off {
 				hlUntil = min(hlUntil, dc.Range.Start)
 				break // sorted by start: none of the rest has begun
@@ -321,8 +347,10 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 				if from < n && !stored {
 					d.startCol, stored = col+from, true
 				}
-				for i := from; i < n; i++ {
-					cells = append(cells, cell{s: asciiStrings[b[i]&0x7f], w: 1, st: st, off: off + int64(i)})
+				k := len(cells)
+				cells = slices.Grow(cells, n-from)[:k+n-from]
+				for i, ch := range b[from:n] {
+					cells[k+i] = cell{s: asciiStrings[ch&0x7f], w: 1, st: st, off: off + int64(from+i)}
 				}
 				col, off, b, state = col+n, off+int64(n), b[n:], -1
 				continue
@@ -351,8 +379,7 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 		}
 		push(cell{s: " ", w: 1, st: brkStyle, off: end, brk: true})
 	}
-	indent := 0
-	if p.breakIndent && first && p.width > 0 {
+	if p.breakIndent && first && p.width > 0 && rowsBefore == 0 {
 		for i := range cells {
 			c := &cells[i]
 			if !isBlankCell(c) || c.brk {
@@ -364,7 +391,10 @@ func layoutLine(p layoutParams, line, ls, le, seg int64, maxCol, skip int) dline
 			indent = 0
 		}
 	}
-	d.rows = wrap(cells, p.width, p.primary, p.words, indent)
+	d.rows = wrap(cells, p.width, p.primary, p.words, indent, rowsBefore > 0)
+	if rowsBefore > 0 {
+		d.rows = append(make([][]cell, rowsBefore, rowsBefore+len(d.rows)), d.rows...)
+	}
 	for _, dc := range decs {
 		anchored := dc.Range.Start >= ls && dc.Range.Start <= le
 		switch {
@@ -454,8 +484,9 @@ func clusterStyle(c []byte, w int, st, special Style) Style {
 
 // wrap splits cells into rows of at most width columns; width 0 keeps
 // one row. A wide cell that doesn't fit starts the next row. The line
-// break position only starts a row when the cursor is on it.
-func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cell {
+// break position only starts a row when the cursor is on it. With cont, the
+// first row is a continuation too.
+func wrap(cells []cell, width int, cursor int64, words bool, indent int, cont bool) [][]cell {
 	if width <= 0 {
 		return [][]cell{cells}
 	}
@@ -463,6 +494,9 @@ func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cel
 	start, w := 0, 0
 	space := -1 // the last blank cell in the row, for word wrapping
 	avail := width
+	if cont {
+		avail = width - indent
+	}
 	for i := 0; i < len(cells); i++ {
 		c := &cells[i]
 		if w+c.w > avail && i > start && (!c.brk || c.off == cursor) {
@@ -484,8 +518,76 @@ func wrap(cells []cell, width int, cursor int64, words bool, indent int) [][]cel
 	rows = append(rows, cells[start:])
 	if indent > 0 {
 		pad := cell{s: spaces[:indent], w: indent, off: -1}
-		for i := 1; i < len(rows); i++ {
+		from := 1
+		if cont {
+			from = 0
+		}
+		for i := from; i < len(rows); i++ {
 			rows[i] = append([]cell{pad}, rows[i]...)
+		}
+	}
+	return rows
+}
+
+// wrapRows returns where the wrapped rows of the segment [start, end)
+// start, up to the one with target: counted as wrap breaks them, without
+// making cells.
+func (p *layoutParams) wrapRows(start, end, target int64, first bool) []resumePoint {
+	b, err := p.t.Bytes(start, min(target+maxCluster, end)-start)
+	if err != nil {
+		return nil
+	}
+	limit := int(target - start)
+	// next measures the cluster at i.
+	next := func(i, col, state int) (n, w int, blank bool, _ int) {
+		c, _, state := firstCluster(b[i:], state)
+		return len(c), clusterWidth(c, col, p.tabWidth), c[0] == ' ' && len(c) == 1 || c[0] == '\t' && p.tabMark == "", state
+	}
+	indent := 0
+	if p.breakIndent && first {
+		for i, state := 0, -1; i < len(b); {
+			n, w, blank, st := next(i, indent, state)
+			if !blank {
+				break
+			}
+			i, state, indent = i+n, st, indent+w
+		}
+		if indent*2 > p.width {
+			indent = 0
+		}
+	}
+	type pos struct{ i, col, cell int }
+	rows := make([]resumePoint, 1, 128)
+	rows[0] = resumePoint{off: start, indent: indent}
+	at, row := pos{}, pos{}
+	space := pos{cell: -1} // after the row's last blank
+	w, avail, state := 0, p.width, -1
+	for at.i < limit && at.i < len(b) {
+		if w < avail {
+			rest := b[at.i:]
+			if n := asciiRun(rest[:min(avail-w, limit-at.i, len(rest))], rest); n > 0 {
+				if k := bytes.LastIndexByte(rest[:n], ' ') + 1; k > 0 {
+					space = pos{at.i + k, at.col + k, at.cell + k}
+				}
+				at = pos{at.i + n, at.col + n, at.cell + n}
+				w, state = w+n, -1
+				continue
+			}
+		}
+		n, cw, blank, st := next(at.i, at.col, state)
+		if w+cw > avail && at.cell > row.cell {
+			if p.words && space.cell-1 > row.cell && space.cell < at.cell && !blank && at.cell-space.cell+1 < avail/2+1 {
+				at = space
+			}
+			rows = append(rows, resumePoint{off: start + int64(at.i), col: at.col, rows: len(rows), indent: indent})
+			row, space = at, pos{cell: -1}
+			w, avail, state = 0, p.width-indent, -1
+			continue
+		}
+		at, state = pos{at.i + n, at.col + cw, at.cell + 1}, st
+		w += cw
+		if blank {
+			space = at
 		}
 	}
 	return rows
@@ -637,17 +739,17 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 			w.top, w.topSeg, w.topRow = s.first, 0, 0
 		}
 	}
-	decs := e.frameDecorations(w, folded, r.H, cur, head)
+	width := 0
+	if e.Wrap {
+		width = textW
+	}
+	decs := e.frameDecorations(w, folded, r.H, width, cur, head)
 	cursorLines := map[int64]bool{}
 	if current {
 		for _, s := range sels {
 			l, _ := t.LineOf(s.Head)
 			cursorLines[l] = true
 		}
-	}
-	width := 0
-	if e.Wrap {
-		width = textW
 	}
 	primary := int64(-1)
 	if current {
@@ -673,6 +775,38 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 				w.followColumn(textWidth(t, start, head, p.tabWidth), textW, e.SideScrollOff)
 				curFast = true
 			}
+		}
+	}
+	// The view holds the cursor, so only so many wrapped rows before and
+	// after it can show: visibleRows limits the layout of a long segment
+	// up to the cursor's to those.
+	so := min(max(e.ScrollOff, 0), (r.H-1)/2)
+	curRow := 0 // the cursor's row in its segment
+	visibleRows := func(lp *layoutParams, u unit, start, end int64) {
+		target := end
+		if u == cur {
+			target = min(head, end)
+		}
+		rows := lp.wrapRows(start, end, target, u.seg == 0)
+		last := len(rows) - 1
+		before := r.H
+		switch {
+		case u != cur:
+			before = r.H - min(curRow, r.H)
+		case w.top == cur.line && int64(w.topSeg) == cur.seg:
+			curRow = last
+			if rel := last - w.topRow; rel >= 0 && rel < r.H {
+				before = rel
+				lp.extra = (r.H - rel + so + 2) * textW
+			}
+		default:
+			curRow = last
+			if w.top < cur.line || w.top == cur.line && int64(w.topSeg) < cur.seg {
+				lp.extra = (r.H - min(last, r.H) + so + 2) * textW
+			}
+		}
+		if k := last - before - so - 2; k > 0 {
+			lp.resume, lp.resumeAt = &rows[k], u
 		}
 	}
 	cache := make(map[unit]*dline, 2*r.H)
@@ -706,6 +840,12 @@ func (e *Editor) renderText(g *Grid, w *Window, r Rect) {
 				if !widthDecorations(decs, start, end) {
 					rp := columnPoint(t, start, end, skip, p.tabWidth)
 					lp.resume, lp.resumeAt = &rp, u
+				}
+			}
+			if e.Wrap && maxCol == 0 && le-ls > int64(r.H*textW) {
+				start, end := segAt(t, ls, le, u.seg), segAt(t, ls, le, u.seg+1)
+				if !rowDecorations(decs, start, end) {
+					visibleRows(&lp, u, start, end)
 				}
 			}
 			d = layoutLine(lp, u.line, ls, le, u.seg, maxCol, skip)
@@ -864,7 +1004,8 @@ func lineExists(t text.Text, l int64) bool {
 func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int, current bool, head int64, base Style) int {
 	col := col0
 	limit := x0 + width
-	for _, c := range cells {
+	for i := range cells {
+		c := &cells[i]
 		x := col - left
 		col += c.w
 		if x+c.w <= 0 {
@@ -879,14 +1020,19 @@ func (e *Editor) drawRow(g *Grid, x0, y, width, left int, cells []cell, col0 int
 		if c.brk && !c.st.Reverse {
 			continue
 		}
+		st := c.st
 		if base != (Style{}) {
-			c.st = mergeStyle(base, c.st)
+			st = mergeStyle(base, st)
 		}
 		if x < 0 || x+c.w > width { // partly visible wide cell
-			g.put(x0+max(x, 0), y, limit, strings.Repeat(" ", min(x+c.w, width)-max(x, 0)), c.st)
+			g.put(x0+max(x, 0), y, limit, strings.Repeat(" ", min(x+c.w, width)-max(x, 0)), st)
 			continue
 		}
-		g.set(x0+x, y, c.s, c.w, c.st)
+		if c.w == 1 {
+			g.Cells[y*g.W+x0+x] = Cell{c.s, 1, st}
+			continue
+		}
+		g.set(x0+x, y, c.s, c.w, st)
 	}
 	return col
 }
@@ -1011,8 +1157,19 @@ func widthDecorations(decs []Decoration, start, end int64) bool {
 	return false
 }
 
-// textWidth returns the display width of [start, end), which must not
-// span a line break: printable ASCII counts one column without cluster
+// rowDecorations reports whether decorations change the rows of [start,
+// end): its widths, or virtual lines above.
+func rowDecorations(decs []Decoration, start, end int64) bool {
+	for i := range decs {
+		if decs[i].Kind == LineAbove {
+			return true
+		}
+	}
+	return widthDecorations(decs, start, end)
+}
+
+// textWidth returns the display width of [start, end), line breaks
+// counting as control characters: printable ASCII counts one column without cluster
 // segmentation.
 func textWidth(t text.Text, start, end int64, tabWidth int) int {
 	p := columnPoint(t, start, end, math.MaxInt, tabWidth)
@@ -1052,7 +1209,7 @@ func columnPoint(t text.Text, start, end int64, target int, tabWidth int) resume
 				continue
 			}
 			if col >= target {
-				return resumePoint{at - int64(len(b)), col}
+				return resumePoint{off: at - int64(len(b)), col: col}
 			}
 			if at < end && len(b) < maxCluster {
 				carry = append([]byte(nil), b...) // finish with the next read
@@ -1063,7 +1220,7 @@ func columnPoint(t text.Text, start, end int64, target int, tabWidth int) resume
 			c, b, state = firstCluster(b, state)
 			w := clusterWidth(c, col, tabWidth)
 			if col+w > target {
-				return resumePoint{off, col} // a wide cluster across target
+				return resumePoint{off: off, col: col} // a wide cluster across target
 			}
 			col += w
 		}
@@ -1074,7 +1231,7 @@ func columnPoint(t text.Text, start, end int64, target int, tabWidth int) resume
 			at = end // nothing more to read: the carry is the tail
 		}
 	}
-	return resumePoint{end, col}
+	return resumePoint{off: end, col: col}
 }
 
 // highlights returns the ranges w draws selected: whole lines in visual
@@ -1097,8 +1254,9 @@ func (e *Editor) highlights(w *Window, t text.Text, sels []Selection) []Selectio
 
 // frameDecorations returns w's decorations for at most the part that can
 // be visible: height lines or height segments from the top, whichever is
-// shorter, and the cursor's line.
-func (e *Editor) frameDecorations(w *Window, folded bool, height int, cur unit, head int64) []Decoration {
+// shorter, and the cursor's line. Lines wrapped at width (0: not wrapped)
+// longer than LongLine fill the window by themselves.
+func (e *Editor) frameDecorations(w *Window, folded bool, height, width int, cur unit, head int64) []Decoration {
 	t := w.buf.Text()
 	topStart, _ := t.LineStart(w.top)
 	visStart := topStart + w.topSeg*LongLine
@@ -1114,7 +1272,50 @@ func (e *Editor) frameDecorations(w *Window, folded bool, height int, cur unit, 
 		// The cursor's long line runs past the lines counted.
 		visEnd = min(head+LongLine, t.Size())
 	}
-	return e.visibleDecorations(w, Range{visStart, visEnd})
+	narrow := width > 0 && (visEnd-visStart > LongLine || head < visStart)
+	if narrow {
+		// Wrapped, long lines fill the window by themselves. The view
+		// holds the cursor: at most a screenful before and after it.
+		cols, tw := (height+1)*width, w.buf.TabWidth()
+		visEnd = min(visEnd, columnPoint(t, max(head, visStart), max(visEnd, visStart), cols, tw).off+maxCluster)
+		first, _ := t.LineStart(max(cur.line-int64(height), 0))
+		from := columnsBefore(t, first, head, cols, tw)
+		if head >= visStart {
+			from = max(from, visStart)
+		}
+		visStart = from
+	}
+	visStart = min(visStart, t.Size()) // the top line may have become shorter
+	visEnd = max(visEnd, visStart)
+	decs := e.visibleDecorations(w, Range{visStart, visEnd})
+	if !narrow {
+		return decs
+	}
+	// Decorations changing widths move the rows after them: those from
+	// the start of the segment count too.
+	u := unitOf(t, visStart)
+	ls, _ := t.LineStart(u.line)
+	if start := segAt(t, ls, lineEnd(t, ls), u.seg); start < visStart && widthDecorations(decs, visStart, visEnd) {
+		return e.visibleDecorations(w, Range{start, visEnd})
+	}
+	return decs
+}
+
+// columnsBefore returns an offset in [first, head] about cols columns
+// before head, or first if there are fewer; line breaks count as columns.
+func columnsBefore(t text.Text, first, head int64, cols, tabWidth int) int64 {
+	for n := int64(cols) + maxCluster; ; n *= 4 {
+		from := max(first, head-n)
+		for from > first && !utf8.RuneStart(byte(byteAt(t, from))) {
+			from--
+		}
+		if w := textWidth(t, from, head, tabWidth); w >= cols {
+			return columnPoint(t, from, head, w-cols, tabWidth).off
+		}
+		if from == first {
+			return first
+		}
+	}
 }
 
 type byteSpan struct{ ls, le int64 }
