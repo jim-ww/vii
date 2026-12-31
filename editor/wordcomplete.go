@@ -17,24 +17,38 @@ const (
 	wordMax       = 5000
 )
 
+// asciiWord is IsWordRune for ASCII.
+var asciiWord = func() (t [utf8.RuneSelf]bool) {
+	for i := range t {
+		t[i] = IsWordRune(rune(i))
+	}
+	return
+}()
+
 // words appends the words of b to out, in order, skipping seen ones and
 // the word at skip.
 func words(b []byte, base, skip int64, seen map[string]bool, out []string) []string {
 	start := -1
 	for i := 0; i <= len(b); {
-		r, n := utf8.RuneError, 1
-		if i < len(b) {
+		word, n := false, 1
+		switch {
+		case i == len(b):
+		case b[i] < utf8.RuneSelf:
+			word = asciiWord[b[i]]
+		default:
+			var r rune
 			r, n = utf8.DecodeRune(b[i:])
+			word = IsWordRune(r)
 		}
-		if i < len(b) && IsWordRune(r) {
+		if word {
 			if start < 0 {
 				start = i
 			}
 		} else if start >= 0 {
-			w := string(b[start:i])
-			if base+int64(start) != skip && len(w) > 1 && !seen[w] {
-				seen[w] = true
-				out = append(out, w)
+			if w := b[start:i]; base+int64(start) != skip && len(w) > 1 && !seen[string(w)] {
+				s := string(w)
+				seen[s] = true
+				out = append(out, s)
 			}
 			start = -1
 		}

@@ -60,12 +60,13 @@ func (cfg Config) Bundle() editor.Package {
 func (cfg Config) complete(c *editor.Context) {
 	t := c.Text()
 	head := c.Window().Head()
-	start, words := editor.Words(c, true)
-	b, _ := t.Bytes(start, head-start)
+	from := editor.WordBefore(t, head)
+	b, _ := t.Bytes(from, head-from)
 	prefix := string(b)
 	if utf8.RuneCountInString(prefix) < max(cfg.MinLength, 1) {
 		return
 	}
+	start, words := editor.Words(c, true)
 	items := make([]editor.ListItem, 0, len(words))
 	for _, w := range words {
 		if w != prefix {
