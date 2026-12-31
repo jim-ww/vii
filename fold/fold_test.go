@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/jim-ww/vii/editor"
 	"github.com/jim-ww/vii/fold"
@@ -132,4 +133,43 @@ func TestAbsent(t *testing.T) {
 	if e.Window().Buffer().Hidden() != nil {
 		t.Fatal("zf without the package")
 	}
+}
+
+// Many folds are placed in the background, and an edit keeps the state
+// of those it leaves alone.
+func TestManyFolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		src := strings.Repeat("f {\n\ta\n}\n", 2000)
+		e := vitest.Open(t, map[string]string{"f": src}, "f", fold.Config{Method: "indent", Level: 99}.Bundle())
+		settle := func() {
+			for range 3 {
+				time.Sleep(time.Second)
+				synctest.Wait()
+				vitest.Settle(e)
+			}
+		}
+		settle()
+		vitest.Keys(t, e, ":set foldmethod=many<CR>")
+		fold.AddSource(e, "many", func(_ *editor.Context, b *editor.Buffer, done func([]editor.LineRange, bool)) {
+			var out []editor.LineRange
+			for i, l := range strings.Split(b.Text().String(), "\n") {
+				if l == "f {" {
+					out = append(out, editor.LineRange{First: int64(i), Last: int64(i + 2)})
+				}
+			}
+			done(out, true)
+		})
+		vitest.Keys(t, e, ":set foldmethod=many<CR>")
+		settle()
+		vitest.Keys(t, e, "3jzcggOx<Esc>")
+		settle()
+		g := rows(e)
+		if g[0] != "x" || g[1] != "f {" || g[4] != "f { ··· 3 lines" {
+			t.Fatalf("after an edit:\n%s", strings.Join(g, "\n"))
+		}
+		vitest.Keys(t, e, "jzc")
+		if g := rows(e); g[1] != "f { ··· 3 lines" || g[2] != "f { ··· 3 lines" {
+			t.Fatalf("closing a found fold:\n%s", strings.Join(g, "\n"))
+		}
+	})
 }

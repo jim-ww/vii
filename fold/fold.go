@@ -60,6 +60,7 @@ type buffer struct {
 
 	// The hidden lines, for the version and gen they were made for.
 	hidden   *editor.HiddenLines
+	shut     []fold // the closed folds, for cacheGen
 	cacheVer uint64
 	cacheGen int
 	gen      int
@@ -154,15 +155,24 @@ func (f *buffer) hiddenLines() *editor.HiddenLines {
 	if f.cached && f.cacheVer == v && f.cacheGen == f.gen {
 		return f.hidden
 	}
-	var runs []editor.LineRange
-	for _, fd := range f.folds {
-		if fd.closed {
+	if !f.cached || f.cacheGen != f.gen {
+		f.shut = f.shut[:0]
+		for _, fd := range f.folds {
+			if fd.closed {
+				f.shut = append(f.shut, fd)
+			}
+		}
+	}
+	f.hidden = nil
+	if len(f.shut) > 0 {
+		var runs []editor.LineRange
+		for _, fd := range f.shut {
 			if r, ok := f.lines(fd); ok {
 				runs = append(runs, r)
 			}
 		}
+		f.hidden = editor.NewHiddenLines(runs)
 	}
-	f.hidden = editor.NewHiddenLines(runs)
 	f.cacheVer, f.cacheGen, f.cached = v, f.gen, true
 	return f.hidden
 }
@@ -307,46 +317,73 @@ func (f *buffer) applyLevel(level int) {
 // maxDepth returns the deepest fold's depth.
 func (f *buffer) maxDepth() int { return slices.Max(append(f.depths(), 0)) }
 
-// setRanges replaces the folds with ranges found for the buffer's
-// current version. Folds starting on the same line as a closed one stay
-// closed; the first time, those deeper than the level start closed.
-func (f *buffer) setRanges(ranges []editor.LineRange, level int) {
-	closed := map[int64]bool{}
-	for _, fd := range f.folds {
-		if r, ok := f.lines(fd); ok && fd.closed {
-			closed[r.First] = true
-		}
-	}
-	f.remove(f.all())
+// span is a fold found, as the offsets of its start and end.
+type span struct{ start, end int64 }
+
+// spansOf returns the offsets of ranges of lines in t, outer folds first,
+// dropping those not in t and of one line.
+func spansOf(t text.Text, ranges []editor.LineRange) []span {
 	slices.SortFunc(ranges, func(a, b editor.LineRange) int {
-		if a.First != b.First {
-			return int(a.First - b.First)
-		}
-		return int(b.Last - a.Last)
+		return cmp.Or(cmp.Compare(a.First, b.First), cmp.Compare(b.Last, a.Last))
 	})
-	t := f.b.Text()
-	var starts, ends []int64
-	var shut []bool
+	out := make([]span, 0, len(ranges))
 	for _, r := range ranges {
 		if r.Last <= r.First || r.First < 0 {
 			continue
 		}
 		s, err1 := t.LineStart(r.First)
 		_, err2 := t.LineStart(r.Last)
-		if err1 != nil || err2 != nil {
-			continue
+		if err1 == nil && err2 == nil {
+			out = append(out, span{s, lineEnd(t, r.Last)})
 		}
-		starts, ends = append(starts, s), append(ends, lineEnd(t, r.Last))
-		shut = append(shut, closed[r.First])
 	}
+	return out
+}
+
+// setSpans replaces the folds with those found for the buffer's current
+// version. Only the folds that differ are made again: after an edit most
+// have followed it. Folds starting on the same line as a closed one stay
+// closed; the first time, those deeper than the level start closed.
+func (f *buffer) setSpans(spans []span, level int) {
 	m := f.b.Marks()
-	sm, em := m.AddMany(starts, text.Right), m.AddMany(ends, text.Left)
-	for i := range sm {
-		f.folds = append(f.folds, fold{start: sm[i], end: em[i], closed: shut[i]})
+	same := func(fd fold, sp span) bool {
+		s, ok1 := m.Get(fd.start)
+		e, ok2 := m.Get(fd.end)
+		return ok1 && ok2 && s == sp.start && e == sp.end
+	}
+	pre, old, now := 0, len(f.folds), len(spans)
+	for pre < old && pre < now && same(f.folds[pre], spans[pre]) {
+		pre++
+	}
+	for old > pre && now > pre && same(f.folds[old-1], spans[now-1]) {
+		old--
+		now--
+	}
+	if pre < old || pre < now {
+		t := f.b.Text()
+		closed := map[int64]bool{}
+		var marks []text.Mark
+		for _, fd := range f.folds[pre:old] {
+			if s, ok := m.Get(fd.start); ok && fd.closed {
+				closed[editor.LineStart(t, s)] = true
+			}
+			marks = append(marks, fd.start, fd.end)
+		}
+		m.RemoveMany(marks)
+		starts, ends := make([]int64, now-pre), make([]int64, now-pre)
+		for i, sp := range spans[pre:now] {
+			starts[i], ends[i] = sp.start, sp.end
+		}
+		sm, em := m.AddMany(starts, text.Right), m.AddMany(ends, text.Left)
+		made := make([]fold, now-pre)
+		for i := range made {
+			made[i] = fold{start: sm[i], end: em[i], closed: closed[starts[i]]}
+		}
+		f.folds = slices.Replace(f.folds, pre, old, made...)
+		f.changed()
 	}
 	if !f.found {
 		f.found = true
 		f.applyLevel(level)
 	}
-	f.changed()
 }

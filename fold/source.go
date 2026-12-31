@@ -35,6 +35,10 @@ func Refresh(e *editor.Editor, b *editor.Buffer) {
 // delay is how long after the last change folds are found again.
 const delay = 300 * time.Millisecond
 
+// maxPlaced is how many folds are placed in the text at once; more are in
+// the background.
+const maxPlaced = 500
+
 // maxDepth bounds the nesting of indent folds.
 const maxDepth = 20
 
@@ -70,10 +74,23 @@ func (s *state) find(c *editor.Context, f *buffer) {
 		if b.Version() != version || s.bufs[b] != f {
 			return // changed meanwhile; found again after the next pause
 		}
-		f.setRanges(ranges, s.level)
-		if c := e.Context(); c.Buffer() == b {
-			toStart(c, f)
+		set := func(c *editor.Context, spans []span) {
+			f.setSpans(spans, s.level)
+			if c.Buffer() == b {
+				toStart(c, f)
+			}
 		}
+		if len(ranges) <= maxPlaced {
+			set(e.Context(), spansOf(b.Text(), ranges))
+			return
+		}
+		editor.Go(e.Context(), editor.TaskOptions{Name: "place folds", Source: "fold", Buffer: b, Key: "place-folds", Policy: editor.DiscardIfChanged},
+			func(_ context.Context, t text.Text) ([]span, error) { return spansOf(t, ranges), nil },
+			func(c *editor.Context, spans []span, err error) {
+				if err == nil && s.bufs[b] == f && f.asked == version {
+					set(c, spans)
+				}
+			})
 	}
 	src := s.sources[s.method]
 	if s.method == "indent" || src == nil {
